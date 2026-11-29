@@ -516,13 +516,11 @@ struct ReaderIngestBar: View {
         .padding(.trailing, 10)
         .padding(.vertical, 8)
         .frame(minHeight: 48)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Theme.line)
-        }
-        .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
-        .padding(.horizontal, 12)
+        .glassPanel(cornerRadius: 22)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
         .padding(.bottom, 8)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
     }
 }

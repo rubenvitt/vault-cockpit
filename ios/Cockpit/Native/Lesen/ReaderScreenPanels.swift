@@ -59,62 +59,123 @@ enum ReaderFormat {
     }
 }
 
-// MARK: Fortschritt
+// MARK: Leiste unten
 
-/// Leiste über dem Text (`.lesen-progress`): Balken, „noch 8 min“ bzw. „gelesen“, „Weiterlesen“
-/// und, was im Puffer auf Netz wartet. Liest den Fortschritt selbst, damit beim Scrollen nur sie
-/// neu gezeichnet wird.
+/// Glas-Leiste am unteren Rand (VCP-153): links die Markierungen mit ihrer Zahl, in der Mitte der
+/// Fortschritt als Ring mit „noch 8 min“ (antippen springt zur gespeicherten Lesestelle, solange
+/// es eine gibt), rechts die Darstellung. Darüber, was im Puffer auf Netz wartet. Liest den
+/// Fortschritt selbst, damit beim Scrollen nur sie neu gezeichnet wird.
 @MainActor
-struct ReaderProgressBar: View {
+struct ReaderControlBar: View {
     let store: ReaderStore
     let buffer: ReadingBuffer
     let toasts: ToastCenter
+    /// Zahl der Markierungen.
+    let marks: Int
     let showsResume: Bool
+    @Binding var level: Int
+    @Binding var sans: Bool
+    @Binding var theme: String
+    let onMarks: () -> Void
     let onResume: () -> Void
+
+    @State private var showsAppearance = false
 
     private var waiting: [ReadingOutbox.Entry] {
         buffer.entries.filter { $0.docID == store.docID }
     }
 
     var body: some View {
-        let progress = store.progress
-        HStack(spacing: 10) {
-            Capsule()
-                .fill(Theme.line)
-                .frame(height: 4)
-                .overlay(alignment: .leading) {
-                    GeometryReader { proxy in
-                        Capsule()
-                            .fill(Theme.accent)
-                            .frame(width: proxy.size.width * min(1, max(0, progress)))
+        VStack(spacing: 8) {
+            pending
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    Button(action: onMarks) {
+                        Image(systemName: "highlighter")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                            .symbolEffect(.bounce, value: marks)
+                    }
+                    .buttonStyle(GlassIconButtonStyle(size: 52))
+                    .overlay(alignment: .topTrailing) {
+                        if marks > 0 {
+                            Text("\(marks)")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(Theme.onAccent)
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 18, minHeight: 18)
+                                .background(Theme.accent, in: Capsule())
+                                .contentTransition(.numericText(value: Double(marks)))
+                                .offset(x: 2, y: -2)
+                                .transition(.scale.combined(with: .opacity))
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .animation(Motion.bounce, value: marks)
+                    .accessibilityLabel(marks == 1 ? "Markierungen, eine" : "Markierungen, \(marks)")
+                    progress
+                    Button {
+                        toasts.signal(.selection)
+                        showsAppearance = true
+                    } label: {
+                        Image(systemName: "textformat.size")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                    }
+                    .buttonStyle(GlassIconButtonStyle(size: 52))
+                    .accessibilityLabel("Darstellung")
+                    .popover(isPresented: $showsAppearance) {
+                        ReaderAppearancePanel(level: $level, sans: $sans, theme: $theme)
+                            .presentationCompactAdaptation(.popover)
                     }
                 }
-                .animation(.snappy, value: progress)
-                .accessibilityElement()
-                .accessibilityLabel("Gelesen")
-                .accessibilityValue("\(Int((progress * 100).rounded())) Prozent")
-            if !store.restLabel.isEmpty {
-                Text(store.restLabel)
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(Theme.text2)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Ring, „noch 8 min“ bzw. „gelesen“ und der Anteil; mit Lesestelle „Weiterlesen“.
+    private var progress: some View {
+        let value = store.progress
+        let percent = Int((min(1, max(0, value)) * 100).rounded())
+        return Button(action: onResume) {
+            HStack(spacing: 10) {
+                ProgressRing(value: value, tint: Theme.accent, size: 24)
+                Text(store.restLabel.isEmpty ? "\(percent) %" : store.restLabel)
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Theme.text)
                     .contentTransition(.numericText())
                     .animation(.snappy, value: store.restLabel)
                     .lineLimit(1)
-                    .fixedSize()
+                Spacer(minLength: 4)
+                if showsResume {
+                    Text("Weiterlesen")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .lineLimit(1)
+                } else if !store.restLabel.isEmpty {
+                    Text("\(percent) %")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(Theme.text2)
+                        .contentTransition(.numericText(value: Double(percent)))
+                }
             }
-            if showsResume {
-                Button("Weiterlesen", action: onResume)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Theme.accent)
-                    .buttonStyle(.borderless)
-                    .fixedSize()
-                    .accessibilityHint("Springt zur gespeicherten Lesestelle")
-            }
-            pending
+            .padding(.horizontal, 16)
+            .frame(height: 52)
+            .frame(maxWidth: .infinity)
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Theme.bg)
+        .buttonStyle(PressScaleButtonStyle(scale: showsResume ? 0.96 : 1))
+        .allowsHitTesting(showsResume)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Gelesen")
+        .accessibilityValue("\(percent) Prozent\(store.restLabel.isEmpty ? "" : ", \(store.restLabel)")")
+        .accessibilityHint(showsResume ? "Springt zur gespeicherten Lesestelle" : "")
     }
 
     /// Wartende Einträge dieses Artikels: „Wartet auf Netz“, abgelehnte „Nicht gesendet“ (antippen sendet neu).
@@ -131,14 +192,13 @@ struct ReaderProgressBar: View {
                 }
             } label: {
                 Label(failed ? "Nicht gesendet" : "Wartet auf Netz", systemImage: failed ? "exclamationmark.icloud" : "icloud.slash")
-                    .font(.caption.weight(.medium))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(failed ? Theme.danger : Theme.warn)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(failed ? Theme.dangerSoft : Theme.warnSoft, in: Capsule())
-                    .fixedSize()
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 30)
+                    .glassEffect(.regular.interactive(), in: .capsule)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(PressScaleButtonStyle())
             .accessibilityHint(failed ? "Erneut senden" : buffer.summary)
             .transition(.opacity.combined(with: .scale(scale: 0.9)))
         }
@@ -147,8 +207,9 @@ struct ReaderProgressBar: View {
 
 // MARK: Leiste zur Auswahl
 
-/// Leiste unten (`.lesen-selbar`): Markieren, Notiz, Verbinden, In Inbox; bei einer angetippten
-/// Markierung Entfernen statt Markieren. Unten, damit sie dem Menü an der Auswahl nicht im Weg ist.
+/// Glas-Tafel unten (`.lesen-selbar`): Markieren, Notiz, Verbinden, In Inbox; bei einer
+/// angetippten Markierung Entfernen statt Markieren. Unten, damit sie dem Menü an der Auswahl
+/// nicht im Weg ist.
 @MainActor
 struct ReaderSelectionBar: View {
     let selection: ReaderSelection
@@ -160,7 +221,7 @@ struct ReaderSelectionBar: View {
     var body: some View {
         HStack(spacing: 2) {
             if selection.markID == nil {
-                item("Markieren", "highlighter", .mark)
+                item("Markieren", "highlighter", .mark, tint: Theme.accent)
             }
             item("Notiz", "note.text", .note)
             item("Verbinden", "point.3.connected.trianglepath.dotted", .connect, enabled: !isPending)
@@ -170,35 +231,33 @@ struct ReaderSelectionBar: View {
             }
         }
         .padding(6)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Theme.line)
-        }
-        .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
-        .padding(.horizontal, 12)
+        .glassPanel(cornerRadius: 26)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
         .padding(.bottom, 8)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Auswahl")
     }
 
-    private func item(_ title: String, _ icon: String, _ command: ReaderCommand, role: ButtonRole? = nil, enabled: Bool = true) -> some View {
+    private func item(_ title: String, _ icon: String, _ command: ReaderCommand, role: ButtonRole? = nil, tint: Color? = nil, enabled: Bool = true) -> some View {
         Button(role: role) {
             run(command)
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.body.weight(.medium))
+                    .font(.body.weight(.semibold))
                 Text(title)
                     .font(.caption2.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .foregroundStyle(role == .destructive ? Theme.danger : Theme.text)
-            .frame(maxWidth: .infinity, minHeight: 46)
+            .foregroundStyle(role == .destructive ? Theme.danger : (tint ?? Theme.text))
+            .frame(maxWidth: .infinity, minHeight: 50)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(PressScaleButtonStyle(scale: 0.9))
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
     }
@@ -206,8 +265,9 @@ struct ReaderSelectionBar: View {
 
 // MARK: Nach dem Lesen
 
-/// Am Ende des Texts: „Fertig, weg“ und „In den Vault“ (mit Volltext und Entwurf fürs Wiki;
-/// lange drücken: nur in den Vault), bis entschieden oder weggeklickt.
+/// Am Ende des Texts, als Glas-Tafel: „Gelesen“ mit „Fertig, weg“ und „In den Vault“ (mit
+/// Volltext und Entwurf fürs Wiki; lange drücken: nur in den Vault), bis entschieden oder
+/// weggeklickt.
 @MainActor
 struct ReaderDecisionBar: View {
     let fertig: Bool
@@ -217,66 +277,86 @@ struct ReaderDecisionBar: View {
     let onVault: (Bool) -> Void
     let onClose: () -> Void
 
+    @State private var appeared = false
+
     var body: some View {
-        HStack(spacing: 10) {
-            Text("Gelesen")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
-            Spacer(minLength: 4)
-            if fertig {
-                Button("Fertig, weg", action: onFinish)
-                    .buttonStyle(.bordered)
-                    .disabled(busy.contains("fertig"))
-            }
-            if vault {
-                Menu {
-                    Button("Nur in den Vault, ohne Wiki") { onVault(false) }
-                } label: {
-                    Text("In den Vault")
-                } primaryAction: {
-                    onVault(true)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title2)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(Theme.ok)
+                    .symbolEffect(.bounce, value: appeared)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Gelesen")
+                        .font(.headline)
+                        .foregroundStyle(Theme.text)
+                    Text("Wie geht es mit dem Text weiter?")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.text2)
                 }
-                .menuStyle(.button)
-                .buttonStyle(.borderedProminent)
-                .disabled(busy.contains("vault"))
-                .accessibilityHint("Mit Volltext und Entwurf fürs Wiki; lange drücken für „nur in den Vault“")
+                Spacer(minLength: 4)
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(Theme.text2)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressScaleButtonStyle(scale: 0.85))
+                .accessibilityLabel("Ausblenden")
             }
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.text3)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+            HStack(spacing: 10) {
+                if fertig {
+                    Button(action: onFinish) {
+                        Text("Fertig, weg")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(busy.contains("fertig"))
+                }
+                if vault {
+                    Menu {
+                        Button("Nur in den Vault, ohne Wiki") { onVault(false) }
+                    } label: {
+                        Text("In den Vault")
+                            .frame(maxWidth: .infinity)
+                    } primaryAction: {
+                        onVault(true)
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.glassProminent)
+                    .disabled(busy.contains("vault"))
+                    .accessibilityHint("Mit Volltext und Entwurf fürs Wiki; lange drücken für „nur in den Vault“")
+                }
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Ausblenden")
+            .controlSize(.large)
+            .tint(Theme.accent)
         }
-        .tint(Theme.accent)
-        .controlSize(.small)
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 8)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Theme.line)
-        }
-        .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
-        .padding(.horizontal, 12)
+        .padding(16)
+        .glassPanel()
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
         .padding(.bottom, 8)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .onAppear { appeared = true }
     }
 }
 
 // MARK: Darstellung
 
-/// „A−“ / „A+“ (Stufe 1…5) und „Ohne Serifen“, gemerkt wie `lesen-darstellung` im Web.
+/// „A−“ / „A+“ (Stufe 1…5), „Ohne Serifen“ und System · Hell · Nacht, gemerkt wie
+/// `lesen-darstellung` im Web (Hell/Nacht gilt nur in der Leseansicht).
 @MainActor
 struct ReaderAppearancePanel: View {
     @Binding var level: Int
     @Binding var sans: Bool
+    @Binding var theme: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
                 Button {
                     level = ReaderAppearance.clamp(level - 1)
@@ -292,9 +372,11 @@ struct ReaderAppearancePanel: View {
                         Circle()
                             .fill(step <= level ? Theme.accent : Theme.lineStrong)
                             .frame(width: 7, height: 7)
+                            .scaleEffect(step == level ? 1.3 : 1)
                     }
                 }
-                .animation(.snappy, value: level)
+                .frame(maxWidth: .infinity)
+                .animation(Motion.bounce, value: level)
                 .accessibilityElement()
                 .accessibilityLabel("Schriftgröße")
                 .accessibilityValue("Stufe \(level) von \(ReaderAppearance.levels.upperBound)")
@@ -308,14 +390,21 @@ struct ReaderAppearancePanel: View {
                 .disabled(level >= ReaderAppearance.levels.upperBound)
                 .accessibilityLabel("Schrift größer")
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.glass)
+            Picker("Farben", selection: $theme) {
+                ForEach(ReaderAppearance.themes, id: \.id) { option in
+                    Text(option.label).tag(option.id)
+                }
+            }
+            .pickerStyle(.segmented)
             Toggle("Ohne Serifen", isOn: $sans)
                 .tint(Theme.accent)
         }
-        .padding(16)
-        .frame(minWidth: 250)
+        .padding(18)
+        .frame(minWidth: 270)
         .sensoryFeedback(trigger: level) { old, new in new > old ? .increase : .decrease }
         .sensoryFeedback(.selection, trigger: sans)
+        .sensoryFeedback(.selection, trigger: theme)
     }
 }
 

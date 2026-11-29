@@ -273,7 +273,7 @@ struct EingangCard: View {
             .frame(height: 42)
             .background(leaning.color, in: Capsule())
             .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-            .scaleEffect(isCommitted ? 1.08 : 0.8 + 0.2 * pull)
+            .scaleEffect(CGFloat(isCommitted ? 1.08 : 0.8 + 0.2 * pull))
             .opacity(min(1, pull * 1.6))
             .padding(20)
             .animation(Motion.bounce, value: isCommitted)

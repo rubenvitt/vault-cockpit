@@ -110,6 +110,19 @@ enum ReaderAppearance {
     static func clamp(_ level: Int) -> Int {
         min(levels.upperBound, max(levels.lowerBound, level))
     }
+
+    /// Hell oder dunkel nur für die Leseansicht: `auto` (wie das System), `hell`, `dunkel`.
+    static let themeKey = "lesen-darstellung-thema"
+    static let defaultTheme = "auto"
+    static let themes: [(id: String, label: String)] = [("auto", "System"), ("hell", "Hell"), ("dunkel", "Nacht")]
+
+    static func colorScheme(_ theme: String) -> ColorScheme? {
+        switch theme {
+        case "hell": .light
+        case "dunkel": .dark
+        default: nil
+        }
+    }
 }
 
 /// Farben des Lesetexts für TextKit, dieselben Werte wie `Theme` (hell und dunkel).
@@ -508,6 +521,8 @@ struct ReaderTextView: UIViewRepresentable {
         view.dataDetectorTypes = []
         view.adjustsFontForContentSizeCategory = false
         view.textContainerInset = UIEdgeInsets(top: 16, left: 20, bottom: 48, right: 20)
+        // Die Ansicht reicht bis unter die Leisten; die sicheren Ränder gleicht sie selbst aus.
+        view.contentInsetAdjustmentBehavior = .always
         view.linkTextAttributes = [
             .foregroundColor: ReaderPalette.accent,
             .underlineStyle: NSUnderlineStyle.single.rawValue,

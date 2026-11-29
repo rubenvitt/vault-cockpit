@@ -24,9 +24,9 @@ enum Theme {
     static let danger = Color(light: 0xB91C1C, dark: 0xF87171)
     static let dangerSoft = Color(light: 0xFDECEB, dark: 0x2C1616)
 
-    /// `--r-md` und `--r-lg`
-    static let radius: CGFloat = 10
-    static let cardRadius: CGFloat = 14
+    /// Radien für Felder und Karten; runder als `--r-md` und `--r-lg` im Web, passend zum Glas.
+    static let radius: CGFloat = 14
+    static let cardRadius: CGFloat = 20
 }
 
 extension Color {
