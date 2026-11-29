@@ -390,20 +390,28 @@ struct StapelRow: View {
     let busy: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(item.displayTitle)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .lineLimit(3)
-            HStack(spacing: 8) {
+        HStack(alignment: .top, spacing: 12) {
+            // Kürzel der Quelle; bei angefangenen Texten läuft der Fortschritt als Ring darum.
+            SourceMonogram(name: item.site ?? item.displayTitle, size: 34)
+                .padding(4)
+                .overlay {
+                    if item.started {
+                        Circle()
+                            .trim(from: 0, to: min(1, max(0, item.progress)))
+                            .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                }
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.displayTitle)
+                    .font(.system(.body, design: .serif).weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(3)
                 Text(item.meta)
                     .font(.footnote)
                     .foregroundStyle(item.started ? Theme.accent : Theme.text3)
                     .lineLimit(1)
-                if item.started {
-                    LesenBar(value: item.progress, tint: Theme.accent)
-                        .frame(maxWidth: 60)
-                }
             }
         }
         .padding(.vertical, 6)

@@ -10,7 +10,7 @@ brew install xcodegen
 cd ios
 make project   # erzeugt Cockpit.xcodeproj
 make build     # Simulator-Build ohne Signieren
-make test      # Unit-Tests auf dem ersten verfügbaren iPhone-Simulator
+make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die App braucht iOS 26.1)
 make mac       # macOS-App (Mac Catalyst) ohne Signieren
 ```
 
@@ -33,22 +33,46 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   Keychain-Gruppe; ein noch vorhandener alter Token geht als `replaces` mit und wird dabei
   widerrufen (ein Token je Gerät). Gerätename: „iPhone · iPhone17,1 · 23.10.2026“ (`UIDevice.name` ist nur „iPhone“).
 - **Rahmen** (`Cockpit/Native/MainView.swift`, `AppModel.swift`, docs/ios-nativ.md): nach dem Login
-  Reiter Woche, Lesen, Rückblick und Einstellungen, alle nativ; es gibt keinen WKWebView mehr. Die
+  die Reiter **Sichten · Lesen · Weiter · Woche** und die **Suche** als eigener Reiter rechts in der
+  Tableiste, alle nativ; es gibt keinen WKWebView mehr. Die App ist ums Lesen gebaut (VCP-153) und
+  beginnt beim Sichten; die Woche bleibt, bis Zunder sie übernimmt (ZUN-59). Mindest-iOS ist 26.1:
+  Tableiste, Leisten und Knöpfe sind Liquid Glass, die Tableiste zieht sich beim Scrollen zusammen
+  (`tabBarMinimizeBehavior`). Jeder Lese-Reiter hat seinen eigenen Stapel (`inboxPath`,
+  `libraryPath`, `weiterPath`; `AppModel.readingPath` ist der des sichtbaren Reiters). Die
   Bildschirme nehmen die Stores aus `CockpitShared` (`CockpitSession`: API mit dem Geräte-Token,
   Zwischenspeicher, Meldungen); 401 von der API startet den nativen Login und kehrt danach zum
   Reiter zurück. Links aus nativen Inhalten (Notiz, Leseansicht, `redirect` einer Aktion) gehen
-  über `NavigationDecision` (`Cockpit/Native/Links.swift`): `/`, `/rueckblick`, `/planen` wechseln
-  den Reiter, Seiten des Lesens (auch Wissen und Feeds) den Bereich im Reiter Lesen,
-  `/einstellungen#abschnitt` öffnet den Abschnitt; Notiz, Graph, ganzer Vault, Suche und Zustand
-  kommen als Blatt mit eigenem Stapel (`AppModel.pageSheet`, Links darin legen die nächste Seite
-  obendrauf).
+  über `NavigationDecision` (`Cockpit/Native/Links.swift`): `/` und `/planen` wechseln in die Woche,
+  `/rueckblick` legt den Rückblick auf deren Stapel, Seiten des Lesens wählen Reiter bzw. Bereich
+  (`AppModel.show(_:)`); Notiz, Graph, ganzer Vault, Suche aus einem Link, Zustand und die
+  **Einstellungen** kommen als Blatt mit eigenem Stapel (`AppModel.pageSheet`, Links darin legen
+  die nächste Seite obendrauf, ein Abschnitt der Einstellungen liegt auf ihrer Übersicht).
+  „Hinzufügen“ (+) und die Einstellungen (Zahnrad) stehen oben rechts auf jeder Wurzel.
   Fremde Hosts öffnen sich im `SFSafariViewController`, `mailto:` und `obsidian://` im System.
-- **Woche** (`Cockpit/Native/WeekScreen.swift` und Nachbarn): zeigt sofort den gespeicherten
+- **Bausteine** (`Cockpit/Native/Glass.swift`, `Theme.swift`): Der Inhalt bleibt Papier in den
+  Farben aus cockpit.css; alles, was darüber schwebt, ist Glas (`GlassIconButtonStyle`,
+  `GlassCapsuleButtonStyle`, `glassPanel()`, Chips und stille Knöpfe in `LesenComponents.swift`,
+  Meldungen). Dazu `ProgressRing`, `SourceMonogram` (Kürzel einer Quelle, Farbe aus dem Namen) und
+  die Federn in `Motion`. Mit „Bewegung reduzieren“ wird nur übergeblendet.
+- **Sichten** (`Cockpit/Native/Lesen/EingangScreen.swift`, `EingangCard.swift`, `InboxStore`): der
+  Eingang als Kartenstapel. `GET /api/lesen/eingang` bringt die oberste Karte und die nächsten acht
+  (`next`); nach einer Entscheidung liegt die nächste sofort oben, gesendet wird der Reihe nach, und
+  erst wenn alles angekommen ist, lädt der Eingang neu. Scheitert eine Entscheidung, kommen sie und
+  alle noch nicht gesendeten zurück. Wischen: links weg, rechts lesen, unten Stapel, oben in den
+  Vault (nur wo „Ablegen“ geht); die Richtung steht nach 14 pt fest, ausgelöst wird ab 28 % der
+  Kartenbreite bzw. 110 pt, ein Schwung reicht (`EingangSwipe`). Beim Ziehen zeigen Stempel,
+  Farbschein und der passende Knopf, wohin es geht; an der Schwelle, beim Loslassen und beim
+  Rückgängig gibt es Haptik. Die Karte trägt den Vorschlag der Vorsortierung (`InboxSuggestion`:
+  Wahl, Anteil, Verteilung als Balken), der vorgeschlagene Knopf einen Ring. Ein Tipp auf die Karte
+  öffnet den Text zum Reinlesen, ohne zu entscheiden. Glas-Leiste: Rückgängig, Weg, Stapel, Lesen,
+  Ablegen; mit Tastatur Pfeile, Z und A. Oben der Gruppenfilter als Menü und „x von y heute“ als
+  Ring. Weg, Stapel und Lesen zeigen keine Meldung mehr.
+- **Woche** (`Cockpit/Native/WeekScreen.swift` und Nachbarn), nicht neu gestaltet: zeigt sofort den gespeicherten
   Stand („Stand von …“), Abhaken ändert die Zeile vor der Antwort des Servers, Menü ⋯ als Blatt,
   Schnelleingabe unten mit Vorschau und Puffer ohne Netz, Meldungen mit „Rückgängig“ und Haptik;
-  die Lupe oben links öffnet die Suche im Vault (im Web „Suche“ in der Navigation).
+  oben rechts führen das Balken-Symbol zum Rückblick der gezeigten Woche und das Zahnrad zu den Einstellungen.
   Farben aus den Tokens von cockpit.css (`Theme.swift`, hell und dunkel).
-- **Rückblick** (`Cockpit/Native/ReviewScreen.swift`): Kennzahlen, je Lebensbereich die Balken
+- **Rückblick** (`Cockpit/Native/ReviewScreen.swift`, auf dem Stapel der Woche): Kennzahlen, je Lebensbereich die Balken
   erledigt/geplant und Flammen-Zeit (wachsen beim Erscheinen herein), offen Gebliebenes zum
   Aufklappen, Flammen; „Markierungen dieser Woche wiedersehen“ öffnet den Reiter Lesen. Gespeicherter
   Stand und Blättern wie in der Woche (`WeekPaging.swift`).
@@ -56,11 +80,18 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   geschoben: Suche mit Bereich, „Holen“ als Phönix-Schritt oder an einem Tag, „Als Flamme“,
   Vorschläge aus den Bereichen, „Flamme einplanen“ und „In KW n“. „Holen“ und „Aus der Woche“ zeigen
   das Ergebnis sofort (`PlanStore.pending`), danach lädt die Seite neu.
-- **Lesen-Navigation** (`Cockpit/Native/Lesen/LesenScreen.swift`, `LesenSubnav`): wie im Web vier
-  Reiter **Weiter · Eingang · Stapel · Folgen** mit Unterstrich und das Menü **Mehr** (Ingest,
-  Markiert, Wiedersehen, Wissen, Feeds; auf einem dieser Bereiche trägt es dessen Namen). Die Zahl
-  bereiter Ingest-Entwürfe steht an „Weiter“. Das Lesen beginnt bei „Weiter“, `/lesen` führt dorthin.
-- **Weiter** (`Cockpit/Native/Lesen/WeiterScreen.swift`, `WeiterStore`, `GET /api/lesen/weiter`):
+- **Reiter „Lesen“** (`Cockpit/Native/Lesen/LesenScreen.swift`, `LesenSectionBar`): der Stapel und,
+  über Glas-Chips darüber, Folgen, Markiert, Wiedersehen, Ingest (mit der Zahl bereiter Entwürfe,
+  nur wenn der Server ihn kennt), Wissen und Feeds (`LesenSection.library`,
+  `AppModel.readingSection`). Eingang und Weiter sind eigene Reiter; `/lesen` führt zu „Weiter“,
+  dessen Reiter die Zahl bereiter Entwürfe als Abzeichen trägt.
+- **Leseansicht** (`ReaderScreen.swift`, `ReaderScreenPanels.swift`, `ReaderScreenText.swift`): Der
+  Text läuft bis unter die Leisten, die Tableiste ist dort weg. Oben schweben nur Zurück und das
+  Menü, unten eine Glas-Leiste (`ReaderControlBar`): Markierungen mit Zahl, Fortschritt als Ring
+  mit „noch n min“ (antippen springt zur gespeicherten Lesestelle), Darstellung (Schriftgröße,
+  ohne Serifen, System · Hell · Nacht nur für die Leseansicht). Mit einer Auswahl wird sie zur
+  Auswahl-Leiste, am Ende des Texts zu „Gelesen“ mit „Fertig, weg“ und „In den Vault“.
+- **Weiter** (`Cockpit/Native/Lesen/WeiterScreen.swift`, `WeiterStore`, `GET /api/lesen/weiter`), ein eigener Reiter:
   oben „Als Nächstes“ (ein Knopf: Prüfen, Anhören spielt die Folge im nativen Player, „Alle
   entwerfen lassen“ oder Sprung auf eine Stufe), darunter Prüfen · Anhören · Entscheiden · Fehler ·
   Weiterlesen · Läuft mit der Spur je Text (Gelesen/Gehört · Entwurf · Im Wiki · Eingepflanzt) und
@@ -129,9 +160,10 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
 Beide Player gehören der App, nicht ihrem Blatt (`AppModel.nowPlaying`, `Cockpit/NowPlaying.swift`).
 „Unterwegs hören“ oder „Abspielen“ an einer Folge startet ihn und zeigt ihn groß
 (`AppModel.showsPlayer`). „Fertig“ oder Wischen schließt nur das Blatt: Es spielt weiter, im
-Hintergrund wie bisher (Hintergrundmodus `audio`) und in der App als Leiste über der Tableiste jedes
-Reiters (`NowPlayingBar`, `safeAreaInset`): Titel, bei Folgen Stelle und Fortschritt, Abspielen/Pause,
-Tippen öffnet wieder den großen Player, × beendet. „Beenden“ im großen Player und Abmelden halten
+Hintergrund wie bisher (Hintergrundmodus `audio`) und in der App als Zubehör der Tableiste
+(`NowPlayingAccessory`, `tabViewBottomAccessory`): Titel, bei Folgen Stelle und Fortschritt,
+Abspielen/Pause, Tippen öffnet wieder den großen Player, × beendet. Zieht sich die Tableiste beim
+Scrollen zusammen, rückt das Zubehör neben sie. „Beenden“ im großen Player und Abmelden halten
 ebenso an. Es läuft immer nur einer: Eine Folge löst das Hören ab und umgekehrt (der alte hält an
 und meldet sich beim System ab). Derselbe Wunsch noch einmal (gleiche Folge, gleiches Zeitfenster)
 zeigt nur den großen Player, statt neu anzufangen. Tests: `NowPlayingTests`, mit

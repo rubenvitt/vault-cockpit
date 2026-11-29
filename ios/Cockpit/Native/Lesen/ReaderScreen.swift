@@ -72,9 +72,13 @@ struct ReaderLinkTarget: Hashable {
     let anchor: ReaderAnchor?
 }
 
-/// Leseansicht nativ (`/lesen/doc?id=…` im Web): Text mit Markierungen und Notizen, Schriftgröße
-/// und Schriftart, Fortschritt mit „noch n min“, Auswahl mit Markieren, Notiz, Verbinden und In
-/// Inbox, die Entscheidungen nach dem Lesen, Markierungen und Stapel als Blatt.
+/// Leseansicht nativ (`/lesen/doc?id=…` im Web): Text mit Markierungen und Notizen, Schriftgröße,
+/// Schriftart und Hell/Dunkel, Fortschritt mit „noch n min“, Auswahl mit Markieren, Notiz,
+/// Verbinden und In Inbox, die Entscheidungen nach dem Lesen, Markierungen und Stapel als Blatt.
+///
+/// Der Text läuft bis unter die Leisten (VCP-153): oben schweben nur Zurück und das Menü, unten
+/// eine Glas-Leiste mit Markierungen, Fortschritt und Darstellung. Die Tableiste ist hier weg.
+/// Mit einer Auswahl wird die Leiste zur Auswahl-Leiste, am Ende des Texts zu „Gelesen“.
 ///
 /// Zeigt sofort den gespeicherten Stand und lädt dann neu; ohne Netz gehen Markieren, Notiz,
 /// Fortschritt und Entscheidungen in den Puffer (wartende Markierungen gestrichelt).
@@ -90,6 +94,7 @@ struct ReaderScreen: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(ReaderAppearance.levelKey) private var level = ReaderAppearance.defaultLevel
     @AppStorage(ReaderAppearance.sansKey) private var sans = false
+    @AppStorage(ReaderAppearance.themeKey) private var theme = ReaderAppearance.defaultTheme
 
     @State private var keeper: ReaderKeeper?
     @State private var selection: ReaderSelection?
@@ -104,7 +109,6 @@ struct ReaderScreen: View {
     @State private var afterSheet: (@MainActor () -> Void)?
     @State private var next: ReaderLinkTarget?
     @State private var positioned = false
-    @State private var showsAppearance = false
     @State private var decisionsClosed = false
     /// In dieser Sitzung bis zum Ende gescrollt (dann „Fertig, weg“ und „In den Vault“ unten).
     /// Eigener Zustand statt `store.progress`, damit nicht jeder Fortschritt die Ansicht neu baut.
@@ -128,6 +132,9 @@ struct ReaderScreen: View {
         .background(Theme.bg)
         .navigationTitle(store?.model?.doc.site ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        // Beim Lesen stört die Tableiste; zurück führt der Knopf oben links.
+        .toolbarVisibility(.hidden, for: .tabBar)
+        .preferredColorScheme(ReaderAppearance.colorScheme(theme))
         // Auch neu, wenn die Anmeldung die Dienste erst später setzt.
         .task(id: "\(docID) \(services != nil)") { await start() }
         .onChange(of: scenePhase) { _, phase in
@@ -172,32 +179,33 @@ struct ReaderScreen: View {
 
     private func reader(_ keeper: ReaderKeeper, _ model: ReadingDocModel, _ services: ReaderServices) -> some View {
         let store = keeper.store
-        return VStack(spacing: 0) {
-            ReaderProgressBar(store: store, buffer: services.buffer, toasts: services.context.toasts, showsResume: model.anchor > 0 && model.weiter > 0 && model.doc.progress < 1) {
-                services.context.toasts.signal(.selection)
-                scrollRequest = ReaderScrollRequest(offset: model.weiter, animated: !reduceMotion)
-            }
+        return ReaderTextView(
+            document: document(model),
+            ranges: model.ranges,
+            focusedMark: selection?.markID ?? flashMark,
+            scrollRequest: scrollRequest,
+            clearSelection: clearSelection,
+            canMark: store.canMark,
+            images: keeper.images,
+            actions: textActions(keeper, services)
+        )
+        // Der Text scrollt unter den schwebenden Leisten durch; die Ränder gleicht die Textansicht
+        // selbst aus (`adjustedContentInset`).
+        .ignoresSafeArea(.container, edges: [.top, .bottom])
+        .overlay(alignment: .top) {
             LoadStatusView(state: store.state, hasModel: true)
                 .padding(.horizontal, 16)
-            ReaderTextView(
-                document: document(model),
-                ranges: model.ranges,
-                focusedMark: selection?.markID ?? flashMark,
-                scrollRequest: scrollRequest,
-                clearSelection: clearSelection,
-                canMark: store.canMark,
-                images: keeper.images,
-                actions: textActions(keeper, services)
-            )
-            .toasts(services.context.toasts)
+                .padding(.top, 4)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomBar(store, model)
+            bottomBar(keeper, model, services)
         }
         .toolbar { toolbarItems(keeper, model) }
         .sheet(item: $activeSheet, onDismiss: sheetDismissed) { sheet in
             sheetContent(sheet, store, services)
         }
+        // Am Ende angekommen: ein kurzes „geschafft“.
+        .sensoryFeedback(.success, trigger: reachedEnd) { _, reached in reached }
         .onChange(of: positionKey(store), initial: true) {
             positionIfNeeded()
         }
@@ -261,31 +269,56 @@ struct ReaderScreen: View {
 
     // MARK: Leiste unten
 
-    private func bottomBar(_ store: ReaderStore, _ model: ReadingDocModel) -> some View {
-        VStack(spacing: 0) {
+    /// Unten: Meldungen, dann je nach Lage die Auswahl-Leiste, „Wiki“ und „Gelesen“ am Ende des
+    /// Texts, sonst die Leiste mit Markierungen, Fortschritt und Darstellung.
+    private func bottomBar(_ keeper: ReaderKeeper, _ model: ReadingDocModel, _ services: ReaderServices) -> some View {
+        let store = keeper.store
+        let selecting = selection != nil && store.canMark
+        let ingest = !selecting && showsIngest(store, model)
+        let deciding = !selecting && showsDecisions(store, model)
+        return VStack(spacing: 0) {
+            ToastStack(center: services.context.toasts)
             if let selection, store.canMark {
                 ReaderSelectionBar(selection: selection, isPending: selection.markID.flatMap { model.highlight($0)?.isPending } ?? false, busy: store.busy) { command in
                     run(command, on: selection, store)
                 }
                 .transition(barTransition)
             }
-            if selection == nil || !store.canMark, showsIngest(store, model) {
+            if ingest {
                 ReaderIngestBar(status: ingestStatus(store, model), review: { openIngestReview() })
-                .transition(barTransition)
+                    .transition(barTransition)
             }
-            if selection == nil || !store.canMark, showsDecisions(store, model) {
+            if deciding {
                 ReaderDecisionBar(fertig: model.decisions.fertig, vault: model.vault, busy: store.busy, onFinish: {
                     decide(store, close: true) { await $0.finish() }
                 }, onVault: { wiki in
                     moveToVault(store, wiki: wiki)
                 }, onClose: {
-                    services?.context.toasts.signal(.selection)
+                    services.context.toasts.signal(.selection)
                     decisionsClosed = true
                 })
                 .transition(barTransition)
             }
+            if !selecting, !ingest, !deciding {
+                ReaderControlBar(
+                    store: store,
+                    buffer: services.buffer,
+                    toasts: services.context.toasts,
+                    marks: model.highlights.count,
+                    showsResume: model.anchor > 0 && model.weiter > 0 && model.doc.progress < 1,
+                    level: $level,
+                    sans: $sans,
+                    theme: $theme,
+                    onMarks: { present(.side(.marks)) },
+                    onResume: {
+                        services.context.toasts.signal(.selection)
+                        scrollRequest = ReaderScrollRequest(offset: model.weiter, animated: !reduceMotion)
+                    }
+                )
+                .transition(barTransition)
+            }
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.85), value: barKey(store, model))
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : Motion.settle, value: barKey(store, model))
     }
 
     /// Am Ende angekommen und noch nicht entschieden (Eingang oder Stapel).
@@ -367,6 +400,7 @@ struct ReaderScreen: View {
 
     // MARK: Werkzeuge
 
+    /// Oben nur der Ladekreis und das Menü; Markierungen und Darstellung stehen unten am Daumen.
     @ToolbarContentBuilder
     private func toolbarItems(_ keeper: ReaderKeeper, _ model: ReadingDocModel) -> some ToolbarContent {
         let store = keeper.store
@@ -375,41 +409,6 @@ struct ReaderScreen: View {
                 ProgressView()
                     .accessibilityLabel("Lädt neu")
             }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                services?.context.toasts.signal(.selection)
-                showsAppearance = true
-            } label: {
-                Image(systemName: "textformat.size")
-            }
-            .accessibilityLabel("Darstellung")
-            .popover(isPresented: $showsAppearance) {
-                ReaderAppearancePanel(level: $level, sans: $sans)
-                    .presentationCompactAdaptation(.popover)
-            }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            let count = model.highlights.count
-            Button {
-                present(.side(.marks))
-            } label: {
-                Image(systemName: "highlighter")
-                    .overlay(alignment: .topTrailing) {
-                        if count > 0 {
-                            Text("\(count)")
-                                .font(.caption2.weight(.bold).monospacedDigit())
-                                .foregroundStyle(Theme.onAccent)
-                                .padding(.horizontal, 4)
-                                .frame(minWidth: 16, minHeight: 16)
-                                .background(Theme.accent, in: Capsule())
-                                .contentTransition(.numericText(value: Double(count)))
-                                .offset(x: 9, y: -7)
-                        }
-                    }
-                    .animation(.snappy, value: count)
-            }
-            .accessibilityLabel(count == 1 ? "Markierungen, eine" : "Markierungen, \(count)")
         }
         ToolbarItem(placement: .topBarTrailing) {
             actionsMenu(keeper, model)
@@ -495,7 +494,7 @@ struct ReaderScreen: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis")
         }
         .accessibilityLabel("Aktionen")
     }

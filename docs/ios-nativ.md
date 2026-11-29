@@ -52,15 +52,21 @@ Die Bestandsaufnahme der Funktionen je Bereich (Felder, Aktionen, Meldungen) ist
 
 | Web | App |
 |---|---|
-| `/` Woche, `/planen` | Reiter Woche (`WeekScreen`, `PlanScreen`), Hinweis „Störung“ im Kopf |
-| `/rueckblick` | Reiter Rückblick (`ReviewScreen`) |
-| `/lesen/…` Eingang, Stapel, Folgen, Markiert, Wiedersehen, Leseansicht | Reiter Lesen (`Native/Lesen/`) |
-| `/lesen/ingest`, `/lesen/ingest/doc?id=` | Reiter Lesen → Ingest (`IngestScreen`), Prüfansicht auf dem Stapel des Lesens (`IngestReviewScreen`); Abzeichen in Stapel und Leseansicht |
-| `/wissen` | Reiter Lesen → Wissen (`WissenScreen`) |
-| `/lesen/feeds` | Reiter Lesen → Feeds (`FeedsScreen`) |
-| `/notiz?pfad=` | Blatt bzw. Stapel (`NoteScreen`) |
-| `/graph?pfad=`, `/graph?q=` | Blatt bzw. Stapel (`GraphScreen`, `SearchScreen`) |
-| `/graph/alles?pfad=` | Blatt bzw. Stapel (`WholeGraphScreen`); Einstieg „Ganzer Vault als Graph“ in der leeren Suche und „Im ganzen Vault zeigen“ im Graphen, „Nachbarschaft“ führt zurück in `GraphScreen` |
-| `/einstellungen#abschnitt` | Reiter Einstellungen (`SettingsScreen`, `SettingsSectionScreen`) |
-| `/zustand` | Einstellungen → Zustand der Dienste bzw. Blatt aus der Woche (`HealthScreen`) |
+| `/lesen/eingang` | Reiter **Sichten** (`EingangScreen`): Kartenstapel mit Vorschlag der Vorsortierung |
+| `/lesen/stapel`, `/lesen/folgen`, `/lesen/markiert`, `/lesen/wiedersehen`, `/lesen/ingest`, `/wissen`, `/lesen/feeds` | Reiter **Lesen** (`LesenScreen`), Bereiche als Glas-Chips |
+| `/lesen`, `/lesen/weiter` | Reiter **Weiter** (`WeiterScreen`) |
+| `/lesen/doc?id=`, `/lesen/ingest/doc?id=`, `/lesen/folgen/neu` | auf dem Stapel des Lese-Reiters, aus dem sie geöffnet wurden (`ReaderScreen`, `IngestReviewScreen`, `NeueFolgeScreen`) |
+| `/` Woche, `/planen`, `/rueckblick` | Reiter **Woche** (`WeekScreen`), Planen und Rückblick auf seinem Stapel; Hinweis „Störung“ im Kopf |
+| `/graph?q=` | Reiter **Suche** (`SearchScreen`); aus einem Link als Blatt |
+| `/notiz?pfad=`, `/graph?pfad=`, `/graph/alles?pfad=` | Blatt bzw. Stapel (`NoteScreen`, `GraphScreen`, `WholeGraphScreen`) |
+| `/einstellungen#abschnitt`, `/zustand` | Blatt (`SettingsScreen`, `SettingsSectionScreen`, `HealthScreen`), Zahnrad oben rechts |
 | `POST /logout` | Einstellungen → Diese App → Abmelden (widerruft den Geräte-Token) |
+
+## Redesign (VCP-153)
+
+Seit November 2026 ist die App ums Lesen gebaut und setzt iOS 26.1 voraus: Liquid Glass für alles,
+was über dem Inhalt schwebt, der Inhalt selbst bleibt Papier. Sichten und die Leseansicht sind neu
+gebaut, die übrigen Lese-Bildschirme haben die neuen Bausteine übernommen; Woche, Planen und
+Rückblick sind unverändert, weil die Wochenebene nach Zunder wandert (ZUN-59). Einzelheiten stehen
+in `ios/README.md`. Für den Kartenstapel liefert `/api/lesen/eingang` die nächsten Karten mit
+(`next`, `vaultEnabled`).

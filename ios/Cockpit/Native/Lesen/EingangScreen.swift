@@ -232,7 +232,7 @@ struct EingangScreen: View {
                         .onChange(of: proxy.size) { _, size in cardSize = size }
                 }
             }
-            .shadow(color: .black.opacity(0.10 + 0.08 * pull), radius: 18 + 10 * pull, y: 8)
+            .shadow(color: .black.opacity(0.10 + 0.08 * pull), radius: CGFloat(18 + 10 * pull), y: 8)
             .rotationEffect(.degrees(rotation(for: card)), anchor: .bottom)
             .offset(offset(for: card))
             .opacity(flight?.id == card.id ? 0 : 1)
@@ -417,7 +417,7 @@ struct EingangScreen: View {
     /// Beim Ziehen wächst der Knopf, zu dem es geht; die anderen treten zurück.
     private func emphasis(_ move: TriageMove) -> CGFloat {
         guard let leaning else { return 1 }
-        return leaning == move ? 1 + 0.12 * pull : 1 - 0.06 * pull
+        return CGFloat(leaning == move ? 1 + 0.12 * pull : 1 - 0.06 * pull)
     }
 
     private func dimming(_ move: TriageMove) -> Double {
