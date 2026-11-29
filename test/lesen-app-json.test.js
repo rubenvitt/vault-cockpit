@@ -108,6 +108,9 @@ test('Lesen-JSON Eingang: Karte mit Herkunft und Feed, „Heute x von y“, Rüc
     assert.equal(body.doc.kindLabel, 'Artikel');
     assert.equal(body.doc.feed, null);
     assert.deepEqual([body.left, body.more, body.today, body.undo], [2, true, { seen: 0, total: 2, last: null }, null]);
+    assert.deepEqual(body.next.map((d) => [d.id, d.siteLabel, d.feed?.id, d.suggestion]), [[older.id, 'Blog', feed.id, null]], 'die nächste Karte kommt mit');
+    assert.match(body.next[0].why, /^Feed Blog, abonniert im /);
+    assert.equal(body.vaultEnabled, false);
     assert.deepEqual(body.groups, [{ id: group.id, name: 'Technik', count: 1 }]);
     assert.equal(body.noFeedCount, 1);
     assert.deepEqual([body.showGroups, body.vault, body.filter], [true, false, { gruppe: null }]);
@@ -122,6 +125,7 @@ test('Lesen-JSON Eingang: Karte mit Herkunft und Feed, „Heute x von y“, Rüc
     assert.deepEqual(body.today, { seen: 1, total: 2, last: { id: saved.id, title: 'Gespeichert', url: 'https://a.test/2' } });
     assert.deepEqual(body.undo, { action: '/aktion/lesen/sortieren', fields: { id: saved.id, ziel: 'eingang' } });
     assert.equal(body.more, false);
+    assert.deepEqual(body.next, []);
 
     ({ body } = await get('/api/lesen/eingang?gruppe=ohne'));
     assert.deepEqual([body.doc, body.left, body.filter.gruppe], [null, 0, 'ohne']);

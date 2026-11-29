@@ -137,12 +137,14 @@ public struct InboxCard: Decodable, Equatable, Identifiable, Sendable {
     /// Gespeichert am, z. B. „23. Okt.“
     public let savedLabel: String
     public let feed: ReadingFeedRef?
+    /// Vorschlag der Vorsortierung, nil ohne Urteil (selbst Gespeichertes, Vorsortieren aus).
+    public let suggestion: InboxSuggestion?
 
     public var id: String { doc.id }
 
     public subscript<T>(dynamicMember keyPath: KeyPath<ReadingDoc, T>) -> T { doc[keyPath: keyPath] }
 
-    enum CodingKeys: String, CodingKey { case siteLabel, why, savedLabel, feed }
+    enum CodingKeys: String, CodingKey { case siteLabel, why, savedLabel, feed, suggestion }
 
     public init(from decoder: Decoder) throws {
         doc = try ReadingDoc(from: decoder)
@@ -151,6 +153,64 @@ public struct InboxCard: Decodable, Equatable, Identifiable, Sendable {
         why = try c.decodeIfPresent(String.self, forKey: .why) ?? ""
         savedLabel = try c.decodeIfPresent(String.self, forKey: .savedLabel) ?? ""
         feed = try c.decodeIfPresent(ReadingFeedRef.self, forKey: .feed)
+        // Ein Vorschlag in unbekannter Form bricht die Karte nicht.
+        suggestion = (try? c.decodeIfPresent(InboxSuggestion.self, forKey: .suggestion)) ?? nil
+    }
+}
+
+/// Vorschlag der Vorsortierung zu einer Karte im Eingang (`suggestionJson` in src/lesen/inbox.js):
+/// was Ruben mit dem Eintrag vermutlich tut, mit der Verteilung über alle Antworten.
+public struct InboxSuggestion: Decodable, Equatable, Sendable {
+    /// `lesen`, `stapel`, `weg` oder `unklar`.
+    public let choice: String
+    /// „Jetzt lesen“, „Stapel“, „Weg“, „Unklar“.
+    public let label: String
+    /// Anteil 0…1 je Antwort (`lesen`, `stapel`, `weg`, `unklar`).
+    public let probabilities: [String: Double]
+    /// Nähe zu dem, was zuletzt behalten wurde (0…`nearMax`), nil ohne Angabe.
+    public let near: Double?
+    public let nearMax: Double?
+    public let model: String?
+
+    enum CodingKeys: String, CodingKey { case choice, label, probabilities, near, nearMax, model }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        choice = try c.decode(String.self, forKey: .choice)
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? choice
+        probabilities = (try? c.decodeIfPresent([String: Double].self, forKey: .probabilities)) ?? [:]
+        near = (try? c.decodeIfPresent(Double.self, forKey: .near)) ?? nil
+        nearMax = (try? c.decodeIfPresent(Double.self, forKey: .nearMax)) ?? nil
+        model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? nil
+    }
+
+    public init(choice: String, label: String, probabilities: [String: Double], near: Double? = nil, nearMax: Double? = nil, model: String? = nil) {
+        self.choice = choice
+        self.label = label
+        self.probabilities = probabilities
+        self.near = near
+        self.nearMax = nearMax
+        self.model = model
+    }
+
+    /// Die vorgeschlagene Entscheidung, nil bei „Unklar“ oder einer Antwort, die die App nicht kennt.
+    public var decision: InboxDecision? { InboxDecision(rawValue: choice) }
+
+    /// Anteil der Antwort `key`, 0 ohne Angabe.
+    public func share(_ key: String) -> Double { min(1, max(0, probabilities[key] ?? 0)) }
+
+    /// Anteil der gewählten Antwort in Prozent, nil ohne Verteilung.
+    public var percent: Int? {
+        guard let value = probabilities[choice] else { return nil }
+        return Int((min(1, max(0, value)) * 100).rounded())
+    }
+
+    /// „72 %“ bzw. leer ohne Verteilung.
+    public var percentLabel: String { percent.map { "\($0) %" } ?? "" }
+
+    /// Für VoiceOver: „Vorschlag: Stapel, 72 Prozent“.
+    public var spokenLabel: String {
+        percent.map { "Vorschlag: \(label), \($0) Prozent" } ?? "Vorschlag: \(label)"
     }
 }
 
@@ -165,6 +225,9 @@ public struct InboxToday: Decodable, Equatable, Sendable {
 public struct ReadingInboxModel: Decodable, Equatable, Sendable {
     /// Oberste Karte, nil = „Eingang leer“.
     public var doc: InboxCard?
+    /// Die nächsten Karten in der Reihenfolge des Eingangs (höchstens `APP_CARDS` auf dem Server);
+    /// leer bei älteren Servern.
+    public var next: [InboxCard]
     /// Dokumente im Eingang (mit Filter).
     public var left: Int
     /// Mehr als eine Karte: gestapelter Look.
@@ -178,11 +241,43 @@ public struct ReadingInboxModel: Decodable, Equatable, Sendable {
     public let noFeedCount: Int
     /// Chips zeigen, wenn es Gruppen gibt oder ein Filter aktiv ist.
     public let showGroups: Bool
-    /// „Im Vault ablegen“ geht.
-    public let vault: Bool
+    /// „Im Vault ablegen“ geht für die oberste Karte.
+    public var vault: Bool
+    /// „Im Vault ablegen“ gibt es überhaupt (ohne Blick auf die Karte); nil bei älteren Servern.
+    public let vaultEnabled: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case doc, next, left, more, today, undo, filter, groups, noFeedCount, showGroups, vault, vaultEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        doc = try c.decodeIfPresent(InboxCard.self, forKey: .doc)
+        next = try c.decodeIfPresent([InboxCard].self, forKey: .next) ?? []
+        left = try c.decode(Int.self, forKey: .left)
+        more = try c.decode(Bool.self, forKey: .more)
+        today = try c.decode(InboxToday.self, forKey: .today)
+        undo = try c.decodeIfPresent(UndoAction.self, forKey: .undo)
+        filter = try c.decode(ReadingGroupFilter.self, forKey: .filter)
+        groups = try c.decode([ReadingGroup].self, forKey: .groups)
+        noFeedCount = try c.decode(Int.self, forKey: .noFeedCount)
+        showGroups = try c.decode(Bool.self, forKey: .showGroups)
+        vault = try c.decode(Bool.self, forKey: .vault)
+        vaultEnabled = try c.decodeIfPresent(Bool.self, forKey: .vaultEnabled)
+    }
 
     /// „Heute 1 von 2 gesichtet“
     public var progressLabel: String { "Heute \(today.seen) von \(today.total) gesichtet" }
+
+    /// Gesichteter Anteil von heute, 0…1 (0 ohne Karten).
+    public var progress: Double {
+        today.total > 0 ? min(1, max(0, Double(today.seen) / Double(today.total))) : 0
+    }
+
+    /// „Im Vault ablegen“ für `card`: nie aus einem Feed „nur lesen“.
+    public func canFile(_ card: InboxCard) -> Bool {
+        (vaultEnabled ?? vault) && !card.doc.isReadOnly
+    }
 }
 
 // MARK: Stapel

@@ -12,16 +12,19 @@ public enum InboxDecision: String, Sendable {
 /// Eingang: eine Karte nach der anderen sichten, Adressen und PDFs speichern (auch für
 /// „Hinzufügen“).
 ///
-/// Eine Entscheidung nimmt die Karte sofort weg (Zähler und „Rückgängig“ stimmen gleich), sendet
-/// dann und lädt die nächste Karte; lehnt der Server ab, kommt die Karte zurück. Bei „Jetzt
-/// lesen“ öffnet die Oberfläche die Leseansicht der Karte gleich selbst.
+/// Eine Entscheidung nimmt die Karte sofort weg und zeigt die nächste aus dem Vorrat (`next`,
+/// Zähler und „Rückgängig“ stimmen gleich). Gesendet wird danach, eine Entscheidung nach der
+/// anderen; ist alles gesendet, lädt der Eingang neu und füllt den Vorrat auf. Lehnt der Server
+/// ab oder fehlt das Netz, kommen die betroffene Karte und alle noch nicht gesendeten in ihrer
+/// Reihenfolge zurück. Bei „Jetzt lesen“ öffnet die Oberfläche die Leseansicht der Karte gleich
+/// selbst.
 @MainActor
 @Observable
 public final class InboxStore {
     /// Gruppenfilter (ID oder `ohne`), nil = alle.
     public private(set) var group: String?
-    /// Eine Entscheidung läuft: Die Karte ist weg, die nächste kommt noch.
-    public private(set) var isDeciding = false
+    /// Entscheidungen, die noch nicht beim Server angekommen sind.
+    public private(set) var pendingCount = 0
     public private(set) var isSaving = false
     public private(set) var isUploading = false
     /// Erfassungs-ID der Adresse; bleibt bis zum Erfolg gleich, damit ein zweiter Versuch nichts
@@ -32,9 +35,29 @@ public final class InboxStore {
     /// Höchstgröße einer PDF (`MAX_PDF` in src/lesen/pdf.js).
     nonisolated public static let maxPDFBytes = 20 * 1024 * 1024
 
+    /// Eine Entscheidung auf dem Weg zum Server, mit dem, was sie beim Zurücknehmen braucht.
+    private struct Outgoing {
+        let card: InboxCard
+        let path: String
+        let fields: [String: String]
+        /// Meldung nach dem Senden (nur „Im Vault ablegen“; Weg, Stapel und Lesen zeigt die Karte).
+        let announce: Bool
+        /// Stand vor der Entscheidung: letzte Entscheidung von heute, ihr Rückgängig, „Ablegen“.
+        let last: ReadingDocRef?
+        let undo: UndoAction?
+        let vault: Bool
+        let done: CheckedContinuation<Bool, Never>
+    }
+
     private let remote: RemoteModel<ReadingInboxModel>
     private let context: CockpitContext
     private var actions: ReadingActions { ReadingActions(context: context) }
+    @ObservationIgnored private var outgoing: [Outgoing] = []
+    @ObservationIgnored private var isSending = false
+    /// Karte, die nach der letzten Entscheidung oben liegt; ein Neuladen lässt sie dort.
+    @ObservationIgnored private var expectedTop: String?
+    /// Läuft gerade ein Rückgängig (die Knöpfe warten so lange).
+    public private(set) var isUndoing = false
 
     public init(context: CockpitContext) {
         self.context = context
@@ -43,8 +66,17 @@ public final class InboxStore {
 
     public var model: ReadingInboxModel? { remote.model }
     public var state: LoadState { remote.state }
-    /// Oberste Karte, nil = „Eingang leer“ (oder die nächste lädt, siehe `isDeciding`).
+    /// Oberste Karte, nil = „Eingang leer“ (oder die nächste lädt, siehe `isLoadingNext`).
     public var card: InboxCard? { remote.model?.doc }
+    /// Karten unter der obersten, in ihrer Reihenfolge.
+    public var upcoming: [InboxCard] { remote.model?.next ?? [] }
+    /// Eine Entscheidung ist noch unterwegs.
+    public var isDeciding: Bool { pendingCount > 0 }
+    /// Keine Karte da, aber der Eingang ist nicht leer: Die nächste kommt mit dem Neuladen.
+    public var isLoadingNext: Bool {
+        guard let model = remote.model, model.doc == nil else { return false }
+        return model.left > 0 && (isDeciding || state.isRefreshing)
+    }
 
     // MARK: Laden
 
@@ -57,8 +89,11 @@ public final class InboxStore {
         await refresh()
     }
 
+    /// Lädt neu. Entscheidungen, die noch unterwegs sind, bleiben entschieden; die Karte, die
+    /// gerade oben liegt, bleibt oben, solange der Server sie noch im Vorrat führt.
     public func refresh() async {
         await remote.refresh()
+        reapplyOutgoing()
     }
 
     static func cacheKey(_ group: String?) -> String {
@@ -70,49 +105,138 @@ public final class InboxStore {
     /// Weg, Stapel oder Jetzt lesen für die oberste Karte.
     @discardableResult
     public func decide(_ decision: InboxDecision) async -> Bool {
-        await advance(ReadingAction.sort, ["ziel": decision.rawValue])
+        await advance(ReadingAction.sort, ["ziel": decision.rawValue], announce: false)
     }
 
     /// „Im Vault ablegen“ (A): Notiz mit Volltext, ungelesen; Rückgängig legt zurück.
     @discardableResult
     public func file() async -> Bool {
-        guard model?.vault == true else { return false }
-        return await advance(ReadingAction.file, [:])
+        guard let model, let card = model.doc, model.canFile(card) else { return false }
+        return await advance(ReadingAction.file, [:], announce: true)
     }
 
-    /// Karte sofort weg, senden, nächste laden; bei Ablehnung kommt sie zurück.
-    private func advance(_ path: String, _ extra: [String: String]) async -> Bool {
-        guard let before = remote.model, let card = before.doc, !isDeciding else { return false }
-        isDeciding = true
-        defer { isDeciding = false }
-        remote.model?.doc = nil
-        remote.model?.left = max(0, before.left - 1)
-        remote.model?.more = before.left - 1 > 1
-        remote.model?.today.seen = before.today.seen + 1
-        remote.model?.today.last = ReadingDocRef(id: card.id, title: card.doc.title, url: card.doc.url)
-        remote.model?.undo = UndoAction(action: ReadingAction.sort, fields: ["id": card.id, "ziel": "eingang"])
+    /// Karte sofort weg, die nächste aus dem Vorrat nach oben, dann in die Warteschlange zum
+    /// Senden. Liefert, ob der Server die Entscheidung angenommen hat.
+    private func advance(_ path: String, _ extra: [String: String], announce: Bool) async -> Bool {
+        guard var model = remote.model, let card = model.doc, !isUndoing else { return false }
+        let before = (last: model.today.last, undo: model.undo, vault: model.vault)
+        var queue = model.next
+        model.doc = queue.isEmpty ? nil : queue.removeFirst()
+        model.next = queue
+        model.left = max(0, model.left - 1)
+        model.more = model.left > 1
+        model.today.seen += 1
+        model.today.last = ReadingDocRef(id: card.id, title: card.doc.title, url: card.doc.url)
+        model.undo = UndoAction(action: ReadingAction.sort, fields: ["id": card.id, "ziel": "eingang"])
+        model.vault = model.doc.map { model.canFile($0) } ?? false
+        remote.model = model
+        expectedTop = model.doc?.id
+        pendingCount += 1
         context.toasts.signal(.selection)
-        do {
-            let response = try await actions.send(path, extra.merging(["id": card.id]) { a, _ in a })
-            actions.show(response) { [weak self] undo in
-                Task { await self?.replay(undo) }
+        return await withCheckedContinuation { done in
+            outgoing.append(Outgoing(card: card, path: path, fields: extra.merging(["id": card.id]) { a, _ in a }, announce: announce, last: before.last, undo: before.undo, vault: before.vault, done: done))
+            if !isSending {
+                Task { await self.pump() }
             }
-            await refresh()
-            return true
-        } catch {
-            // Nur zurück, wenn niemand inzwischen eine andere Gruppe gewählt hat.
-            if remote.model?.filter == before.filter { remote.model = before }
-            context.report(error)
-            return false
+        }
+    }
+
+    /// Sendet die Warteschlange der Reihe nach. Scheitert eine Entscheidung, kommen sie und alle
+    /// folgenden zurück; ist alles gesendet, lädt der Eingang neu.
+    private func pump() async {
+        guard !isSending else { return }
+        isSending = true
+        defer { isSending = false }
+        while let item = outgoing.first {
+            let filter = remote.model?.filter
+            do {
+                let response = try await actions.send(item.path, item.fields)
+                outgoing.removeFirst()
+                pendingCount = outgoing.count
+                if item.announce {
+                    actions.show(response) { [weak self] undo in
+                        Task { await self?.replay(undo) }
+                    }
+                }
+                if outgoing.isEmpty {
+                    // Alles angekommen: Zähler, Rückgängig und Vorrat vom Server holen. Was
+                    // während des Ladens entschieden wird, bleibt entschieden (`refresh`).
+                    await refresh()
+                }
+                item.done.resume(returning: true)
+            } catch {
+                let failed = outgoing
+                outgoing = []
+                pendingCount = 0
+                // Nur zurück, wenn niemand inzwischen eine andere Gruppe gewählt hat.
+                if remote.model?.filter == filter { restore(failed) }
+                context.report(error)
+                for item in failed { item.done.resume(returning: false) }
+                return
+            }
+        }
+    }
+
+    /// Legt abgelehnte und noch nicht gesendete Karten in ihrer Reihenfolge wieder obenauf.
+    private func restore(_ items: [Outgoing]) {
+        guard var model = remote.model, let first = items.first else { return }
+        var cards = items.map(\.card)
+        if let current = model.doc { cards.append(current) }
+        cards.append(contentsOf: model.next)
+        model.doc = cards.first
+        model.next = Array(cards.dropFirst())
+        model.left += items.count
+        model.more = model.left > 1
+        model.today.seen = max(0, model.today.seen - items.count)
+        model.today.last = first.last
+        model.undo = first.undo
+        model.vault = first.vault
+        remote.model = model
+    }
+
+    /// Nach einem Neuladen: Was noch unterwegs ist, bleibt aus dem Stapel, und die Karte, die
+    /// seit der letzten Entscheidung oben liegt, bleibt oben.
+    private func reapplyOutgoing() {
+        guard !outgoing.isEmpty, var model = remote.model else { return }
+        let shown = expectedTop
+        let sent = Set(outgoing.map(\.card.id))
+        var cards = ([model.doc].compactMap { $0 } + model.next)
+        let total = cards.count
+        cards.removeAll { sent.contains($0.id) }
+        let removed = total - cards.count
+        if let shown, let index = cards.firstIndex(where: { $0.id == shown }), index > 0 {
+            cards.insert(cards.remove(at: index), at: 0)
+        }
+        model.doc = cards.first
+        model.next = Array(cards.dropFirst())
+        model.left = max(0, model.left - removed)
+        model.more = model.left > 1
+        model.today.seen += removed
+        if let latest = outgoing.last?.card {
+            model.today.last = ReadingDocRef(id: latest.id, title: latest.doc.title, url: latest.doc.url)
+            model.undo = UndoAction(action: ReadingAction.sort, fields: ["id": latest.id, "ziel": "eingang"])
+        }
+        model.vault = model.doc.map { model.canFile($0) } ?? false
+        remote.model = model
+    }
+
+    /// Wartet, bis alle Entscheidungen beim Server sind (oder zurückgekommen).
+    private func settle() async {
+        while isSending || !outgoing.isEmpty {
+            await Task.yield()
+            try? await Task.sleep(nanoseconds: 20_000_000)
         }
     }
 
     /// „↶ Rückgängig“ (Z): die letzte Entscheidung von heute zurück in den Eingang.
     @discardableResult
     public func undoLast() async -> Bool {
-        guard let undo = model?.undo, !isDeciding else { return false }
-        isDeciding = true
-        defer { isDeciding = false }
+        guard model?.undo != nil, !isUndoing else { return false }
+        isUndoing = true
+        defer { isUndoing = false }
+        // Erst muss die Entscheidung beim Server sein, die zurückgenommen wird.
+        await settle()
+        guard let undo = model?.undo else { return false }
         return await replay(undo)
     }
 
