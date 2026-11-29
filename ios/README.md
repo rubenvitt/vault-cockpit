@@ -90,7 +90,8 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   Menü, unten eine Glas-Leiste (`ReaderControlBar`): Markierungen mit Zahl, Fortschritt als Ring
   mit „noch n min“ (antippen springt zur gespeicherten Lesestelle), Darstellung (Schriftgröße,
   ohne Serifen, System · Hell · Nacht nur für die Leseansicht). Mit einer Auswahl wird sie zur
-  Auswahl-Leiste, am Ende des Texts zu „Gelesen“ mit „Fertig, weg“ und „In den Vault“.
+  Auswahl-Leiste, am Ende des Texts zu „Gelesen“ mit „Fertig, weg“ und „Ingest entwerfen“; danach zeigt die Leiste
+  „Wiki“ den Stand, und der fertige Entwurf öffnet sich in der Prüfansicht.
 - **Weiter** (`Cockpit/Native/Lesen/WeiterScreen.swift`, `WeiterStore`, `GET /api/lesen/weiter`), ein eigener Reiter:
   oben „Als Nächstes“ (ein Knopf: Prüfen, Anhören spielt die Folge im nativen Player, „Alle
   entwerfen lassen“ oder Sprung auf eine Stufe), darunter Prüfen · Anhören · Entscheiden · Fehler ·

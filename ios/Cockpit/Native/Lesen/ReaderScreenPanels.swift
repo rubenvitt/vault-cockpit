@@ -265,13 +265,15 @@ struct ReaderSelectionBar: View {
 
 // MARK: Nach dem Lesen
 
-/// Am Ende des Texts, als Glas-Tafel: „Gelesen“ mit „Fertig, weg“ und „In den Vault“ (mit
-/// Volltext und Entwurf fürs Wiki; lange drücken: nur in den Vault), bis entschieden oder
-/// weggeklickt.
+/// Am Ende des Texts, als Glas-Tafel: „Gelesen“ mit „Fertig, weg“ und „Ingest entwerfen“ (Notiz
+/// mit Volltext, dazu der Entwurf fürs Wiki), bis entschieden oder weggeklickt. Ohne Ingest-Dienst
+/// (`drafts` falsch) heißt der Knopf „In den Vault“. „Nur in den Vault“ steht im Menü „Aktionen“.
 @MainActor
 struct ReaderDecisionBar: View {
     let fertig: Bool
     let vault: Bool
+    /// Mit Ingest-Dienst: der zweite Knopf entwirft den Ingest.
+    let drafts: Bool
     let busy: Set<String>
     let onFinish: () -> Void
     let onVault: (Bool) -> Void
@@ -317,18 +319,13 @@ struct ReaderDecisionBar: View {
                     .disabled(busy.contains("fertig"))
                 }
                 if vault {
-                    Menu {
-                        Button("Nur in den Vault, ohne Wiki") { onVault(false) }
-                    } label: {
-                        Text("In den Vault")
+                    Button { onVault(true) } label: {
+                        Text(drafts ? "Ingest entwerfen" : "In den Vault")
                             .frame(maxWidth: .infinity)
-                    } primaryAction: {
-                        onVault(true)
                     }
-                    .menuStyle(.button)
                     .buttonStyle(.glassProminent)
                     .disabled(busy.contains("vault"))
-                    .accessibilityHint("Mit Volltext und Entwurf fürs Wiki; lange drücken für „nur in den Vault“")
+                    .accessibilityHint(drafts ? "Notiz mit Volltext in den Vault, Claude entwirft den Ingest fürs Wiki" : "Notiz mit Volltext in den Vault")
                 }
             }
             .controlSize(.large)

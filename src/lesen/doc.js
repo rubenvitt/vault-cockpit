@@ -48,7 +48,7 @@ const KEYS = [
   ['N', 'Notiz'],
   ['L', 'verbinden'],
   ['E', 'fertig, weg'],
-  ['V', 'in den Vault, mit Entwurf fürs Wiki'],
+  ['V', 'Ingest entwerfen (Notiz in den Vault, Entwurf fürs Wiki)'],
   ['J / K', 'Absatz weiter / zurück'],
   ['↓ / ↑', 'ebenso, ein langer Absatz scrollt erst zu Ende'],
   ['F', 'Fokus: nur der Text'],
@@ -80,8 +80,9 @@ function highlightList(highlights, orphans, ctx) {
 }
 
 /**
- * Nach dem Lesen: „Fertig, weg“ (E), „In den Vault“ (V, nur mit Lesestapel-Notizen:
- * Notiz mit Volltext, dazu ein Ingest-Entwurf, `wiki=1`), und nach einer
+ * Nach dem Lesen: „Fertig, weg“ (E), „Ingest entwerfen“ (V, nur mit Lesestapel-Notizen:
+ * Notiz mit Volltext, dazu ein Ingest-Entwurf, `wiki=1`; ohne Ingest-Dienst heißt der Knopf
+ * „In den Vault“), und nach einer
  * Entscheidung „Zurück auf den Stapel“.
  * Mit dem Ingest-Dienst davor das Abzeichen mit dem Stand des Entwurfs (`ingest`: `{ status, available }`);
  * „Ingest entwerfen“ gibt es hier nicht, das macht V nach dem Lesen.
@@ -95,7 +96,7 @@ function decide(doc, ctx, vault, ingest = null, { keys = true } = {}) {
   return `<div class="lesen-decide">
       ${ingest ? ingestBadge(doc.id, ingest.status, { ctx, available: false, ready: 'Ingest prüfen' }) : ''}
       ${decisions(doc, vault).fertig ? form('/aktion/lesen/doc/fertig', 'fertig', {}, `<button type="submit" class="btn${vault ? '' : ' primary'}">Fertig, weg${kbd('E')}</button>`) : ''}
-      ${vault ? form('/aktion/lesen/doc/vault', 'vault', { volltext: '1', wiki: '1' }, `<button type="submit" class="btn primary" title="Notiz mit Volltext, dazu ein Entwurf fürs Wiki">In den Vault${kbd('V')}</button>`) : ''}
+      ${vault ? form('/aktion/lesen/doc/vault', 'vault', { volltext: '1', wiki: '1' }, ingest ? `<button type="submit" class="btn primary" title="Notiz mit Volltext in den Vault, dazu entwirft Claude den Ingest fürs Wiki">Ingest entwerfen${kbd('V')}</button>` : `<button type="submit" class="btn primary" title="Notiz mit Volltext">In den Vault${kbd('V')}</button>`) : ''}
       ${decisions(doc, vault).zurueck ? form(STATUS, 'zurueck', { status: 'stapel' }, '<button type="submit" class="btn quiet">Zurück auf den Stapel</button>') : ''}
     </div>`;
 }
