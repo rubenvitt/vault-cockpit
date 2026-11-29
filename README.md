@@ -829,9 +829,16 @@ Weg / Unklar“ und eine Skala „Nähe zu den zuletzt behaltenen Texten“. Der
 zeigt dann zuerst Selbstgespeichertes, danach die Feed-Einträge nach dem Vorschlag;
 die Karte trägt ihn als Abzeichen (volle Verteilung im Tooltip, in der App unter
 `doc.suggestion`). Entschieden wird weiter über die Knöpfe: Die Wahl wird zum Label,
-Rückgängig nimmt es zurück, und unter Zustand steht die Folgequote samt Kosten. An Jev
-gehen nur Titel, Quelle, Feed, Gruppe und Auszug öffentlicher Feed-Einträge und die
-Titel der zuletzt behaltenen Texte, nie Notizen. Feeds mit Zugangsdaten oder mit einem
+Rückgängig nimmt es zurück, und unter Zustand steht die Folgequote samt Kosten.
+Die Vorschläge richten sich nach deinen Entscheidungen: Jede Anfrage trägt die letzten 16
+als Beispiele mit (Titel, Feed, deine Wahl und der Vorschlag, wo du anders entschieden
+hast) und die Bilanz des Feeds (was du bei seinen letzten 20 Einträgen gewählt hast). Das
+Modell selbst lernt nicht dazu, es sieht nur diesen Kontext. Ob das hilft, zeigt Zustand:
+„Befolgt ohne Beispiele“ gegen „Befolgt mit Beispielen“ (Fassung der Anfrage je Urteil,
+`TRIAGE_PROMPT`). An Jev
+gehen nur Titel, Quelle, Feed, Gruppe und Auszug öffentlicher Feed-Einträge, die
+Titel der zuletzt behaltenen Texte und die Titel früher entschiedener Einträge
+öffentlicher Feeds samt Wahl, auch der verworfenen, nie Notizen. Feeds mit Zugangsdaten oder mit einem
 Schlüssel in der Adresse (`?token=`, `?key=`, `?sig=` …, lange Zufallspfade) bleiben ganz
 außen vor, auch ihre Titel; was mit Login geholt wurde, bleibt privat, auch wenn der
 Feed später gelöscht wird oder das Login verliert. Ein abgelehnter Key oder ein leeres Kontingent kostet
