@@ -1,0 +1,180 @@
+{
+  "ok": true,
+  "doc": {
+    "id": "00000001-0000-4000-8000-000000000001",
+    "url": "https://blog.example.org/1",
+    "canonicalUrl": null,
+    "title": "Erste Karte",
+    "author": null,
+    "site": "Beispiel-Blog",
+    "kind": "feed",
+    "kindLabel": "Feed-Eintrag",
+    "origin": "feed:35aa8fce-03e4-4585-9d7f-b32a0b1b7fc3",
+    "excerpt": "Wie man Feeds in Gruppen ordnet und warum das hilft.",
+    "wordCount": 10,
+    "readingMinutes": 5,
+    "status": "eingang",
+    "previousStatus": null,
+    "progress": 0,
+    "scrollAnchor": 0,
+    "topics": [
+      "Technik"
+    ],
+    "savedAt": "2026-10-23T09:07:32.037Z",
+    "statusChangedAt": "2026-10-23T09:07:32.037Z",
+    "readAt": null,
+    "archivedAt": null,
+    "updatedAt": "2026-10-23T09:07:32.037Z",
+    "siteLabel": "Beispiel-Blog",
+    "why": "Feed Beispiel-Blog, abonniert im Oktober 2026",
+    "savedLabel": "23. Okt.",
+    "feed": {
+      "id": "35aa8fce-03e4-4585-9d7f-b32a0b1b7fc3",
+      "title": "Beispiel-Blog",
+      "url": "https://blog.example.org/feed.xml",
+      "siteUrl": "https://blog.example.org/",
+      "groupId": "f60a3c79-3a3c-4e05-bda2-4c565b140c5f"
+    },
+    "noIngest": false,
+    "suggestion": {
+      "choice": "stapel",
+      "label": "Stapel",
+      "probabilities": {
+        "lesen": 0.18,
+        "stapel": 0.72,
+        "weg": 0.06,
+        "unklar": 0.04
+      },
+      "near": 2.1,
+      "nearMax": 3,
+      "model": "jev-1.14.0"
+    }
+  },
+  "left": 5,
+  "more": true,
+  "today": {
+    "seen": 1,
+    "total": 6,
+    "last": {
+      "id": "2f94c7c3-f257-413a-be3a-365c29ddcb50",
+      "title": "Newsletter Oktober",
+      "url": "https://mail.example.org/n1"
+    }
+  },
+  "undo": {
+    "action": "/aktion/lesen/sortieren",
+    "fields": {
+      "id": "2f94c7c3-f257-413a-be3a-365c29ddcb50",
+      "ziel": "eingang"
+    }
+  },
+  "filter": {
+    "gruppe": null
+  },
+  "groups": [
+    {
+      "id": "f60a3c79-3a3c-4e05-bda2-4c565b140c5f",
+      "name": "Technik",
+      "count": 1
+    },
+    {
+      "id": "3d9a6963-3cc9-44b6-be6e-4462fb99c0f1",
+      "name": "Gesellschaft",
+      "count": 0
+    }
+  ],
+  "noFeedCount": 0,
+  "showGroups": true,
+  "vault": true,
+  "next": [
+    {
+      "id": "00000002-0000-4000-8000-000000000002",
+      "url": "https://blog.example.org/2",
+      "canonicalUrl": null,
+      "title": "Zweite Karte",
+      "author": null,
+      "site": "Beispiel-Blog",
+      "kind": "feed",
+      "kindLabel": "Feed-Eintrag",
+      "origin": "feed:35aa8fce-03e4-4585-9d7f-b32a0b1b7fc3",
+      "excerpt": "Wie man Feeds in Gruppen ordnet und warum das hilft.",
+      "wordCount": 10,
+      "readingMinutes": 5,
+      "status": "eingang",
+      "previousStatus": null,
+      "progress": 0,
+      "scrollAnchor": 0,
+      "topics": [
+        "Technik"
+      ],
+      "savedAt": "2026-10-23T09:07:32.037Z",
+      "statusChangedAt": "2026-10-23T09:07:32.037Z",
+      "readAt": null,
+      "archivedAt": null,
+      "updatedAt": "2026-10-23T09:07:32.037Z",
+      "siteLabel": "Beispiel-Blog",
+      "why": "Feed Beispiel-Blog, abonniert im Oktober 2026",
+      "savedLabel": "23. Okt.",
+      "feed": {
+        "id": "35aa8fce-03e4-4585-9d7f-b32a0b1b7fc3",
+        "title": "Beispiel-Blog",
+        "url": "https://blog.example.org/feed.xml",
+        "siteUrl": "https://blog.example.org/",
+        "groupId": "f60a3c79-3a3c-4e05-bda2-4c565b140c5f"
+      },
+      "noIngest": true,
+      "suggestion": {
+        "choice": "weg",
+        "label": "Weg",
+        "probabilities": {
+          "lesen": 0.1,
+          "stapel": 0.1,
+          "weg": 0.7,
+          "unklar": 0.1
+        },
+        "near": 2.1,
+        "nearMax": 3,
+        "model": "jev-1.14.0"
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000003",
+      "url": "https://blog.example.org/3",
+      "canonicalUrl": null,
+      "title": "Dritte Karte",
+      "author": null,
+      "site": "Beispiel-Blog",
+      "kind": "feed",
+      "kindLabel": "Feed-Eintrag",
+      "origin": "feed:35aa8fce-03e4-4585-9d7f-b32a0b1b7fc3",
+      "excerpt": "Wie man Feeds in Gruppen ordnet und warum das hilft.",
+      "wordCount": 10,
+      "readingMinutes": 5,
+      "status": "eingang",
+      "previousStatus": null,
+      "progress": 0,
+      "scrollAnchor": 0,
+      "topics": [
+        "Technik"
+      ],
+      "savedAt": "2026-10-23T09:07:32.037Z",
+      "statusChangedAt": "2026-10-23T09:07:32.037Z",
+      "readAt": null,
+      "archivedAt": null,
+      "updatedAt": "2026-10-23T09:07:32.037Z",
+      "siteLabel": "Beispiel-Blog",
+      "why": "Feed Beispiel-Blog, abonniert im Oktober 2026",
+      "savedLabel": "23. Okt.",
+      "feed": {
+        "id": "35aa8fce-03e4-4585-9d7f-b32a0b1b7fc3",
+        "title": "Beispiel-Blog",
+        "url": "https://blog.example.org/feed.xml",
+        "siteUrl": "https://blog.example.org/",
+        "groupId": "f60a3c79-3a3c-4e05-bda2-4c565b140c5f"
+      },
+      "noIngest": false,
+      "suggestion": null
+    }
+  ],
+  "vaultEnabled": true
+}

@@ -18,7 +18,8 @@ import { TRIAGE_LABELS } from './jev.js';
  * schränkt Karte, Zähler und „Heute x von y“ auf eine Feed-Gruppe ein
  * (VCP-97); `back` und das Neuladen tragen die Query mit.
  *
- * `/api/lesen/eingang?gruppe=` liefert dasselbe als JSON für die App.
+ * `/api/lesen/eingang?gruppe=` liefert dasselbe als JSON für die App, dazu die nächsten
+ * Karten (`next`, höchstens `APP_CARDS`) für den Kartenstapel.
  *
  * Vorsortieren (VCP-136): Mit Jev in den Einstellungen steht im Eingang zuerst,
  * was noch kein Urteil hat (selbst Gespeichertes), dann die Feed-Einträge nach
@@ -32,6 +33,11 @@ const SORT = '/aktion/lesen/sortieren';
  * Ohne Netz zeigt `/static/offline.js` nach einer Entscheidung die nächste (VCP-144).
  */
 export const OFFLINE_CARDS = 30;
+/**
+ * So viele Karten nach der obersten bekommt die App mit (`next` in `/api/lesen/eingang`): Nach
+ * einer Entscheidung steht die nächste sofort da, und der Stapel zeigt echte Karten (VCP-153).
+ */
+export const APP_CARDS = 8;
 /** `ziel` aus dem Formular → neuer Status. `eingang` ist das Rückgängig. */
 const TARGETS = { weg: 'weg', stapel: 'stapel', lesen: 'stapel', eingang: 'eingang' };
 
@@ -136,19 +142,24 @@ export function renderInboxPage({ doc, left, today, filter, triage = null, next 
  * „Heute x von y gesichtet“, Rückgängig der letzten Entscheidung von heute,
  * Gruppen mit ihren Zählern und der aktive Filter.
  */
-function inboxJson({ doc, left, today, filter, triage = null }, { store, tz, vault }) {
-  const feed = doc?.origin?.startsWith('feed:') ? store.getFeed(doc.origin.slice(5)) : null;
+function inboxJson({ doc, next = [], left, today, filter, triage = null }, { store, tz, vault }) {
+  const cardJson = (d, t) => {
+    const feed = d.origin?.startsWith('feed:') ? store.getFeed(d.origin.slice(5)) : null;
+    return {
+      ...docJson(d),
+      siteLabel: siteOf(d),
+      why: whyHere(d, { getFeed: store.getFeed, tz }),
+      savedLabel: dateLabel(d.saved_at, tz),
+      feed: feed && { id: feed.id, title: feed.title ?? null, url: feed.url, siteUrl: feed.site_url ?? null, groupId: feed.group_id ?? null },
+      suggestion: suggestionJson(t),
+    };
+  };
   const perGroup = store.inboxByGroup();
   return {
     ok: true,
-    doc: doc && {
-      ...docJson(doc),
-      siteLabel: siteOf(doc),
-      why: whyHere(doc, { getFeed: store.getFeed, tz }),
-      savedLabel: dateLabel(doc.saved_at, tz),
-      feed: feed && { id: feed.id, title: feed.title ?? null, url: feed.url, siteUrl: feed.site_url ?? null, groupId: feed.group_id ?? null },
-      suggestion: suggestionJson(triage),
-    },
+    doc: doc && cardJson(doc, triage),
+    // Die nächsten Karten in derselben Reihenfolge (VCP-153); ältere Apps lesen sie nicht.
+    next: next.map((n) => cardJson(n.doc, n.triage)),
     left,
     more: left > 1,
     today: { seen: today.count, total: today.count + left, last: today.last },
@@ -159,6 +170,8 @@ function inboxJson({ doc, left, today, filter, triage = null }, { store, tz, vau
     showGroups: filter.groups.length > 0 || Boolean(filter.group),
     // Aus einem Feed „nur lesen“ gibt es „Im Vault ablegen“ nicht.
     vault: vault && !doc?.no_ingest,
+    // Ob es „Im Vault ablegen“ überhaupt gibt; je Karte aus `next` entscheidet die App mit `noIngest`.
+    vaultEnabled: Boolean(vault),
   };
 }
 
@@ -171,7 +184,7 @@ export function inboxRoutes({ store, vault = false, triage = () => false, now = 
     const filter = groupFilter(store, ctx.url);
     const { group } = filter;
     const sorted = Boolean(triage());
-    const [doc = null, ...rest] = store.list({ status: 'eingang', group, limit: 1 + (ctx.offline ? OFFLINE_CARDS : 0), triage: sorted });
+    const [doc = null, ...rest] = store.list({ status: 'eingang', group, limit: 1 + (ctx.offline ? OFFLINE_CARDS : ctx.queue ? APP_CARDS : 0), triage: sorted });
     const next = rest.map((d) => ({ doc: d, triage: store.getTriage(d.id) }));
     return { doc, next, left: store.counts({ group }).eingang, today: store.leftInboxSince(dayStart(now(), ctx.tz), { group }), filter, triage: doc ? store.getTriage(doc.id) : null };
   };
@@ -179,7 +192,7 @@ export function inboxRoutes({ store, vault = false, triage = () => false, now = 
     pages: {
       // Die Seite trägt die nächsten Karten mit, damit sie ohne Netz weiter sortiert (VCP-144); die App braucht das nicht.
       '/lesen/eingang': async (ctx) => ({ html: renderInboxPage(model({ ...ctx, offline: true }), ctx, { getFeed: store.getFeed, vault }) }),
-      '/api/lesen/eingang': async (ctx) => jsonReply(200, inboxJson(model(ctx), { store, tz: ctx.tz, vault })),
+      '/api/lesen/eingang': async (ctx) => jsonReply(200, inboxJson(model({ ...ctx, queue: true }), { store, tz: ctx.tz, vault })),
     },
     actions: {
       async [SORT](form) {

@@ -64,9 +64,106 @@ final class ReadingStoreTests: XCTestCase {
         XCTAssertEqual(formFields(action), ["id": card.id, "ziel": "weg"])
         XCTAssertEqual(action.value(forHTTPHeaderField: "Authorization"), "Bearer vct_geheim")
         XCTAssertEqual(path(of: transport.requests[2]), "/api/lesen/eingang")
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Weg: Newsletter Oktober")
-        XCTAssertEqual(context.toasts.toasts.last?.action?.label, "Rückgängig")
+        // Weg, Stapel und Lesen melden nichts: Die Karte fliegt, „Rückgängig“ steht in der Leiste.
+        XCTAssertTrue(context.toasts.toasts.isEmpty)
         XCTAssertEqual(context.toasts.haptic?.intent, .selection)
+    }
+
+    @MainActor
+    func testInboxShowsTheNextCardAtOnceAndSendsInOrder() async throws {
+        let transport = server(["/api/lesen/eingang": "lesen-eingang-vorrat", "/aktion/lesen/sortieren": "lesen-aktion-sortieren"])
+        let context = try context(transport)
+        let store = InboxStore(context: context)
+        await store.load()
+        XCTAssertEqual(store.card?.displayTitle, "Erste Karte")
+        XCTAssertEqual(store.upcoming.map(\.displayTitle), ["Zweite Karte", "Dritte Karte"])
+        XCTAssertEqual(store.model?.vault, true)
+
+        transport.hold = true
+        let first = Task { await store.decide(.stapel) }
+        await waitUntil { transport.heldCount == 1 }
+        // Die zweite Karte liegt sofort oben, ohne auf den Server zu warten.
+        XCTAssertEqual(store.card?.displayTitle, "Zweite Karte")
+        XCTAssertEqual(store.upcoming.map(\.displayTitle), ["Dritte Karte"])
+        XCTAssertFalse(store.isLoadingNext)
+        XCTAssertEqual(store.model?.left, 4)
+        XCTAssertEqual(store.model?.today.seen, 2)
+        // Aus einem Feed „nur lesen“: kein Ablegen für diese Karte.
+        XCTAssertEqual(store.model?.vault, false)
+        let filed = await store.file()
+        XCTAssertFalse(filed)
+
+        let second = Task { await store.decide(.weg) }
+        await waitUntil { store.pendingCount == 2 }
+        XCTAssertEqual(store.card?.displayTitle, "Dritte Karte")
+        XCTAssertEqual(store.model?.vault, true)
+        XCTAssertEqual(store.model?.undo?.fields["id"], "00000002-0000-4000-8000-000000000002")
+        // Erst die erste Entscheidung, die zweite wartet.
+        XCTAssertEqual(transport.requests.count, 2)
+
+        transport.hold = false
+        transport.release()
+        let results = await [first.value, second.value]
+        XCTAssertEqual(results, [true, true])
+        XCTAssertFalse(store.isDeciding)
+        XCTAssertEqual(formFields(transport.requests[1]), ["id": "00000001-0000-4000-8000-000000000001", "ziel": "stapel"])
+        XCTAssertEqual(formFields(transport.requests[2]), ["id": "00000002-0000-4000-8000-000000000002", "ziel": "weg"])
+        // Neu geladen wird einmal, wenn alles angekommen ist.
+        XCTAssertEqual(transport.requests.dropFirst(3).map { path(of: $0) }, ["/api/lesen/eingang"])
+    }
+
+    @MainActor
+    func testInboxRejectedDecisionBringsBackEverythingUnsentInOrder() async throws {
+        let transport = server(["/api/lesen/eingang": "lesen-eingang-vorrat"])
+        let context = try context(transport)
+        let store = InboxStore(context: context)
+        await store.load()
+        let before = store.model
+
+        transport.hold = true
+        let first = Task { await store.decide(.stapel) }
+        await waitUntil { transport.heldCount == 1 }
+        let second = Task { await store.decide(.weg) }
+        await waitUntil { store.pendingCount == 2 }
+        transport.respond { _ in throw URLError(.notConnectedToInternet) }
+        transport.hold = false
+        transport.release()
+        let results = await [first.value, second.value]
+        XCTAssertEqual(results, [false, false])
+        XCTAssertEqual(store.model, before)
+        XCTAssertEqual(store.card?.displayTitle, "Erste Karte")
+        XCTAssertEqual(store.upcoming.map(\.displayTitle), ["Zweite Karte", "Dritte Karte"])
+        XCTAssertFalse(store.isDeciding)
+        // Die zweite Entscheidung ging gar nicht erst hinaus.
+        XCTAssertEqual(transport.requests.count, 2)
+        XCTAssertEqual(context.toasts.toasts.last?.kind, .error)
+    }
+
+    @MainActor
+    func testInboxReloadKeepsDecisionsThatAreStillOnTheirWay() async throws {
+        let transport = server(["/api/lesen/eingang": "lesen-eingang-vorrat", "/aktion/lesen/sortieren": "lesen-aktion-sortieren"])
+        let context = try context(transport)
+        let store = InboxStore(context: context)
+        await store.load()
+
+        transport.hold = true
+        let deciding = Task { await store.decide(.weg) }
+        await waitUntil { transport.heldCount == 1 }
+        // Der Server kennt die Entscheidung noch nicht und schickt die erste Karte wieder mit.
+        let reloading = Task { await store.refresh() }
+        await waitUntil { transport.heldCount == 2 }
+        transport.releaseOldest()
+        transport.releaseOldest()
+        // Hier nur das Neuladen abwarten; die Entscheidung läuft weiter.
+        await reloading.value
+        if store.isDeciding {
+            XCTAssertEqual(store.card?.displayTitle, "Zweite Karte")
+            XCTAssertEqual(store.model?.left, 4)
+        }
+        transport.hold = false
+        transport.release()
+        let ok = await deciding.value
+        XCTAssertTrue(ok)
     }
 
     @MainActor
