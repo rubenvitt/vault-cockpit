@@ -15,9 +15,18 @@
  * die einzige Umsetzung; ein anderer Anbieter mit demselben Vertrag braucht
  * nur eine andere `endpoint`-Adresse.
  *
+ * Lernen aus Entscheidungen: Jede Anfrage trägt Rubens letzte Entscheidungen
+ * als Beispiele (`entscheidungen`: Titel, Feed, Wahl und der Vorschlag, wo er
+ * abwich) und die Bilanz des Feeds (`feed_bilanz`). Das Modell selbst lernt
+ * nicht dazu, es sieht nur diesen Kontext. `TRIAGE_PROMPT` zählt die Fassung
+ * der Anfrage und steht an jedem Urteil, damit die Folgequote je Fassung
+ * zeigt, ob das hilft.
+ *
  * Datenschutz: An das Modell gehen nur Titel, Quelle, Feed, Gruppe und der
- * Auszug öffentlicher Feed-Einträge, dazu die Titel der zuletzt behaltenen
- * Texte als Kontext. Nie Notizen aus dem Vault, nie Markierungen.
+ * Auszug öffentlicher Feed-Einträge, dazu als Kontext die Titel der zuletzt
+ * behaltenen Texte und die Titel früher entschiedener Einträge öffentlicher
+ * Feeds samt Wahl, auch der verworfenen. Nie Notizen aus dem Vault, nie
+ * Markierungen.
  *
  * Gespeichert wird die volle Verteilung samt Version (`store.saveTriage`),
  * nicht nur die `confidence`: Die ist laut Anbieter eine Formkennzahl der
@@ -33,6 +42,15 @@ export const JEV_ALIASES = ['jev-latest', 'jev-preview'];
 /** Herstellerangabe: 0,042 USD je Million Eingabe-Token, Ausgabe frei. */
 const USD_PER_INPUT_TOKEN = 0.042 / 1_000_000;
 
+/**
+ * Fassung der Anfrage (Fragen und Kontext), gespeichert je Urteil. 1: nur die
+ * zuletzt behaltenen Titel. 2: dazu frühere Entscheidungen und Feed-Bilanz.
+ * Ändert sich, was das Modell sieht, zählt sie hoch.
+ */
+export const TRIAGE_PROMPT = 2;
+/** So viele frühere Entscheidungen gehen als Beispiele mit. */
+const EXAMPLES = 16;
+
 export const TRIAGE_CHOICES = ['lesen', 'stapel', 'weg', 'unklar'];
 export const TRIAGE_LABELS = { lesen: 'Jetzt lesen', stapel: 'Stapel', weg: 'Weg', unklar: 'Unklar' };
 const NEAR_LEVELS = [
@@ -46,7 +64,7 @@ const QUESTIONS = {
   entscheidung: {
     type: 'choice',
     instructions:
-      'Ein neuer Eintrag aus einem abonnierten Feed liegt im Eingang eines persönlichen Lesestapels. Der Leser will breites Wissen und Querverbindungen, kein Expertenwissen. Was würde er mit diesem Eintrag tun? Die Liste „zuletzt behalten“ zeigt, was er zuletzt lesen wollte.',
+      'Ein neuer Eintrag aus einem abonnierten Feed liegt im Eingang eines persönlichen Lesestapels. Der Leser will breites Wissen und Querverbindungen, kein Expertenwissen. Was würde er mit diesem Eintrag tun? „zuletzt_behalten“ zeigt, was er zuletzt lesen wollte. „entscheidungen“ zeigt, was er bei früheren Einträgen gewählt hat, neueste zuerst; steht „vorgeschlagen“ dabei, hat er anders entschieden als vorgeschlagen. „feed_bilanz“ zählt seine letzten Entscheidungen zu Einträgen dieses Feeds. Richte dich nach diesen Entscheidungen.',
     criteria: {
       lesen: 'Sofort lesen: passt genau zu dem, was gerade zählt, oder ist ungewöhnlich gut',
       stapel: 'Später lesen: interessant, aber nicht jetzt',
@@ -143,8 +161,15 @@ export function rankOf(p, near) {
   return 2 * p.lesen + p.stapel - p.weg + 0.25 * closeness;
 }
 
-/** Was an das Modell geht: nur öffentliche Angaben zum Eintrag, kein Vault. */
-export function triageState(doc, { feed = null, group = null, kept = [] } = {}) {
+/** Frühere Entscheidung als Beispiel: der Vorschlag steht nur dabei, wo Ruben anders gewählt hat. */
+const example = (r) => ({ titel: r.title, feed: r.feed ?? null, gewaehlt: r.decision, ...(r.choice && r.choice !== r.decision ? { vorgeschlagen: r.choice } : {}) });
+
+/**
+ * Was an das Modell geht: nur öffentliche Angaben zum Eintrag, kein Vault.
+ * `decisions` (`store.recentDecisions`) und `balance` (`store.feedBalance`)
+ * sind Rubens frühere Entscheidungen, aus denen der Vorschlag lernen soll.
+ */
+export function triageState(doc, { feed = null, group = null, kept = [], decisions = [], balance = null } = {}) {
   return {
     titel: doc.title || doc.url,
     quelle: doc.site ?? null,
@@ -153,6 +178,8 @@ export function triageState(doc, { feed = null, group = null, kept = [] } = {}) 
     lesezeit_min: doc.reading_minutes || null,
     auszug: String(doc.excerpt ?? '').slice(0, 1200) || null,
     zuletzt_behalten: kept.slice(0, 12),
+    entscheidungen: decisions.slice(0, EXAMPLES).map(example),
+    feed_bilanz: balance ? { entschieden: balance.decided, lesen: balance.lesen, stapel: balance.stapel, weg: balance.weg } : null,
   };
 }
 
@@ -176,10 +203,10 @@ export function createFeedTriage({ store, decider, batch = 20, now = () => Date.
     // Frisch nachsehen: Bekam der Feed während des Durchgangs ein Login oder ist er weg, nichts senden.
     if (!feed || feed.has_auth || feed.private || store.isPrivate(doc.id)) return false;
     const group = feed?.group_id ? store.listGroups?.().find((g) => g.id === feed.group_id)?.name ?? null : null;
-    const state = triageState(doc, { feed, group, kept: store.recentKeptTitles(12) });
+    const state = triageState(doc, { feed, group, kept: store.recentKeptTitles(12), decisions: store.recentDecisions(EXAMPLES), balance: store.feedBalance(feed.id) });
     try {
       const row = triageFromAnswers(await d.decide({ state, questions: QUESTIONS }));
-      store.saveTriage(doc.id, { ...row, error: null, judged_at: iso() });
+      store.saveTriage(doc.id, { ...row, prompt: TRIAGE_PROMPT, error: null, judged_at: iso() });
       last = { ...last, okAt: iso() };
       return true;
     } catch (err) {
@@ -221,6 +248,12 @@ export function createFeedTriage({ store, decider, batch = 20, now = () => Date.
     const s = store.triageStats();
     const rate = s.decided ? Math.round((100 * s.followed) / s.decided) : null;
     const failing = last.errorAt && (!last.okAt || last.errorAt > last.okAt);
+    // Je Fassung der Anfrage: Fassung 1 ohne Beispiele, ab 2 mit früheren Entscheidungen.
+    const follow = (rows) => {
+      const [decided, followed] = [rows.reduce((n, r) => n + r.decided, 0), rows.reduce((n, r) => n + r.followed, 0)];
+      return decided ? `${Math.round((100 * followed) / decided)} % (${followed} von ${decided})` : '–';
+    };
+    const byPrompt = store.triageFollowByPrompt();
     return {
       ...base,
       state: failing ? 'error' : last.okAt || s.judged ? 'ok' : 'unknown',
@@ -233,6 +266,8 @@ export function createFeedTriage({ store, decider, batch = 20, now = () => Date.
         { label: 'Beurteilt', value: String(s.judged) },
         { label: 'Entschieden', value: String(s.decided) },
         { label: 'Befolgt', value: rate == null ? '–' : `${rate} %` },
+        { label: 'Befolgt ohne Beispiele', value: follow(byPrompt.filter((r) => r.prompt < 2)) },
+        { label: 'Befolgt mit Beispielen', value: follow(byPrompt.filter((r) => r.prompt >= 2)) },
         { label: 'Unklar', value: String(s.unclear) },
         { label: 'Kosten bisher', value: `${(s.input_tokens * USD_PER_INPUT_TOKEN).toFixed(4)} USD` },
       ],

@@ -38,7 +38,7 @@ const SCOPE_TEXT = {
 };
 const SET = 'gesetzt (leer lassen = unverändert)';
 /** Was unter „Eingang vorsortieren“ steht (VCP-136). */
-export const JEV_INTRO = 'Jev (TypeSafe AI) schlägt für neue Feed-Einträge im Eingang vor: jetzt lesen, Stapel, weg oder unklar, und sortiert danach. Es entscheidet nichts, die Knöpfe bleiben bei dir; was du wählst, misst die Folgequote unter Zustand. An Jev gehen nur Titel, Quelle und Auszug öffentlicher Feed-Einträge und die Titel zuletzt behaltener Texte, nie Notizen. Kostet Bruchteile eines Cents je Eintrag.';
+export const JEV_INTRO = 'Jev (TypeSafe AI) schlägt für neue Feed-Einträge im Eingang vor: jetzt lesen, Stapel, weg oder unklar, und sortiert danach. Es entscheidet nichts, die Knöpfe bleiben bei dir; was du wählst, misst die Folgequote unter Zustand. Die Vorschläge richten sich nach deinen letzten Entscheidungen. An Jev gehen nur Titel, Quelle und Auszug öffentlicher Feed-Einträge, die Titel zuletzt behaltener Texte und die Titel früher entschiedener Einträge samt Wahl, auch der verworfenen, nie Notizen. Kostet Bruchteile eines Cents je Eintrag.';
 
 /** Adresse ohne Pfad und Abfrage: iCal-Adressen enthalten oft ein Geheimnis. */
 export const maskUrl = (url) => {

@@ -173,6 +173,9 @@ export const MIGRATIONS = [
   // Kein Ingest, kein „In den Vault“; gilt, solange der Feed die Markierung trägt (`no_ingest` am Dokument).
   `ALTER TABLE feeds ADD COLUMN no_ingest INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE feed_groups ADD COLUMN no_ingest INTEGER NOT NULL DEFAULT 0;`,
+  // Vorsortieren lernt aus Entscheidungen: Fassung der Anfrage je Urteil (`TRIAGE_PROMPT` in
+  // src/lesen/jev.js), damit sich die Folgequote vorher und nachher vergleichen lässt. NULL = Fassung 1.
+  `ALTER TABLE triage ADD COLUMN prompt INTEGER;`,
 ];
 
 /** Zustände eines Ingest-Entwurfs (src/lesen/ingest.js). */
@@ -775,12 +778,12 @@ export function createReadingStore({ path, now = () => Date.now(), secrets = nul
       const id = String(docId ?? '');
       must(get(id), 'Dieses Dokument');
       const json = (v) => (v == null ? null : JSON.stringify(v));
-      db.prepare(`INSERT INTO triage (doc_id, model, choice, probabilities, confidence, near, near_max, near_probabilities, rank, input_tokens, judged_at, error)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)
+      db.prepare(`INSERT INTO triage (doc_id, model, choice, probabilities, confidence, near, near_max, near_probabilities, rank, input_tokens, judged_at, prompt, error)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL)
         ON CONFLICT(doc_id) DO UPDATE SET model = excluded.model, choice = excluded.choice, probabilities = excluded.probabilities, confidence = excluded.confidence,
           near = excluded.near, near_max = excluded.near_max, near_probabilities = excluded.near_probabilities, rank = excluded.rank,
-          input_tokens = triage.input_tokens + excluded.input_tokens, judged_at = excluded.judged_at, error = NULL`).run(
-        id, row.model ?? null, row.choice ?? null, json(row.probabilities), row.confidence ?? null, row.near ?? null, row.near_max ?? null, json(row.near_probabilities), row.rank ?? null, row.input_tokens ?? 0, row.judged_at ?? iso(),
+          input_tokens = triage.input_tokens + excluded.input_tokens, judged_at = excluded.judged_at, prompt = excluded.prompt, error = NULL`).run(
+        id, row.model ?? null, row.choice ?? null, json(row.probabilities), row.confidence ?? null, row.near ?? null, row.near_max ?? null, json(row.near_probabilities), row.rank ?? null, row.input_tokens ?? 0, row.judged_at ?? iso(), row.prompt ?? null,
       );
       return triageRow(db.prepare('SELECT * FROM triage WHERE doc_id = ?').get(id));
     },
@@ -813,12 +816,45 @@ export function createReadingStore({ path, now = () => Date.now(), secrets = nul
         FROM triage`).get();
       return { judged: r.judged, decided: r.decided, followed: r.followed, unclear: r.unclear, input_tokens: r.input_tokens };
     },
-    /** Titel der zuletzt behaltenen Texte (Stapel, gelesen, abgelegt), als Kontext fürs Vorsortieren. */
+    /** Folgequote je Fassung der Anfrage (`prompt`, NULL = 1): zeigt, ob die Beispiele die Vorschläge verbessern. */
+    triageFollowByPrompt() {
+      return db
+        .prepare(`SELECT COALESCE(prompt, 1) AS prompt, COUNT(*) AS decided, COUNT(*) FILTER (WHERE decision = choice) AS followed
+          FROM triage WHERE decision IS NOT NULL AND choice != 'unklar' GROUP BY COALESCE(prompt, 1) ORDER BY 1`)
+        .all()
+        .map((r) => ({ prompt: r.prompt, decided: r.decided, followed: r.followed }));
+    },
+    /**
+     * Rubens letzte Entscheidungen im Eingang, neueste zuerst: Titel, Feed, Wahl (`decision`)
+     * und der Vorschlag dazu (`choice`). Beispiele fürs Vorsortieren, deshalb wie
+     * `recentKeptTitles` nur aus öffentlichen Feeds, die es noch gibt.
+     */
+    recentDecisions(limit = 16) {
+      return db
+        .prepare(`SELECT d.title, f.title AS feed, t.decision, t.choice FROM triage t
+          JOIN documents d ON d.id = t.doc_id AND d.private = 0 AND d.title IS NOT NULL
+          JOIN feeds f ON f.id = substr(d.origin, 6) AND d.origin LIKE 'feed:%' AND f.auth IS NULL
+          WHERE t.decision IS NOT NULL
+          ORDER BY t.decided_at DESC, t.rowid DESC LIMIT ?`)
+        .all(limit)
+        .map((r) => ({ title: r.title, feed: r.feed, decision: r.decision, choice: r.choice }));
+    },
+    /** Bilanz eines Feeds: was Ruben bei seinen letzten `limit` Einträgen gewählt hat; ohne Entscheidung `null`. */
+    feedBalance(feedId, limit = 20) {
+      const r = db
+        .prepare(`SELECT COUNT(*) AS decided, COUNT(*) FILTER (WHERE decision = 'lesen') AS lesen,
+            COUNT(*) FILTER (WHERE decision = 'stapel') AS stapel, COUNT(*) FILTER (WHERE decision = 'weg') AS weg
+          FROM (SELECT t.decision FROM triage t JOIN documents d ON d.id = t.doc_id
+            WHERE d.origin = ? AND t.decision IS NOT NULL ORDER BY t.decided_at DESC, t.rowid DESC LIMIT ?)`)
+        .get(`feed:${String(feedId ?? '')}`, limit);
+      return r.decided ? { decided: r.decided, lesen: r.lesen, stapel: r.stapel, weg: r.weg } : null;
+    },
     /** Ist das Dokument privat (mit Login geholt)? Unbekannt zählt als privat. */
     isPrivate(docId) {
       const row = db.prepare('SELECT private FROM documents WHERE id = ?').get(String(docId ?? ''));
       return !row || Boolean(row.private);
     },
+    /** Titel der zuletzt behaltenen Texte (Stapel, gelesen, abgelegt), als Kontext fürs Vorsortieren. */
     recentKeptTitles(limit = 12) {
       return db
         // Ohne Einträge aus Feeds mit Zugangsdaten: auch ihre Titel bleiben privat. Ist der

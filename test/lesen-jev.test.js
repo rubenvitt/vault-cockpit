@@ -6,7 +6,7 @@ import { createCookieSigner } from '../src/web/session.js';
 import { createSettingsStore, validateSettings, SettingsError } from '../src/cockpit/settings.js';
 import { createReadingStore } from '../src/lesen/store.js';
 import { readingRoutes } from '../src/lesen/http.js';
-import { createJevDecider, createFeedTriage, triageFromAnswers, triageState, JevError, JEV_DEFAULT_MODEL } from '../src/lesen/jev.js';
+import { createJevDecider, createFeedTriage, triageFromAnswers, triageState, JevError, JEV_DEFAULT_MODEL, TRIAGE_PROMPT } from '../src/lesen/jev.js';
 import { mergeSettingsForm, settingsJson } from '../src/web/settings-json.js';
 import { createSecretBox } from '../src/cockpit/secret-box.js';
 
@@ -68,11 +68,134 @@ test('Urteil: volle Verteilung, Nähe, Rang; ohne choice gilt das Maximum', () =
   assert.throws(() => triageFromAnswers({ answers: {} }), JevError);
 });
 
-test('Was an Jev geht: nur Titel, Quelle, Feed, Gruppe, Auszug (gekürzt) und behaltene Titel', () => {
+test('Was an Jev geht: nur Titel, Quelle, Feed, Gruppe, Auszug (gekürzt), behaltene Titel, frühere Entscheidungen und Feed-Bilanz', () => {
   const s = triageState({ title: 'T', site: 'blatt.test', excerpt: 'a'.repeat(5000), reading_minutes: 4, content_text: 'GEHEIM', url: 'https://x' }, { feed: { title: 'Blatt' }, group: 'Tech', kept: ['A', 'B'] });
-  assert.deepEqual(Object.keys(s).sort(), ['auszug', 'feed', 'gruppe', 'lesezeit_min', 'quelle', 'titel', 'zuletzt_behalten']);
+  assert.deepEqual(Object.keys(s).sort(), ['auszug', 'entscheidungen', 'feed', 'feed_bilanz', 'gruppe', 'lesezeit_min', 'quelle', 'titel', 'zuletzt_behalten']);
   assert.equal(s.auszug.length, 1200);
   assert.ok(!JSON.stringify(s).includes('GEHEIM'));
+  assert.deepEqual(s.entscheidungen, []);
+  assert.equal(s.feed_bilanz, null);
+});
+
+test('Was an Jev geht: Entscheidungen als Titel, Feed und Wahl; der Vorschlag nur, wo er abwich', () => {
+  const decisions = [
+    { title: 'Gefolgt', feed: 'Blatt', decision: 'stapel', choice: 'stapel', id: 'x1', url: 'https://x/1' },
+    { title: 'Widersprochen', feed: 'Blatt', decision: 'weg', choice: 'lesen' },
+  ];
+  const s = triageState({ title: 'T' }, { decisions, balance: { decided: 5, lesen: 1, stapel: 1, weg: 3 } });
+  assert.deepEqual(s.entscheidungen, [
+    { titel: 'Gefolgt', feed: 'Blatt', gewaehlt: 'stapel' },
+    { titel: 'Widersprochen', feed: 'Blatt', gewaehlt: 'weg', vorgeschlagen: 'lesen' },
+  ]);
+  assert.deepEqual(s.feed_bilanz, { entschieden: 5, lesen: 1, stapel: 1, weg: 3 });
+  const many = Array.from({ length: 40 }, (_, i) => ({ title: `E${i}`, feed: 'Blatt', decision: 'weg', choice: 'weg' }));
+  assert.equal(triageState({ title: 'T' }, { decisions: many }).entscheidungen.length, 16);
+});
+
+/** Store mit laufender Uhr, damit `decided_at` die Reihenfolge trägt. */
+function tickingStore(opts = {}) {
+  let t = Date.parse('2026-11-01T08:00:00Z');
+  return createReadingStore({ path: ':memory:', now: () => (t += 1000), ...opts });
+}
+const P = { lesen: 0.6, stapel: 0.2, weg: 0.1, unklar: 0.1 };
+const judged = (store, doc, choice, decision) => {
+  store.saveTriage(doc.id, triageFromAnswers(answer(choice, P)));
+  if (decision) store.setTriageDecision(doc.id, decision);
+};
+
+test('Frühere Entscheidungen: neueste zuerst mit Feed, Wahl und Vorschlag; Rückgängig und Unentschiedenes fehlen', () => {
+  const store = tickingStore();
+  const { add } = feedDocs(store);
+  const [a, b, c, d] = [add(1), add(2), add(3), add(4)];
+  judged(store, a, 'lesen', 'lesen');
+  judged(store, b, 'stapel', 'weg');
+  judged(store, c, 'weg', 'weg');
+  judged(store, d, 'lesen', null);
+  store.setTriageDecision(c.id, null);
+  assert.deepEqual(store.recentDecisions(), [
+    { title: 'Artikel 2', feed: 'Blatt', decision: 'weg', choice: 'stapel' },
+    { title: 'Artikel 1', feed: 'Blatt', decision: 'lesen', choice: 'lesen' },
+  ]);
+  assert.deepEqual(store.recentDecisions(1).map((r) => r.title), ['Artikel 2']);
+});
+
+test('Frühere Entscheidungen: aus privaten oder gelöschten Feeds geht nichts mit', () => {
+  const store = tickingStore({ secrets: createSecretBox(SECRET) });
+  const { add } = feedDocs(store);
+  judged(store, add(1), 'lesen', 'weg');
+  const { feed: zwei } = store.addFeed({ url: 'https://zwei.test/feed.xml', title: 'Zwei' });
+  const z = store.addDocument({ url: 'https://zwei.test/1', title: 'Geheimer Titel', kind: 'feed', origin: `feed:${zwei.id}` }).doc;
+  judged(store, z, 'lesen', 'stapel');
+  const { feed: drei } = store.addFeed({ url: 'https://drei.test/feed.xml', title: 'Drei' });
+  const y = store.addDocument({ url: 'https://drei.test/1', title: 'Verwaist', kind: 'feed', origin: `feed:${drei.id}` }).doc;
+  judged(store, y, 'lesen', 'stapel');
+  assert.equal(store.recentDecisions().length, 3);
+  store.setFeedAuth(zwei.id, { user: 'ruben', password: 'pw_geheim_123' });
+  store.deleteFeed(drei.id);
+  assert.deepEqual(store.recentDecisions().map((r) => r.title), ['Artikel 1']);
+  store.setFeedAuth(zwei.id, null);
+  assert.deepEqual(store.recentDecisions().map((r) => r.title), ['Artikel 1'], 'auch nicht, wenn das Login wieder entfernt ist');
+});
+
+test('Feed-Bilanz: zählt die letzten Entscheidungen eines Feeds, ohne Entscheidung null', () => {
+  const store = tickingStore();
+  const { feed, add } = feedDocs(store);
+  assert.equal(store.feedBalance(feed.id), null);
+  judged(store, add(1), 'lesen', 'lesen');
+  judged(store, add(2), 'lesen', 'weg');
+  judged(store, add(3), 'stapel', 'weg');
+  judged(store, add(4), 'stapel', null);
+  const { feed: other } = store.addFeed({ url: 'https://zwei.test/feed.xml', title: 'Zwei' });
+  judged(store, store.addDocument({ url: 'https://zwei.test/1', title: 'Fremd', kind: 'feed', origin: `feed:${other.id}` }).doc, 'lesen', 'stapel');
+  assert.deepEqual(store.feedBalance(feed.id), { decided: 3, lesen: 1, stapel: 0, weg: 2 });
+  assert.deepEqual(store.feedBalance(feed.id, 2), { decided: 2, lesen: 0, stapel: 0, weg: 2 }, 'nur die letzten');
+  assert.deepEqual(store.feedBalance(other.id), { decided: 1, lesen: 0, stapel: 1, weg: 0 });
+});
+
+test('Vorsortieren: schickt frühere Entscheidungen und die Bilanz des Feeds mit und merkt sich die Fassung der Anfrage', async () => {
+  const store = tickingStore();
+  const { add } = feedDocs(store);
+  judged(store, add(1), 'lesen', 'weg');
+  judged(store, add(2), 'stapel', 'stapel');
+  const neu = add(3);
+  const seen = [];
+  const decider = { model: 'jev-1.14.0', decide: async ({ state, questions }) => { seen.push({ state, questions }); return answer('weg', { lesen: 0.1, stapel: 0.2, weg: 0.6, unklar: 0.1 }); } };
+  assert.equal(await createFeedTriage({ store, decider: () => decider, logger: quiet }).runPending(), 1);
+  assert.equal(seen[0].state.titel, 'Artikel 3');
+  assert.deepEqual(seen[0].state.entscheidungen, [
+    { titel: 'Artikel 2', feed: 'Blatt', gewaehlt: 'stapel' },
+    { titel: 'Artikel 1', feed: 'Blatt', gewaehlt: 'weg', vorgeschlagen: 'lesen' },
+  ]);
+  assert.deepEqual(seen[0].state.feed_bilanz, { entschieden: 2, lesen: 0, stapel: 1, weg: 1 });
+  assert.match(seen[0].questions.entscheidung.instructions, /entscheidungen/);
+  assert.match(seen[0].questions.entscheidung.instructions, /feed_bilanz/);
+  assert.equal(store.getTriage(neu.id).prompt, TRIAGE_PROMPT);
+  assert.equal(TRIAGE_PROMPT, 2);
+});
+
+test('Folgequote je Fassung: Urteile ohne Beispiele (alt) und mit Beispielen getrennt, auch unter Zustand', () => {
+  const store = tickingStore();
+  const { add } = feedDocs(store);
+  const row = (choice, prompt) => ({ ...triageFromAnswers(answer(choice, P)), ...(prompt ? { prompt } : {}) });
+  const put = (n, choice, prompt, decision) => {
+    const doc = add(n);
+    store.saveTriage(doc.id, row(choice, prompt));
+    if (decision) store.setTriageDecision(doc.id, decision);
+  };
+  put(1, 'lesen', null, 'weg');
+  put(2, 'lesen', null, 'lesen');
+  put(3, 'unklar', null, 'weg');
+  put(4, 'weg', 2, 'weg');
+  put(5, 'stapel', 2, 'stapel');
+  put(6, 'stapel', 2, null);
+  assert.deepEqual(store.triageFollowByPrompt(), [
+    { prompt: 1, decided: 2, followed: 1 },
+    { prompt: 2, decided: 2, followed: 2 },
+  ]);
+  const facts = createFeedTriage({ store, decider: () => ({ model: 'jev-1.14.0' }), logger: quiet }).health().facts;
+  const fact = (label) => facts.find((f) => f.label === label)?.value;
+  assert.equal(fact('Befolgt ohne Beispiele'), '50 % (1 von 2)');
+  assert.equal(fact('Befolgt mit Beispielen'), '100 % (2 von 2)');
 });
 
 test('Vorsortieren: beurteilt Feed-Einträge im Eingang einmal, ohne Key nichts; Fehler zählen Versuche', async () => {
