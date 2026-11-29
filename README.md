@@ -1204,7 +1204,7 @@ Enter zweimal = übernehmen, E = ohne Wiki erledigen) und den Live-Stand über
 `/lesen/ingest/stand`. Im Stapel trägt jeder Text ein Abzeichen („Ingest
 bereit“, „wird entworfen…“, „Ingest-Fehler“) oder den Knopf **Ingest
 entwerfen**. Die Leseansicht zeigt nur das Abzeichen (**Ingest prüfen**); dort
-entwirft **In den Vault** (V) nach dem Lesen. **Ohne Wiki erledigen** lässt einen
+entwirft **Ingest entwerfen** (V) nach dem Lesen. **Ohne Wiki erledigen** lässt einen
 schon archivierten Text (etwa nach V) archiviert, statt ihn auf „Weg“ zu setzen.
 Was Claude schreibt, gilt als Fremdtext: maskiert, Markdown nur über den
 Vorschau-Renderer des Cockpits. Für die App: `/api/lesen/ingest` und
@@ -1238,15 +1238,18 @@ Abhängigkeiten dafür: `@mozilla/readability` und `linkedom` (reines JavaScript
 feste Versionen).
 
 **Nach dem Lesen entscheiden** (VCP-96): In der Leseansicht steht
-**Fertig, weg** (Taste E) neben **In den Vault** (Taste V). V schickt
+**Fertig, weg** (Taste E) neben **Ingest entwerfen** (Taste V; ohne
+Ingest-Dienst heißt der Knopf **In den Vault**). V schickt
 `volltext=1` und `wiki=1`: Notiz mit Volltext, Text archiviert, danach reiht das
 Cockpit einen Ingest-Entwurf ein (die Notiz bekommt dann kein `ingest: offen`).
 Ein schon bereiter Entwurf (etwa aus dem Nachtlauf) bleibt, außer es gibt seit
 ihm neue oder geänderte Markierungen, dann wird neu entworfen; Übernommenes
 bleibt. Kann das Cockpit nicht entwerfen (kein Dienst, Claude nicht da), steht
 `ingest: offen` für den Skill in der Notiz und die Meldung sagt es. In der
-iOS-App macht „In den Vault“ dasselbe, lange drücken bietet „Nur in den Vault,
-ohne Wiki“. Ohne `wiki` (etwa **Nur in den Vault** unter „Weiter“ oder ältere
+iOS-App macht „Ingest entwerfen“ dasselbe; danach bleibt die Leiste „Wiki“ mit dem
+Stand stehen, und ist der Entwurf fertig, öffnet sich die Prüfansicht von selbst (einmal,
+nur solange die Leseansicht zu sehen ist). „Nur in den Vault, ohne Wiki“ steht im Menü
+„Aktionen“. Ohne `wiki` (etwa **Nur in den Vault** unter „Weiter“ oder ältere
 App-Versionen) bleibt es bei der Notiz, und wer `volltext` nicht mitschickt,
 bekommt wie bisher keinen. „Fertig, weg“ setzt den Status `weg` mit
 Lesedatum (`read_at`) und schreibt nichts in den Vault; eine schon vorhandene

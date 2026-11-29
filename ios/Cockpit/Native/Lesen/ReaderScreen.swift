@@ -110,7 +110,13 @@ struct ReaderScreen: View {
     @State private var next: ReaderLinkTarget?
     @State private var positioned = false
     @State private var decisionsClosed = false
-    /// In dieser Sitzung bis zum Ende gescrollt (dann „Fertig, weg“ und „In den Vault“ unten).
+    /// „Ingest entwerfen“ in dieser Sitzung getippt: Die Leiste „Wiki“ bleibt mit dem Stand stehen,
+    /// und der fertige Entwurf öffnet sich einmal von selbst (`reviewOpened`).
+    @State private var followsDraft = false
+    @State private var reviewOpened = false
+    /// Die Leseansicht ist zu sehen (nicht von einem Link oder der Prüfansicht verdeckt).
+    @State private var onScreen = false
+    /// In dieser Sitzung bis zum Ende gescrollt (dann „Fertig, weg“ und „Ingest entwerfen“ unten).
     /// Eigener Zustand statt `store.progress`, damit nicht jeder Fortschritt die Ansicht neu baut.
     @State private var reachedEnd = false
 
@@ -140,8 +146,12 @@ struct ReaderScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, let store { Task { await store.flushProgress() } }
         }
-        .onAppear { services?.ingest?.startPolling(ingestPollKey) }
+        .onAppear {
+            onScreen = true
+            services?.ingest?.startPolling(ingestPollKey)
+        }
         .onDisappear {
+            onScreen = false
             services?.ingest?.stopPolling(ingestPollKey)
             if let store { Task { await store.flushProgress() } }
         }
@@ -285,11 +295,11 @@ struct ReaderScreen: View {
                 .transition(barTransition)
             }
             if ingest {
-                ReaderIngestBar(status: ingestStatus(store, model), review: { openIngestReview() })
+                ReaderIngestBar(status: ingestStatus(store, model), follows: followsDraft, review: { openIngestReview() })
                     .transition(barTransition)
             }
             if deciding {
-                ReaderDecisionBar(fertig: model.decisions.fertig, vault: model.vault, busy: store.busy, onFinish: {
+                ReaderDecisionBar(fertig: model.decisions.fertig, vault: model.vault, drafts: model.ingest != nil, busy: store.busy, onFinish: {
                     decide(store, close: true) { await $0.finish() }
                 }, onVault: { wiki in
                     moveToVault(store, wiki: wiki)
@@ -319,6 +329,9 @@ struct ReaderScreen: View {
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.15) : Motion.settle, value: barKey(store, model))
+        .onChange(of: followsDraft ? ingestStatus(store, model) : nil) { _, status in
+            openReviewWhenReady(status)
+        }
     }
 
     /// Am Ende angekommen und noch nicht entschieden (Eingang oder Stapel).
@@ -348,10 +361,19 @@ struct ReaderScreen: View {
     }
 
     /// Am Ende angekommen: das Abzeichen des Ingests (wie `.lesen-decide` im Web), wenn es einen
-    /// Entwurf gibt. „Ingest entwerfen“ gibt es hier nicht: Das macht „In den Vault“ nach dem Lesen.
+    /// Entwurf gibt. Nach „Ingest entwerfen“ bleibt es stehen, bis der Entwurf geprüft ist.
     private func showsIngest(_ store: ReaderStore, _ model: ReadingDocModel) -> Bool {
-        guard model.ingest != nil, !decisionsClosed, reachedEnd else { return false }
+        guard model.ingest != nil else { return false }
+        guard followsDraft || (!decisionsClosed && reachedEnd) else { return false }
         return hasIngestItem(ingestStatus(store, model))
+    }
+
+    /// Nach „Ingest entwerfen“: Ist der Entwurf bereit, öffnet sich die Prüfansicht, einmal je Sitzung.
+    private func openReviewWhenReady(_ status: String?) {
+        // Verdeckt oder geschlossen: Dann meldet der `IngestStore` „Entwurf bereit“ mit „Prüfen“.
+        guard followsDraft, onScreen, !reviewOpened, status == IngestStatus.ready else { return }
+        reviewOpened = true
+        openIngestReview()
     }
 
     /// Gibt es zum Stand des Entwurfs etwas zu zeigen (bereit, in Arbeit, Fehler, im Wiki)?
@@ -432,7 +454,7 @@ struct ReaderScreen: View {
                     Button {
                         moveToVault(store, wiki: true)
                     } label: {
-                        Label("In den Vault, mit Entwurf fürs Wiki", systemImage: "archivebox")
+                        Label(model.ingest != nil ? "Ingest entwerfen" : "In den Vault", systemImage: model.ingest != nil ? "books.vertical" : "archivebox")
                     }
                     .disabled(store.busy.contains("vault"))
                     Button {
@@ -625,13 +647,22 @@ struct ReaderScreen: View {
     /// „Fertig, weg“, „In den Vault“, „Zurück auf den Stapel“; danach keine Leiste am Ende mehr.
     /// Mit `close` („Fertig, weg“) schließt sich die Leseansicht; die Meldung mit „Rückgängig“
     /// bleibt in der Ansicht darunter stehen.
-    /// „In den Vault“: mit `wiki` entwirft der Server danach; der `IngestStore` erfährt es und fragt
-    /// nach, bis der Entwurf bereit ist (sonst bliebe das Abzeichen bis zum nächsten Laden stehen).
+    /// „Ingest entwerfen“ (`wiki`): Notiz in den Vault, danach entwirft der Server; der `IngestStore`
+    /// erfährt es und fragt nach, bis der Entwurf bereit ist. Die Leiste „Wiki“ zeigt so lange den
+    /// Stand, und der fertige Entwurf öffnet sich von selbst (`followsDraft`). Liegt er schon bereit
+    /// (der Nachtlauf entwirft oft vor dem Lesen), geht die Prüfansicht gleich auf.
     private func moveToVault(_ store: ReaderStore, wiki: Bool) {
         let id = docID
         decide(store) { reader in
             guard await reader.moveToVault(wiki: wiki) else { return false }
-            if wiki { services?.ingest?.record(id, status: IngestStatus.waiting) }
+            if wiki, services?.ingest != nil {
+                followsDraft = true
+                if reader.model?.ingest?.status == IngestStatus.ready {
+                    openReviewWhenReady(IngestStatus.ready)
+                } else {
+                    services?.ingest?.record(id, status: IngestStatus.waiting)
+                }
+            }
             return true
         }
     }

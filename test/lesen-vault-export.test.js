@@ -810,7 +810,10 @@ const vaultWiki = (act, id = doc.id) => act('/aktion/lesen/doc/vault', { id, vol
 test('V mit Entwurf: Notiz mit Volltext ohne `ingest: offen`, archiviert, Entwurf eingereiht', async () => {
   store.updateDocument(doc.id, { content_html: ARTICLE });
   const ingest = fakeIngest();
-  const { act } = decideRoutes({ ingest });
+  const { act, page } = decideRoutes({ ingest });
+  // Mit Ingest-Dienst heißt V „Ingest entwerfen“, ohne „In den Vault“ (Test oben).
+  const { html } = await page('/lesen/doc', `?id=${doc.id}`);
+  assert.match(html, /data-decide="vault">[^]*?<input type="hidden" name="wiki" value="1"><button type="submit" class="btn primary"[^>]*>Ingest entwerfen <kbd>V<\/kbd>/);
   const r = await vaultWiki(act);
   assert.equal(r.message, 'Im Vault, Entwurf fürs Wiki kommt: Vom Lesen: Über Stapel');
   assert.equal(store.get(doc.id).status, 'archiv');

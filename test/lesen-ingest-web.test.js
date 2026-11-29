@@ -644,8 +644,9 @@ test('Ingest: Stapel mit Abzeichen je Eintrag aus einer Abfrage, Leseansicht mit
     assert.deepEqual(Object.fromEntries(json.items.map((i) => [i.title, i.ingest])), { Bereit: 'bereit', Läuft: 'entwirft', Kaputt: 'fehler', Ohne: null });
 
     assert.match(await html(`/lesen/doc?id=${ready.id}`), new RegExp(`<div class="lesen-decide">\\s*<a href="/lesen/ingest/doc\\?id=${ready.id}" class="ingest-badge is-ready"[^>]*>Ingest prüfen</a>`));
-    // Ohne Entwurf kein „Ingest entwerfen“ in der Leseansicht: Das macht V nach dem Lesen (Notiz und Entwurf).
-    assert.doesNotMatch(await html(`/lesen/doc?id=${none.id}`), /Ingest entwerfen/);
+    // Ohne Entwurf kein eigenes Abzeichen „Ingest entwerfen“ in der Leseansicht: Das macht V nach dem
+    // Lesen (Notiz und Entwurf; mit Lesestapel-Notizen heißt der Knopf so).
+    assert.doesNotMatch(await html(`/lesen/doc?id=${none.id}`), /action="\/aktion\/lesen\/ingest\/entwerfen"/);
   });
 });
 

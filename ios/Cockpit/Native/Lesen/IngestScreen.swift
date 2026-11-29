@@ -483,10 +483,12 @@ struct IngestBadge: View {
 
 /// Leiste der Leseansicht am Ende des Texts, über „Gelesen“ (`.lesen-decide` im Web): „Ingest
 /// prüfen“ bzw. „Ingest-Fehler“ öffnen die Prüfansicht, „wird entworfen…“ und „Im Wiki“ zeigen
-/// den Stand. Entworfen wird hier nicht, das macht „In den Vault“.
+/// den Stand. Entworfen wird hier nicht, das macht „Ingest entwerfen“ nach dem Lesen.
 @MainActor
 struct ReaderIngestBar: View {
     let status: String?
+    /// Nach „Ingest entwerfen“ in dieser Leseansicht: Hinweis, dass sich der Entwurf von selbst öffnet.
+    var follows = false
     let review: () -> Void
 
     var body: some View {
@@ -494,9 +496,16 @@ struct ReaderIngestBar: View {
             Image(systemName: "books.vertical")
                 .foregroundStyle(Theme.text3)
                 .accessibilityHidden(true)
-            Text("Wiki")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Wiki")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                if follows, IngestStatus.isBusy(status) {
+                    Text("Öffnet sich, sobald der Entwurf fertig ist")
+                        .font(.caption)
+                        .foregroundStyle(Theme.text3)
+                }
+            }
             Spacer(minLength: 4)
             if status == IngestStatus.ready {
                 Button("Ingest prüfen", action: review)
