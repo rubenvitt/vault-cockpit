@@ -7,7 +7,7 @@ import SwiftUI
 /// „Abmelden“ (widerruft den Geräte-Token und löscht die Daten der App auf dem Gerät).
 ///
 /// Zeigt sofort den gespeicherten Stand; beim Laden prüft der Server die Kalender. Braucht einen
-/// `NavigationStack` mit `SettingsDestination` (`SettingsTab`) und die Sitzung im Environment.
+/// `NavigationStack` mit `PageRoute` (das Blatt `PageSheetView`) und die Sitzung im Environment.
 @MainActor
 struct SettingsScreen: View {
     @Environment(CockpitSession.self) private var session
@@ -88,7 +88,7 @@ struct SettingsScreen: View {
             }
             if let backup = settings.backup, backup.empty {
                 Section {
-                    NavigationLink(value: SettingsDestination.section(SettingsSection.backup)) {
+                    NavigationLink(value: PageRoute.settings(section: SettingsSection.backup)) {
                         Label("Das Cockpit ist noch leer. Sicherung einspielen?", systemImage: "externaldrive.badge.plus")
                             .foregroundStyle(Theme.accent)
                     }
@@ -96,7 +96,7 @@ struct SettingsScreen: View {
             }
             Section {
                 ForEach(settings.sections) { section in
-                    NavigationLink(value: SettingsDestination.section(section.id)) {
+                    NavigationLink(value: PageRoute.settings(section: section.id)) {
                         SettingsSectionRow(section: section, count: count(section, in: settings))
                     }
                 }
@@ -104,7 +104,7 @@ struct SettingsScreen: View {
                 Text("Cockpit")
             }
             Section {
-                NavigationLink(value: SettingsDestination.health) {
+                NavigationLink(value: PageRoute.health) {
                     HStack(spacing: 12) {
                         SettingsSymbol(name: "waveform.path.ecg", color: failing.isEmpty ? Theme.ok : Theme.danger)
                         Text("Zustand der Dienste")

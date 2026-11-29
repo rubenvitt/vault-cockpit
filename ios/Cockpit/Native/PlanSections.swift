@@ -111,7 +111,7 @@ struct PlanFindSection: View {
                 .foregroundStyle(Theme.text2)
                 .fixedSize(horizontal: false, vertical: true)
         case .some(.failed(let error)):
-            ProblemText(error, onSettings: { env.model.tab = .settings })
+            ProblemText(error, onSettings: { env.model.open(page: .settings(section: nil)) })
         case .some(.ok(let tasks)) where tasks.isEmpty:
             EmptyText(plan.query.q.isEmpty ? "Keine offene Aufgabe gefunden." : "Keine offene Aufgabe gefunden für „\(plan.query.q)“.")
         case .some(.ok(let tasks)):

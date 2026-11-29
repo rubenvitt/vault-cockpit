@@ -30,7 +30,7 @@ struct CockpitApp: App {
                     await model.cockpit?.foreground()
                 }
             }
-            // Der große Player; geschlossen spielt er weiter, als Leiste über den Reitern (`nowPlayingBar`).
+            // Der große Player; geschlossen spielt er weiter, als Zubehör der Tableiste (`NowPlayingAccessory`).
             .sheet(isPresented: $model.showsPlayer) { NowPlayingSheet(model: model) }
             #if targetEnvironment(macCatalyst)
             .onAppear { MacWindow.configure() }

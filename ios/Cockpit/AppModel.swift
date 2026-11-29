@@ -5,18 +5,25 @@ import OSLog
 import UIKit
 import WebKit
 
-/// Reiter nach dem Login, alle nativ.
+/// Reiter nach dem Login, alle nativ: die App ist ums Lesen gebaut (VCP-153). Sichten ist der
+/// Eingang, Lesen der Stapel mit Folgen, Markiert, Wiedersehen, Ingest, Wissen und Feeds, Weiter
+/// der Ablauf nach dem Lesen; die Woche bleibt, bis Zunder sie übernimmt (ZUN-59).
 enum AppTab: Hashable {
-    case week, reading, review, settings
+    case inbox, reading, weiter, week, search
 
     /// Web-Pfad, auf den nach einem abgelaufenen Login zurückgesprungen wird.
     var path: String {
         switch self {
-        case .week: "/"
-        case .reading: "/lesen"
-        case .review: "/rueckblick"
-        case .settings: "/einstellungen"
+        case .inbox: "/lesen/eingang"
+        case .reading: "/lesen/stapel"
+        case .weiter: "/lesen/weiter"
+        case .week, .search: "/"
         }
+    }
+
+    /// Reiter des Lesens: Jeder hat einen eigenen Stapel für Leseansicht, Neue Folge und Prüfansicht.
+    var isReading: Bool {
+        self == .inbox || self == .reading || self == .weiter
     }
 }
 
@@ -25,17 +32,11 @@ enum WeekDestination: Hashable {
     /// „Woche planen“ bzw. „Einplanen“: Woche und Vorbelegung wie `/planen?woche=…&aus=…`;
     /// `flame` springt zu „Flamme einplanen“ (`#flamme`).
     case plan(String?, PlanQuery, flame: Bool = false)
+    /// Wochenrückblick (`/rueckblick`).
+    case review
 }
 
-/// Ziele im Stapel des Reiters „Einstellungen“.
-enum SettingsDestination: Hashable {
-    /// Ein Abschnitt (`kalender`, `zunder`, …, `tokens`, `kurzbefehle`, `sicherung`).
-    case section(String)
-    /// „Zustand der Dienste“ (`/zustand`).
-    case health
-}
-
-/// Seite als Blatt über den Reitern (Notiz, Graph, Suche, Wissen mit Frage, Zustand): eigener
+/// Seite als Blatt über den Reitern (Notiz, Graph, Suche, Zustand, Einstellungen): eigener
 /// Stapel, Links darin legen die nächste Seite obendrauf.
 struct PageSheet: Identifiable, Equatable {
     let id = UUID()
@@ -86,20 +87,40 @@ final class AppModel {
         didSet { if let episode { play(episode) } }
     }
     /// Was spielt oder angehalten bereitliegt. Bleibt, wenn man den großen Player schließt, und
-    /// steht als Leiste über den Reitern (`NowPlayingBar`), bis man ihn beendet (`closePlayer()`).
+    /// steht als Zubehör der Tableiste (`NowPlayingAccessory`), bis man ihn beendet (`closePlayer()`).
     private(set) var nowPlaying: NowPlaying?
     /// Großer Player als Blatt über allem.
     var showsPlayer = false
     /// Baut die Player; Tests setzen eigene ein, damit kein Ton und kein Netz anläuft.
     @ObservationIgnored var players = PlayerFactory.live
 
-    /// Gewählter Reiter.
-    var tab: AppTab = .week
-    /// Stapel des Reiters „Woche“ (Planen).
+    /// Gewählter Reiter; die App beginnt beim Sichten.
+    var tab: AppTab = .inbox
+    /// Stapel des Reiters „Woche“ (Planen, Rückblick).
     var weekPath: [WeekDestination] = []
-    /// Bereich des Reiters „Lesen“ (Unternavigation) und sein Stapel (Leseansicht, Neue Folge).
-    var readingSection: LesenSection = .weiter
-    var readingPath: [ReadingRoute] = []
+    /// Bereich des Reiters „Lesen“ (Stapel, Folgen, Markiert, Wiedersehen, Ingest, Wissen, Feeds).
+    var readingSection: LesenSection = .stapel
+    /// Stapel der drei Reiter des Lesens (Leseansicht, Neue Folge, Prüfansicht).
+    var inboxPath: [ReadingRoute] = []
+    var libraryPath: [ReadingRoute] = []
+    var weiterPath: [ReadingRoute] = []
+    /// Stapel des Reiters, der gerade zu sehen ist; aus Woche und Suche heraus der des Reiters „Lesen“.
+    var readingPath: [ReadingRoute] {
+        get {
+            switch tab {
+            case .inbox: inboxPath
+            case .weiter: weiterPath
+            case .reading, .week, .search: libraryPath
+            }
+        }
+        set {
+            switch tab {
+            case .inbox: inboxPath = newValue
+            case .weiter: weiterPath = newValue
+            case .reading, .week, .search: libraryPath = newValue
+            }
+        }
+    }
     /// Woche für „Wiedersehen“ (`/lesen/wiedersehen?woche=`), nil = laufende Woche.
     var reviewWeek: String?
     /// Filter für „Markiert“ (`/lesen/markiert?quelle=&thema=`).
@@ -108,19 +129,15 @@ final class AppModel {
     var wissenQuery = WissenQuery()
     /// Zeitfenster für „Neue Folge“ (`/lesen/folgen/neu?zeit=`), nil = 30 Min.
     var newEpisodeZeit: Int?
-    /// Blatt „Hinzufügen“ (Adresse oder PDF) im Reiter „Lesen“.
+    /// Blatt „Hinzufügen“ (Adresse oder PDF) über allen Reitern.
     var showsAdd = false
-    /// Stapel des Reiters „Einstellungen“ (Abschnitt, Zustand).
-    var settingsPath: [SettingsDestination] = []
-    /// Notiz, Graph, Suche, Wissen mit Frage oder Zustand als Blatt, mit eigenem Stapel.
+    /// Notiz, Graph, Suche, Zustand oder Einstellungen als Blatt, mit eigenem Stapel.
     var pageSheet: PageSheet?
     var pageSheetPath: [PageRoute] = []
     /// Zählt hoch, wenn die Schnelleingabe den Fokus bekommen soll (`/?erfassen=1`).
     var captureFocusRequest = 0
     /// Stores der nativen Bildschirme mit dem Geräte-Token; nil ohne Anmeldung.
     private(set) var cockpit: CockpitSession?
-    /// Ein Link hat den Rückblick mit eigener Woche geöffnet (`open(_:)`), `tabChanged` lässt sie stehen.
-    @ObservationIgnored private var reviewRouted = false
 
     init(config: AppConfiguration = AppConfiguration()) {
         self.config = config
@@ -253,8 +270,8 @@ final class AppModel {
             if focusCapture { captureFocusRequest += 1 }
             if let cockpit { Task { await cockpit.week.load(week: week) } }
         case .review(let week):
-            reviewRouted = tab != .review
-            tab = .review
+            tab = .week
+            weekPath = [.review]
             if let cockpit { Task { await cockpit.review.load(week: week) } }
         case .plan(let week, let query):
             tab = .week
@@ -267,16 +284,25 @@ final class AppModel {
         open(path: path)
     }
 
-    /// Link auf eine Seite des Lesens: Bereich wählen und laden, Leseansicht oder „Neue Folge“
-    /// auf den Stapel legen, „Hinzufügen“ als Blatt, „Unterwegs hören“ im nativen Player.
+    /// Rückblick aus der Woche heraus: wie der Link „Rückblick“ im Web die Woche, die gerade offen ist.
+    func openReviewOfShownWeek() {
+        guard weekPath.last != .review else { return }
+        weekPath.append(.review)
+        guard let cockpit, let shown = cockpit.week.model?.week else { return }
+        let week = shown.current ? nil : shown.id
+        if cockpit.review.requestedWeek != week || cockpit.review.model == nil {
+            Task { await cockpit.review.load(week: week) }
+        }
+    }
+
+    /// Link auf eine Seite des Lesens: Reiter bzw. Bereich wählen und laden, Leseansicht oder
+    /// „Neue Folge“ auf den Stapel legen, „Hinzufügen“ als Blatt, „Unterwegs hören“ im nativen Player.
     func open(reading route: ReadingRoute) {
         closePageSheet()
-        let wasReading = tab == .reading
         switch route {
         case .listen(let zeit):
             // Der Player liegt über allen Reitern; der Reiter bleibt.
             listening = ListenRequest(minutes: zeit ?? 15)
-            return
         case .weiter:
             show(.weiter)
             if let cockpit { Task { await cockpit.weiter.refresh() } }
@@ -298,40 +324,38 @@ final class AppModel {
             // Lädt beim Erscheinen (`IngestScreen`).
             show(.ingest)
         case .add:
+            // Gespeichertes landet im Eingang; aus Woche und Suche heraus dorthin.
+            if !tab.isReading { tab = .inbox }
             showsAdd = true
         case .reader, .newEpisode, .ingestReview:
             if case .newEpisode(let zeit) = route { newEpisodeZeit = zeit }
             // Aus dem Lesen heraus obendrauf (zurück führt dorthin), aus anderen Reitern frisch.
-            if wasReading, readingPath.last != route {
-                readingPath.append(route)
-            } else if !wasReading {
-                readingPath = [route]
+            if tab.isReading {
+                if readingPath.last != route { readingPath.append(route) }
+            } else {
+                tab = .reading
+                libraryPath = [route]
             }
         }
-        tab = .reading
     }
 
-    /// Notiz, Graph, Suche, Wissen, Zustand, Einstellungen oder Feeds. Einstellungen, Feeds und
-    /// Wissen wechseln den Reiter; die übrigen kommen als Blatt, und ist schon eines offen, auf
-    /// dessen Stapel (zurück führt zur Seite, von der der Link kam).
+    /// Notiz, Graph, Suche, Wissen, Zustand, Einstellungen oder Feeds. Feeds und Wissen wechseln
+    /// in den Reiter „Lesen“; die übrigen kommen als Blatt, und ist schon eines offen, auf dessen
+    /// Stapel (zurück führt zur Seite, von der der Link kam). Die Einstellungen sind ein Blatt
+    /// mit der Übersicht als Wurzel, ein Abschnitt liegt darauf.
     func open(page route: PageRoute) {
         switch route {
         case .settings(let section):
-            closePageSheet()
-            tab = .settings
-            settingsPath = section.map { [.section($0)] } ?? []
+            let overview = PageRoute.settings(section: nil)
+            if pageSheet?.root != overview { pageSheet = PageSheet(root: overview) }
+            pageSheetPath = section == nil ? [] : [route]
         case .feeds:
             closePageSheet()
             show(.feeds)
-            tab = .reading
         case .wissen(let query):
             closePageSheet()
             wissenQuery = query
             show(.wissen)
-            tab = .reading
-        case .health where tab == .settings && pageSheet == nil:
-            // Aus den Einstellungen heraus auf deren Stapel.
-            if settingsPath.last != .health { settingsPath.append(.health) }
         case .note, .graph, .wholeGraph, .search, .health:
             if let sheet = pageSheet {
                 if (pageSheetPath.last ?? sheet.root) != route { pageSheetPath.append(route) }
@@ -348,20 +372,21 @@ final class AppModel {
         pageSheetPath = []
     }
 
-    /// Bereich der Unternavigation wählen; der Stapel (Leseansicht …) geht zu.
-    private func show(_ section: LesenSection) {
-        readingPath = []
-        readingSection = section
-    }
-
-    /// Reiter gewechselt (Leiste oder Link). Wie der Link „Rückblick“ im Web zeigt der Rückblick
-    /// die Woche, die gerade offen ist; ein Link mit eigener Woche geht vor.
-    func tabChanged(from old: AppTab, to new: AppTab) {
-        defer { reviewRouted = false }
-        guard new == .review, old == .week, !reviewRouted, let cockpit, let shown = cockpit.week.model?.week else { return }
-        let week = shown.current ? nil : shown.id
-        if cockpit.review.requestedWeek != week {
-            Task { await cockpit.review.load(week: week) }
+    /// Bereich des Lesens zeigen: Eingang und Weiter sind eigene Reiter, alles andere ein Bereich
+    /// des Reiters „Lesen“. Der Stapel des Reiters (Leseansicht …) geht zu.
+    func show(_ section: LesenSection) {
+        switch section {
+        case .eingang:
+            tab = .inbox
+            inboxPath = []
+        case .weiter:
+            tab = .weiter
+            weiterPath = []
+        default:
+            tab = .reading
+            libraryPath = []
+            // Wie der Link der Unternavigation im Web: Wiedersehen zeigt sonst die laufende Woche.
+            readingSection = section
         }
     }
 
@@ -451,16 +476,17 @@ final class AppModel {
         cockpit = nil
         closePlayer()
         SnapshotStore.applicationSupport().removeAll()
-        tab = .week
+        tab = .inbox
         weekPath = []
-        readingSection = .weiter
-        readingPath = []
+        readingSection = .stapel
+        inboxPath = []
+        libraryPath = []
+        weiterPath = []
         reviewWeek = nil
         highlightQuery = HighlightQuery()
         wissenQuery = WissenQuery()
         newEpisodeZeit = nil
         showsAdd = false
-        settingsPath = []
         closePageSheet()
         startPath = "/"
         loginError = nil

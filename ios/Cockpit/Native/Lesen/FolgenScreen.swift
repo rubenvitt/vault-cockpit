@@ -131,7 +131,7 @@ struct FolgenList: View {
             if !list.enabled {
                 FolgenDisabledView(kinds: list.kinds) {
                     toasts.signal(.selection)
-                    model.tab = .settings
+                    model.open(page: .settings(section: nil))
                 }
             } else if list.items.isEmpty {
                 Text("Noch keine Folgen. Aus dem Stapel lassen sich Texte vorlesen, als Podcast besprechen oder zu einem Report zusammenfassen.")

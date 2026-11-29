@@ -95,8 +95,7 @@ struct StapelScreen: View {
                 if let decide = stack.decide, decide > 0 {
                     Button {
                         toasts.signal(.selection)
-                        model.readingPath = []
-                        model.readingSection = .weiter
+                        model.show(.weiter)
                     } label: {
                         HStack(spacing: 8) {
                             Text(decide == 1 ? "Ein Text ist gelesen oder gehört – wie weiter?" : "\(decide) Texte sind gelesen oder gehört – wie weiter?")

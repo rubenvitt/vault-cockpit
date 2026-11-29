@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Wochenrückblick nativ (`/rueckblick` im Web): drei Kennzahlen, je Lebensbereich erledigt gegen
 /// geplant und Flammen-Zeit, offen Gebliebenes zum Aufklappen, die Flammen der Woche. Nur lesen.
-/// Zeigt sofort den gespeicherten Stand und lädt dann neu, Blättern wie in der Woche.
+/// Zeigt sofort den gespeicherten Stand und lädt dann neu, Blättern wie in der Woche. Liegt auf
+/// dem Stapel des Reiters „Woche“ (`WeekDestination.review`).
 @MainActor
 struct ReviewScreen: View {
     let model: AppModel
@@ -19,29 +20,28 @@ struct ReviewScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    header
-                    LoadStatusView(state: store.state, hasModel: store.model != nil)
-                    content
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                .padding(.bottom, 24)
-                .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy, value: store.model?.week.id)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                LoadStatusView(state: store.state, hasModel: store.model != nil)
+                content
             }
-            .background(Theme.bg)
-            .refreshable { await store.refresh() }
-            .simultaneousGesture(swipe)
-            .toasts(toasts)
-            .navigationTitle(title)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if store.state.isRefreshing && store.model != nil {
-                        ProgressView()
-                            .accessibilityLabel("Lädt neu")
-                    }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy, value: store.model?.week.id)
+        }
+        .background(Theme.bg)
+        .refreshable { await store.refresh() }
+        .simultaneousGesture(swipe)
+        .toasts(toasts)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if store.state.isRefreshing && store.model != nil {
+                    ProgressView()
+                        .accessibilityLabel("Lädt neu")
                 }
             }
         }
@@ -136,7 +136,7 @@ struct ReviewContentView: View {
         VStack(alignment: .leading, spacing: 16) {
             switch review.content {
             case .failed(let error):
-                ProblemText(error, onSettings: { model.tab = .settings })
+                ProblemText(error, onSettings: { model.open(page: .settings(section: nil)) })
                     .cardStyle()
             case .ok(let content) where content.areas.isEmpty:
                 EmptyText("In dieser Woche war nichts geplant und nichts wurde erledigt.")

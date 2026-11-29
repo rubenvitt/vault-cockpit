@@ -74,7 +74,7 @@ struct NeueFolgeForm: View {
             if !form.enabled {
                 FolgenDisabledView(kinds: form.kinds) {
                     toasts.signal(.selection)
-                    model.tab = .settings
+                    model.open(page: .settings(section: nil))
                 }
             } else {
                 texts(form)

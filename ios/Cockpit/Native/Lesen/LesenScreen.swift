@@ -1,16 +1,14 @@
 import CockpitShared
 import SwiftUI
 
-/// Bereiche der Unternavigation des Lesens (`MAIN` und `MORE` in src/lesen/pages.js), alle nativ:
-/// vier Reiter für den Ablauf eines Textes, der Rest unter „Mehr“. „Ingest“ steht dort nur, wenn
-/// der Server ihn eingerichtet hat.
+/// Bereiche des Lesens (`MAIN` und `MORE` in src/lesen/pages.js), alle nativ. Eingang und Weiter
+/// sind eigene Reiter der App („Sichten“, „Weiter“), die übrigen sind Bereiche des Reiters
+/// „Lesen“ (`library`). „Ingest“ steht dort nur, wenn der Server ihn eingerichtet hat.
 enum LesenSection: String, CaseIterable, Hashable, Identifiable {
     case weiter, eingang, stapel, folgen, ingest, markiert, wiedersehen, wissen, feeds
 
-    /// Die Reiter: Weiter · Eingang · Stapel · Folgen.
-    static let tabs: [LesenSection] = [.weiter, .eingang, .stapel, .folgen]
-    /// Unter „Mehr“.
-    static let more: [LesenSection] = [.ingest, .markiert, .wiedersehen, .wissen, .feeds]
+    /// Bereiche des Reiters „Lesen“, in der Reihenfolge der Chips.
+    static let library: [LesenSection] = [.stapel, .folgen, .markiert, .wiedersehen, .ingest, .wissen, .feeds]
 
     var id: String { rawValue }
 
@@ -55,9 +53,10 @@ enum LesenSection: String, CaseIterable, Hashable, Identifiable {
     }
 }
 
-/// Reiter „Lesen“ nativ: Unternavigation oben, darunter der gewählte Bereich; Leseansicht und
-/// „Neue Folge“ kommen auf den eigenen Stapel (`AppModel.readingPath`), Links aus anderen
-/// Reitern und Web-Seiten landen über `AppModel.open(reading:)` hier.
+/// Reiter „Lesen“ nativ: oben die Bereiche als Glas-Chips (Stapel, Folgen, Markiert, Wiedersehen,
+/// Ingest, Wissen, Feeds), darunter der gewählte Bereich. Leseansicht und „Neue Folge“ kommen auf
+/// den Stapel des Reiters (`AppModel.libraryPath`), Links aus anderen Reitern landen über
+/// `AppModel.open(reading:)` hier. Braucht einen `NavigationStack` (`LibraryTab`).
 @MainActor
 struct LesenScreen: View {
     @Bindable var model: AppModel
@@ -66,58 +65,28 @@ struct LesenScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        NavigationStack(path: $model.readingPath) {
-            section(model.readingSection)
-                .id(model.readingSection)
-                .transition(.opacity)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.bg)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    VStack(spacing: 0) {
-                        LesenSubnav(model: model, session: session)
-                        LesenPufferBanner(buffer: session.reading, toasts: session.toasts)
-                    }
-                    .background(Theme.bg)
-                    .animation(.snappy, value: session.reading.entries.isEmpty)
+        section(model.readingSection)
+            .id(model.readingSection)
+            .transition(.opacity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.bg)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    LesenSectionBar(model: model, session: session)
+                    LesenPufferBanner(buffer: session.reading, toasts: session.toasts)
                 }
-                .navigationTitle(model.readingSection.label)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            session.toasts.signal(.selection)
-                            model.showsAdd = true
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("Hinzufügen")
-                        .accessibilityHint("Adresse speichern oder PDF hochladen")
-                    }
-                }
-                .navigationDestination(for: ReadingRoute.self) { route in
-                    destination(route)
-                }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.readingSection)
-        }
-        .sheet(isPresented: $model.showsAdd) {
-            HinzufuegenSheet(model: model, store: session.inbox, toasts: session.toasts)
-        }
-        // Zahl bereiter Entwürfe in der Unternavigation (und ob es den Ingest gibt).
-        .task {
-            if session.ingest.model == nil { await session.ingest.load() }
-        }
+                .animation(.snappy, value: session.reading.entries.isEmpty)
+            }
+            .navigationTitle(model.readingSection.label)
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.readingSection)
     }
-
-    // MARK: Bereiche
 
     @ViewBuilder
     private func section(_ section: LesenSection) -> some View {
         switch section {
-        case .weiter:
-            WeiterScreen(model: model, store: session.weiter, toasts: session.toasts)
-        case .eingang:
-            EingangScreen(model: model, store: session.inbox, toasts: session.toasts)
-        case .stapel:
+        case .stapel, .weiter, .eingang:
+            // Weiter und Eingang sind eigene Reiter; hier steht dann der Stapel.
             StapelScreen(model: model, store: session.stack, ingest: session.ingest, toasts: session.toasts)
         case .ingest:
             IngestScreen(model: model, store: session.ingest, toasts: session.toasts)
@@ -137,160 +106,92 @@ struct LesenScreen: View {
             FeedsScreen()
         }
     }
-
-    /// Ziele auf dem Stapel. Bereiche kommen nur hierher, wenn jemand sie als Link auf den Stapel
-    /// legt; `AppModel.open(reading:)` wählt sie sonst in der Unternavigation. Den Filter von
-    /// „Markiert“ (`AppModel.highlightQuery`) und das Zeitfenster der neuen Folge
-    /// (`AppModel.newEpisodeZeit`) hält die App (`@Environment(AppModel.self)`).
-    @ViewBuilder
-    private func destination(_ route: ReadingRoute) -> some View {
-        switch route {
-        case .weiter:
-            WeiterScreen(model: model, store: session.weiter, toasts: session.toasts)
-        case .reader(let id, let highlight, let resume):
-            ReaderScreen(docID: id, anchor: ReaderAnchor(highlight: highlight, resume: resume))
-        case .newEpisode:
-            NeueFolgeScreen()
-        case .ingestReview(let id):
-            IngestReviewScreen(docID: id)
-                .id(id)
-        case .ingest:
-            IngestScreen(model: model, store: session.ingest, toasts: session.toasts)
-        case .inbox:
-            EingangScreen(model: model, store: session.inbox, toasts: session.toasts)
-        case .stack:
-            StapelScreen(model: model, store: session.stack, ingest: session.ingest, toasts: session.toasts)
-        case .highlights:
-            MarkiertScreen()
-        case .review(let week):
-            WiedersehenScreen(week: week)
-        case .episodes:
-            FolgenScreen()
-        case .add, .listen:
-            // Blatt bzw. Player über `AppModel.open(reading:)`; hier nur der Vollständigkeit halber.
-            EingangScreen(model: model, store: session.inbox, toasts: session.toasts)
-        }
-    }
 }
 
-/// Unternavigation wie `.lesen-tabs` im Web: vier Reiter (Weiter · Eingang · Stapel · Folgen) mit
-/// Unterstrich, daneben das Menü „Mehr“ (Ingest, Markiert, Wiedersehen, Wissen, Feeds). Steht man
-/// auf einem Bereich aus „Mehr“, trägt der Knopf seinen Namen. Die Zahl bereiter Ingest-Entwürfe
-/// steht an „Weiter“ (dort unter „Prüfen“) und an „Ingest“.
+/// Bereiche des Reiters „Lesen“ als seitlich scrollende Glas-Chips; der gewählte in Akzentfarbe.
+/// Die Zahl bereiter Ingest-Entwürfe steht an „Ingest“.
 @MainActor
-struct LesenSubnav: View {
+struct LesenSectionBar: View {
     let model: AppModel
     let session: CockpitSession
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(LesenSection.tabs) { section in
-                tab(section)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach(sections) { section in
+                            chip(section)
+                                .id(section)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                }
             }
-            moreMenu
-        }
-        .padding(.horizontal, 8)
-        .background(Theme.bg)
-        .overlay(alignment: .bottom) {
-            Theme.line.frame(height: 0.5)
+            .onChange(of: model.readingSection) { _, section in
+                withAnimation(.snappy) { proxy.scrollTo(section, anchor: .center) }
+            }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Lesen")
+        .accessibilityLabel("Bereiche")
     }
 
-    private func tab(_ section: LesenSection) -> some View {
-        let selected = model.readingSection == section
+    private func chip(_ section: LesenSection) -> some View {
+        let selected = current == section
         return Button {
             select(section)
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: section.symbol)
+                    .font(.footnote.weight(.semibold))
+                    .accessibilityHidden(true)
                 Text(section.label)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                 if let count = count(section) {
                     LesenTabBadge(count: count)
                 }
             }
             .font(.subheadline.weight(selected ? .semibold : .medium))
-            .foregroundStyle(selected ? Theme.accent : Theme.text2)
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .overlay(alignment: .bottom) {
-                Capsule()
-                    .fill(selected ? Theme.accent : Color.clear)
-                    .frame(height: 2)
-            }
-            .contentShape(Rectangle())
+            .foregroundStyle(selected ? Theme.onAccent : Theme.text)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 38)
+            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
+        .glassEffect(selected ? Glass.regular.tint(Theme.accent).interactive() : Glass.regular.interactive(), in: .capsule)
         .animation(.snappy, value: selected)
         .accessibilityLabel(count(section).map { "\(section.label), \($0) bereit" } ?? section.label)
+        .accessibilityHint(section.hint)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// „Mehr“ bzw. der Name des gewählten Bereichs daraus.
-    private var moreMenu: some View {
-        let current = LesenSection.more.contains(model.readingSection) ? model.readingSection : nil
-        return Menu {
-            ForEach(moreSections) { section in
-                Button {
-                    select(section)
-                } label: {
-                    Label {
-                        Text(section.label + (count(section).map { " (\($0))" } ?? ""))
-                        Text(section.hint)
-                    } icon: {
-                        Image(systemName: current == section ? "checkmark" : section.symbol)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 3) {
-                Text(current?.label ?? "Mehr")
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .accessibilityHidden(true)
-            }
-            .font(.subheadline.weight(current == nil ? .medium : .semibold))
-            .foregroundStyle(current == nil ? Theme.text2 : Theme.accent)
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .overlay(alignment: .bottom) {
-                Capsule()
-                    .fill(current == nil ? Color.clear : Theme.accent)
-                    .frame(height: 2)
-            }
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(current.map { "Mehr, gewählt: \($0.label)" } ?? "Mehr")
-        .accessibilityHint("Ingest, Markiert, Wiedersehen, Wissen und Feeds")
+    /// Gewählter Bereich; steht das Modell auf einem der Reiter, gilt der Stapel.
+    private var current: LesenSection {
+        LesenSection.library.contains(model.readingSection) ? model.readingSection : .stapel
     }
 
     private func select(_ section: LesenSection) {
-        guard model.readingSection != section || !model.readingPath.isEmpty else { return }
+        guard current != section || !model.libraryPath.isEmpty else { return }
         session.toasts.signal(.selection)
-        model.readingPath = []
         // Wie der Link der Unternavigation im Web: Wiedersehen zeigt die laufende Woche.
         if section == .wiedersehen { model.reviewWeek = nil }
         if section == .wissen { model.wissenQuery = WissenQuery() }
-        model.readingSection = section
+        model.show(section)
     }
 
     /// Ingest nur, wenn der Server ihn kennt (vor dem ersten Laden noch nicht).
-    private var moreSections: [LesenSection] {
-        LesenSection.more.filter { $0 != .ingest || session.ingest.isEnabled == true || model.readingSection == .ingest }
+    private var sections: [LesenSection] {
+        LesenSection.library.filter { $0 != .ingest || session.ingest.isEnabled == true || model.readingSection == .ingest }
     }
 
-    /// Bereite Ingest-Entwürfe an „Weiter“ und „Ingest“ (ohne bereite keine Zahl, wie im Web).
+    /// Bereite Ingest-Entwürfe an „Ingest“ (ohne bereite keine Zahl, wie im Web).
     private func count(_ section: LesenSection) -> Int? {
-        switch section {
-        case .weiter, .ingest: session.ingest.readyCount.flatMap { $0 > 0 ? $0 : nil }
-        default: nil
-        }
+        section == .ingest ? session.ingest.readyCount.flatMap { $0 > 0 ? $0 : nil } : nil
     }
 }
 
-/// Kleine Zahl am Reiter (`.subnav-count` im Web).
+/// Kleine Zahl am Chip (`.subnav-count` im Web).
 struct LesenTabBadge: View {
     let count: Int
 

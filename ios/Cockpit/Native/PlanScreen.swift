@@ -105,7 +105,7 @@ struct PlanScreen: View {
             Group {
                 switch plan.content {
                 case .failed(let error):
-                    ProblemText(error, onSettings: { model.tab = .settings })
+                    ProblemText(error, onSettings: { model.open(page: .settings(section: nil)) })
                         .cardStyle()
                 case .ok(let content):
                     if can.actions {

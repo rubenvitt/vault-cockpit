@@ -1,7 +1,7 @@
 import CockpitShared
 import SwiftUI
 
-/// Chip wie `.chip` im Web: Kapsel, der gewählte in Akzentfarbe (`aria-current`). Ein Tipp
+/// Chip als Glas-Kapsel (Gruppen, Zeitfenster, Filter): der gewählte in Akzentfarbe. Ein Tipp
 /// wählt sofort aus; geladen wird danach.
 struct LesenChip: View {
     let label: String
@@ -16,22 +16,18 @@ struct LesenChip: View {
                 if let count {
                     Text("\(count)")
                         .monospacedDigit()
-                        .foregroundStyle(selected ? Theme.accent : Theme.text3)
+                        .foregroundStyle(selected ? Theme.onAccent.opacity(0.8) : Theme.text3)
                         .contentTransition(.numericText(value: Double(count)))
                 }
             }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(selected ? Theme.accent : Theme.text2)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .frame(minHeight: 34)
-            .background(selected ? Theme.accentSoft : Theme.surface, in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(selected ? Theme.accentLine : Theme.line)
-            }
+            .font(.subheadline.weight(selected ? .semibold : .medium))
+            .foregroundStyle(selected ? Theme.onAccent : Theme.text)
+            .padding(.horizontal, 13)
+            .frame(minHeight: 36)
             .contentShape(Capsule())
+            .glassEffect(selected ? Glass.regular.tint(Theme.accent).interactive() : Glass.regular.interactive(), in: .capsule)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .animation(.snappy, value: selected)
         .accessibilityLabel(count.map { "\(label), \($0)" } ?? label)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -51,9 +47,12 @@ struct LesenChipScroller<Content: View>: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) { content }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 2)
+            // Ein Behälter, damit benachbarte Glas-Chips zusammen gezeichnet werden.
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) { content }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
@@ -143,8 +142,10 @@ struct WorklogDisclosure: View {
     }
 }
 
-/// Knopf „Im Vault ablegen“, „Unterwegs hören“ usw. (`.btn.quiet`).
+/// Knopf „Im Vault ablegen“, „Unterwegs hören“ usw. (`.btn.quiet`): eine Glas-Kapsel.
 struct LesenQuietButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.medium))
@@ -152,10 +153,10 @@ struct LesenQuietButtonStyle: ButtonStyle {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .frame(minHeight: 38)
-            .background(Theme.surface, in: Capsule())
-            .overlay { Capsule().strokeBorder(Theme.line) }
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .opacity(isEnabled ? 1 : 0.45)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.snappy(duration: 0.15), value: configuration.isPressed)
     }
 }

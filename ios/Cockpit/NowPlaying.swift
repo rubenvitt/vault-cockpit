@@ -89,33 +89,31 @@ struct NowPlayingSheet: View {
     }
 }
 
-/// Leiste über der Tableiste mit dem, was gerade spielt: Tippen öffnet den großen Player,
-/// daneben Abspielen/Pause und Beenden.
-struct NowPlayingBar: View {
+/// Zubehör der Tableiste (`tabViewBottomAccessory`) mit dem, was gerade spielt: Tippen öffnet
+/// den großen Player, daneben Abspielen/Pause und Beenden. Das Glas und die Form bringt die
+/// Tableiste mit; zieht sie sich beim Scrollen zusammen, rückt das Zubehör neben sie.
+struct NowPlayingAccessory: View {
     let model: AppModel
 
     var body: some View {
         if let now = model.nowPlaying {
-            HStack(spacing: 4) {
+            HStack(spacing: 2) {
                 Button { model.showsPlayer = true } label: {
-                    HStack(spacing: 12) {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(LinearGradient(colors: [Color.orange, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 40, height: 40)
-                            .overlay {
-                                Image(systemName: now.symbol)
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .symbolEffect(.variableColor.iterative, isActive: now.isPlaying)
-                            }
+                    HStack(spacing: 10) {
+                        Image(systemName: now.symbol)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .symbolEffect(.variableColor.iterative, isActive: now.isPlaying)
+                            .frame(width: 28)
                             .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 1) {
                             Text(now.title)
-                                .font(.subheadline.weight(.semibold))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.text)
                                 .lineLimit(1)
                             Text(now.subtitle)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(Theme.text2)
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 0)
@@ -127,24 +125,23 @@ struct NowPlayingBar: View {
                 .accessibilityHint("Öffnet den Player")
                 Button { now.toggle() } label: {
                     Image(systemName: now.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.title3)
-                        .frame(width: 44, height: 44)
+                        .font(.body)
+                        .frame(width: 40, height: 40)
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .accessibilityLabel(now.isPlaying ? "Pause" : "Abspielen")
                 Button { model.closePlayer() } label: {
                     Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 36, height: 44)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.text2)
+                        .frame(width: 34, height: 40)
                 }
                 .accessibilityLabel("Wiedergabe beenden")
             }
             .buttonStyle(.borderless)
-            .padding(.leading, 8)
-            .padding(.trailing, 4)
-            .padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            .tint(Theme.accent)
             .overlay(alignment: .bottom) {
                 if let progress = now.progress {
                     GeometryReader { geo in
@@ -153,25 +150,10 @@ struct NowPlayingBar: View {
                             .frame(width: geo.size.width * progress, height: 2)
                     }
                     .frame(height: 2)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 18)
                     .accessibilityHidden(true)
                 }
             }
-            .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-            .padding(.horizontal, 8)
-            .padding(.bottom, 6)
-            .tint(Theme.accent)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
-    }
-}
-
-extension View {
-    /// Leiste „Läuft gerade“ über der Tableiste; der Inhalt rückt nach oben, nichts liegt darunter.
-    func nowPlayingBar(_ model: AppModel) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            NowPlayingBar(model: model)
-                .animation(.spring(duration: 0.35), value: model.nowPlaying == nil)
         }
     }
 }
