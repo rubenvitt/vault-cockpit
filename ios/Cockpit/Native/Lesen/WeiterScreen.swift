@@ -200,8 +200,7 @@ struct WeiterScreen: View {
 
     private func openSection(_ section: LesenSection) {
         toasts.signal(.selection)
-        model.readingPath = []
-        model.readingSection = section
+        model.show(section)
     }
 
     // MARK: Laden

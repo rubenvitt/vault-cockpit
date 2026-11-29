@@ -24,7 +24,7 @@ struct SettingsShortcutsView: View {
                 Section {
                     SettingsIntro(text: intro, state: nil)
                     if !captureEnabled, session.settings.model?.section(SettingsSection.tokens) != nil {
-                        NavigationLink(value: SettingsDestination.section(SettingsSection.tokens)) {
+                        NavigationLink(value: PageRoute.settings(section: SettingsSection.tokens)) {
                             Label("Token mit dem Recht „Capture“ anlegen", systemImage: "key")
                                 .foregroundStyle(Theme.accent)
                         }

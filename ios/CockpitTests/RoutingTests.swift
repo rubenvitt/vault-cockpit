@@ -85,7 +85,7 @@ final class RoutingTests: XCTestCase {
     @MainActor
     func testReadingLinksSwitchToTheReadingTab() async {
         let model = app()
-        XCTAssertEqual(model.readingSection, .weiter, "Lesen beginnt bei „Weiter“")
+        XCTAssertEqual(model.tab, .inbox, "die App beginnt beim Sichten")
         model.open(path: "/lesen/stapel?zeit=15")
         XCTAssertEqual(model.tab, .reading)
         XCTAssertEqual(model.readingSection, .stapel)
@@ -93,6 +93,7 @@ final class RoutingTests: XCTestCase {
 
         model.open(path: "/lesen/doc?id=d1#weiter")
         XCTAssertEqual(model.readingPath, [.reader(id: "d1", highlight: nil, resume: true)])
+        XCTAssertEqual(model.libraryPath, model.readingPath, "der Stapel des Reiters „Lesen“")
         model.open(path: "/lesen/doc?id=d2")
         XCTAssertEqual(model.readingPath.count, 2, "aus dem Lesen heraus obendrauf")
         model.open(path: "/lesen/doc?id=d2")
@@ -110,6 +111,7 @@ final class RoutingTests: XCTestCase {
 
         model.open(path: "/lesen/hoeren?zeit=30")
         XCTAssertEqual(model.listening?.minutes, 30)
+        XCTAssertEqual(model.tab, .reading, "der Player lässt den Reiter stehen")
         model.open(path: "/lesen/hinzufuegen")
         XCTAssertTrue(model.showsAdd)
         model.open(path: "/lesen/feeds")
@@ -132,6 +134,34 @@ final class RoutingTests: XCTestCase {
     }
 
     @MainActor
+    func testInboxAndWeiterAreTabsWithTheirOwnStack() async {
+        let model = app()
+        model.open(path: "/lesen/doc?id=d1")
+        XCTAssertEqual(model.tab, .inbox, "aus dem Sichten heraus auf dessen Stapel")
+        XCTAssertEqual(model.inboxPath, [.reader(id: "d1", highlight: nil, resume: false)])
+        XCTAssertEqual(model.libraryPath, [])
+
+        model.open(path: "/lesen")
+        XCTAssertEqual(model.tab, .weiter, "/lesen führt zu „Weiter“")
+        XCTAssertEqual(model.readingPath, [])
+        model.open(path: "/lesen/doc?id=d2")
+        XCTAssertEqual(model.weiterPath, [.reader(id: "d2", highlight: nil, resume: false)])
+        XCTAssertEqual(model.inboxPath.count, 1, "jeder Reiter behält seinen Stapel")
+
+        model.open(path: "/lesen/eingang?gruppe=ohne")
+        XCTAssertEqual(model.tab, .inbox)
+        XCTAssertEqual(model.inboxPath, [], "der Link zeigt den Eingang selbst")
+
+        model.show(.stapel)
+        XCTAssertEqual(model.tab, .reading)
+        XCTAssertEqual(model.readingSection, .stapel)
+        model.tab = .search
+        model.open(path: "/lesen/hinzufuegen")
+        XCTAssertEqual(model.tab, .inbox, "Gespeichertes landet im Eingang")
+        XCTAssertTrue(model.showsAdd)
+    }
+
+    @MainActor
     func testPagesOpenAsSheetWithOwnStack() async {
         let model = app()
         model.open(path: "/notiz?pfad=inbox%2Fa.md")
@@ -149,13 +179,21 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(model.pageSheetPath, [])
         XCTAssertEqual(model.tab, .week)
 
+        model.open(path: "/rueckblick?woche=2026-W41")
+        XCTAssertEqual(model.tab, .week)
+        XCTAssertEqual(model.weekPath, [.review], "der Rückblick liegt auf dem Stapel der Woche")
+        model.openReviewOfShownWeek()
+        XCTAssertEqual(model.weekPath, [.review], "nicht zweimal")
+        model.open(path: "/")
+        XCTAssertEqual(model.weekPath, [])
+
         model.open(page: .health)
         XCTAssertEqual(model.pageSheet?.root, .health, "Störung aus der Woche: Zustand als Blatt")
         model.closePageSheet()
         XCTAssertNil(model.pageSheet)
 
         model.open(page: .search(""))
-        XCTAssertEqual(model.pageSheet?.root, .search(""), "Suche aus der Woche als Blatt")
+        XCTAssertEqual(model.pageSheet?.root, .search(""), "Suche aus einem Link als Blatt")
         XCTAssertEqual(model.tab, .week)
     }
 
@@ -163,43 +201,54 @@ final class RoutingTests: XCTestCase {
     func testSettingsLinks() async {
         let model = app()
         model.open(path: "/einstellungen#tokens")
-        XCTAssertEqual(model.tab, .settings)
-        XCTAssertEqual(model.settingsPath, [.section("tokens")])
+        XCTAssertEqual(model.tab, .inbox, "die Einstellungen sind ein Blatt, der Reiter bleibt")
+        XCTAssertEqual(model.pageSheet?.root, .settings(section: nil))
+        XCTAssertEqual(model.pageSheetPath, [.settings(section: "tokens")])
         model.open(page: .health)
-        XCTAssertNil(model.pageSheet, "aus den Einstellungen auf deren Stapel")
-        XCTAssertEqual(model.settingsPath, [.section("tokens"), .health])
+        XCTAssertEqual(model.pageSheetPath, [.settings(section: "tokens"), .health], "auf dem Stapel des Blatts")
         model.open(page: .health)
-        XCTAssertEqual(model.settingsPath.count, 2)
+        XCTAssertEqual(model.pageSheetPath.count, 2)
+        let sheet = model.pageSheet?.id
         model.open(path: "/einstellungen")
-        XCTAssertEqual(model.settingsPath, [], "zurück zur Übersicht")
+        XCTAssertEqual(model.pageSheetPath, [], "zurück zur Übersicht")
+        XCTAssertEqual(model.pageSheet?.id, sheet, "dasselbe Blatt")
 
+        model.closePageSheet()
         model.open(path: "/notiz?pfad=a.md")
-        XCTAssertNotNil(model.pageSheet)
+        XCTAssertEqual(model.pageSheet?.root, .note(path: "a.md", anchor: nil))
         model.open(path: "/einstellungen#sicherung")
-        XCTAssertNil(model.pageSheet)
-        XCTAssertEqual(model.settingsPath, [.section("sicherung")])
+        XCTAssertEqual(model.pageSheet?.root, .settings(section: nil), "die Einstellungen lösen das Blatt ab")
+        XCTAssertEqual(model.pageSheetPath, [.settings(section: "sicherung")])
     }
 
     func testReadingSections() {
-        XCTAssertEqual(LesenSection.tabs.map(\.label), ["Weiter", "Eingang", "Stapel", "Folgen"])
-        XCTAssertEqual(LesenSection.more.map(\.label), ["Ingest", "Markiert", "Wiedersehen", "Wissen", "Feeds"])
-        XCTAssertEqual(Set(LesenSection.tabs + LesenSection.more), Set(LesenSection.allCases), "jeder Bereich hat einen Platz")
+        XCTAssertEqual(LesenSection.library.map(\.label), ["Stapel", "Folgen", "Markiert", "Wiedersehen", "Ingest", "Wissen", "Feeds"])
+        XCTAssertEqual(Set(LesenSection.library + [.eingang, .weiter]), Set(LesenSection.allCases), "jeder Bereich hat einen Platz")
+        XCTAssertTrue(AppTab.inbox.isReading && AppTab.reading.isReading && AppTab.weiter.isReading)
+        XCTAssertFalse(AppTab.week.isReading || AppTab.search.isReading)
     }
 
     func testInboxSwipe() {
         let card = CGSize(width: 300, height: 400)
         var swipe = EingangSwipe(startX: 100, width: 390)
-        swipe.update(CGSize(width: 20, height: 5))
-        XCTAssertEqual(swipe.offset, .zero, "erst ab 32 pt steht die Richtung fest")
+        swipe.update(CGSize(width: 8, height: 2))
+        XCTAssertEqual(swipe.offset, .zero, "erst ab 14 pt steht die Richtung fest")
+        XCTAssertNil(swipe.leaning)
         swipe.update(CGSize(width: 60, height: 10))
         XCTAssertEqual(swipe.axis, .horizontal)
         XCTAssertEqual(swipe.offset, CGSize(width: 60, height: 0), "nur entlang der Achse")
-        XCTAssertNil(swipe.target(card: card), "unter 30 % der Breite")
+        XCTAssertEqual(swipe.leaning, .lesen)
+        XCTAssertEqual(swipe.progress(card: card), 60.0 / 84, accuracy: 0.001)
+        XCTAssertNil(swipe.target(card: card), "unter 28 % der Breite")
+        XCTAssertEqual(swipe.release(card: card, predicted: CGSize(width: 400, height: 0)), .lesen, "ein Schwung reicht")
+        XCTAssertNil(swipe.release(card: card, predicted: CGSize(width: 90, height: 0)))
         swipe.update(CGSize(width: 95, height: 40))
         XCTAssertEqual(swipe.target(card: card), .lesen)
-        XCTAssertEqual(swipe.rotation, 95.0 / 30, accuracy: 0.001)
+        XCTAssertEqual(swipe.rotation, 95.0 / 24, accuracy: 0.001)
         swipe.update(CGSize(width: -95, height: 0))
         XCTAssertEqual(swipe.target(card: card), .weg)
+        swipe.update(CGSize(width: -900, height: 0))
+        XCTAssertEqual(swipe.rotation, -14, "höchstens 14 Grad")
 
         var down = EingangSwipe(startX: 100, width: 390)
         down.update(CGSize(width: 5, height: 40))
@@ -207,7 +256,17 @@ final class RoutingTests: XCTestCase {
         down.update(CGSize(width: 5, height: 130))
         XCTAssertEqual(down.target(card: card), .stapel)
         down.update(CGSize(width: 0, height: -50))
-        XCTAssertEqual(down.offset, .zero, "nach oben bleibt die Karte liegen")
+        XCTAssertEqual(down.offset, .zero, "ohne Ablegen bleibt die Karte nach oben liegen")
+
+        var up = EingangSwipe(startX: 100, width: 390, allowsUp: true)
+        up.update(CGSize(width: 0, height: -40))
+        XCTAssertEqual(up.leaning, .vault)
+        XCTAssertNil(up.target(card: card))
+        up.update(CGSize(width: 0, height: -120))
+        XCTAssertEqual(up.target(card: card), .vault)
+        var noUp = EingangSwipe(startX: 100, width: 390)
+        noUp.update(CGSize(width: 0, height: -40))
+        XCTAssertTrue(noUp.isRejected, "nach oben nur, wo Ablegen geht")
 
         var diagonal = EingangSwipe(startX: 100, width: 390)
         diagonal.update(CGSize(width: 30, height: 30))
@@ -218,6 +277,10 @@ final class RoutingTests: XCTestCase {
 
         XCTAssertTrue(EingangSwipe(startX: 10, width: 390).isRejected, "Rand gehört der Zurück-Geste")
         XCTAssertTrue(EingangSwipe(startX: 380, width: 390).isRejected)
+
+        XCTAssertEqual(TriageMove.allCases.compactMap(\.decision), [.weg, .stapel, .lesen])
+        XCTAssertEqual(SourceMonogram.letter("www.beispiel.org"), "B")
+        XCTAssertEqual(SourceMonogram.index("Feldnotizen"), SourceMonogram.index("feldnotizen"), "dieselbe Quelle, dieselbe Farbe")
     }
 
     func testHealthFacts() {

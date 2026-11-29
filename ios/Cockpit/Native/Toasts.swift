@@ -11,7 +11,7 @@ extension View {
     }
 }
 
-/// Bis zu vier Meldungen übereinander, die neueste unten (wie `.toasts` in cockpit.css).
+/// Bis zu vier Meldungen übereinander, die neueste unten (wie `.toasts` im Web), als Glas.
 @MainActor
 struct ToastStack: View {
     let center: ToastCenter
@@ -74,12 +74,8 @@ struct ToastView: View {
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .padding(.vertical, 8)
-        .background(isError ? Theme.dangerSoft : Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                .strokeBorder(isError ? Theme.danger.opacity(0.35) : Theme.line)
-        }
-        .shadow(color: .black.opacity(0.14), radius: 16, y: 6)
+        // Meldungen schweben als Glas über dem Inhalt; Fehler in Rot getönt.
+        .glassEffect(isError ? Glass.regular.tint(Theme.danger.opacity(0.22)) : Glass.regular, in: .rect(cornerRadius: 20))
         .accessibilityElement(children: .contain)
         .onAppear {
             // VoiceOver liest neue Meldungen vor, wie `aria-live` im Web.

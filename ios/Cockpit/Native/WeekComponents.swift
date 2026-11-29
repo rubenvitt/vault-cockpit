@@ -26,7 +26,7 @@ struct WeekEnv {
     }
 
     func openSettings() {
-        model.tab = .settings
+        model.open(page: .settings(section: nil))
     }
 }
 

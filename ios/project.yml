@@ -4,8 +4,9 @@ name: Cockpit
 options:
   bundleIdPrefix: dev.rubeen
   deploymentTarget:
-    # 17.4 für ASWebAuthenticationSession mit https-Callback (Universal Link).
-    iOS: "17.4"
+    # 26.1 für Liquid Glass und das Zubehör der Tableiste (`tabViewBottomAccessory(isEnabled:)`),
+    # VCP-153. (17.4 brauchte schon ASWebAuthenticationSession mit https-Callback.)
+    iOS: "26.1"
   createIntermediateGroups: true
 
 settings:

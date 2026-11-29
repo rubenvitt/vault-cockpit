@@ -40,23 +40,31 @@ struct WeekScreen: View {
         }
         .navigationTitle(store.model?.week.label ?? "Woche")
         .toolbar {
-            // „Suche“ aus der Navigation des Webs (`/graph`).
             ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    toasts.signal(.selection)
-                    model.open(page: .search(""))
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .accessibilityLabel("Vault durchsuchen")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
                 if store.state.isRefreshing && store.model != nil {
                     ProgressView()
                         .accessibilityLabel("Lädt neu")
                 }
             }
+            // „Rückblick“ aus der Navigation des Webs, für die Woche, die gerade offen ist.
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    toasts.signal(.selection)
+                    model.openReviewOfShownWeek()
+                } label: {
+                    Image(systemName: "chart.bar")
+                }
+                .accessibilityLabel("Rückblick")
+                Button {
+                    toasts.signal(.selection)
+                    model.open(page: .settings(section: nil))
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel("Einstellungen")
+            }
         }
+        .toolbarTitleDisplayMode(.inlineLarge)
         .task { await appear() }
         .onChange(of: model.captureFocusRequest) { _, _ in captureFocused = true }
     }
