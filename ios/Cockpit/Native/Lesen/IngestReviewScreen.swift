@@ -54,6 +54,8 @@ struct IngestReview: View {
             .background(Theme.bg)
             .navigationTitle("Ingest")
             .navigationBarTitleDisplayMode(.inline)
+            // Wie beim Lesen: Die feste Leiste unten ist die Steuerung, die Tableiste stört.
+            .toolbarVisibility(.hidden, for: .tabBar)
             .toolbar { toolbarItems }
             // Wikilinks und Seiten im Text: Notiz als Blatt, eigene Seiten nativ, Fremdes in Safari.
             .environment(\.openURL, OpenURLAction { url in handle(url) })
@@ -165,6 +167,8 @@ struct IngestReview: View {
         let open = doc.map { current in current.pendingGroup.items.filter { item in !decided.contains(item.id) }.count } ?? 0
         let more = doc?.next != nil
         return VStack(spacing: 8) {
+            // Eigene Flächen statt `.bordered`/`.borderedProminent`: Deren Glas gab „Ohne Wiki“
+            // neben dem breiten Knopf keine Breite, der Text brach bis zur Unsichtbarkeit um.
             HStack(spacing: 8) {
                 Button {
                     run { await $0.finishWithoutWiki() }
@@ -172,15 +176,26 @@ struct IngestReview: View {
                     HStack(spacing: 6) {
                         if finishing {
                             ProgressView()
+                                .controlSize(.small)
                         }
                         Text("Ohne Wiki")
+                            .lineLimit(1)
                     }
                     .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 50)
+                    .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                            .strokeBorder(Theme.lineStrong)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.bordered)
-                .tint(Theme.text2)
+                .buttonStyle(PressScaleButtonStyle(scale: 0.97))
+                .fixedSize(horizontal: true, vertical: false)
                 .disabled(!store.busy.isEmpty)
+                .opacity(store.busy.isEmpty ? 1 : 0.5)
                 .accessibilityHint("Gelesen und erledigt, ohne Wiki; mit Rückgängig")
                 Button {
                     run { await $0.apply() }
@@ -188,21 +203,26 @@ struct IngestReview: View {
                     HStack(spacing: 8) {
                         if applying {
                             ProgressView()
+                                .controlSize(.small)
                                 .tint(Theme.onAccent)
                         }
                         Text(more ? "Übernehmen & weiter" : "Übernehmen")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                         if !applying {
                             Image(systemName: more ? "arrow.right" : "checkmark")
                                 .accessibilityHidden(true)
                         }
                     }
                     .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .foregroundStyle(Theme.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
+                .buttonStyle(PressScaleButtonStyle(scale: 0.98))
                 .disabled(!store.canApply)
-                .layoutPriority(1)
+                .opacity(store.canApply ? 1 : 0.5)
                 .accessibilityLabel("Ins Wiki übernehmen: \(store.applySummary)")
             }
             Text(open > 0 ? "\(store.applySummary) · noch \(open) offen" : store.applySummary)
@@ -213,7 +233,7 @@ struct IngestReview: View {
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 8)
-        .background(Theme.bg)
+        .background(Theme.bg.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
             Theme.line.frame(height: 0.5)
         }
