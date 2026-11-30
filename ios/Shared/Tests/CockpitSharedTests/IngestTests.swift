@@ -60,6 +60,12 @@ final class IngestTests: XCTestCase {
         XCTAssertEqual(card.tallyLabel, "1 Verknüpfung · 1 Bestätigung · 1 Synthese · 1 Synthese-Ergänzung · 1 Frage · 1 neue Seite · 1 Relation")
         XCTAssertEqual(card.tally.ergaenzung, 1)
         XCTAssertEqual(card.tally.offerLabel, "Synthese angeboten")
+        XCTAssertEqual(card.digest, IngestDigestCounts(neu: 1, widerspricht: 1, bestaetigt: 1, docktAn: 1, offen: 4))
+        XCTAssertEqual(card.digest.touched, 3)
+        XCTAssertFalse(card.digest.isRoutine)
+        XCTAssertEqual(card.neu.map(NoteInline.plainText), ["Agenten brauchen ein Gedächtnis außerhalb des Kontexts"])
+        // Ältere Server ohne `digest`: alles 0, also Routine.
+        XCTAssertTrue(try XCTUnwrap(model.ready.first { $0.id != ready }).digest.isRoutine)
         XCTAssertEqual(card.meta(timeZone: TimeZone(identifier: "Europe/Berlin")!), "Blatt · 7 Min. · nachts entworfen · 25. Okt., 03:10")
         XCTAssertEqual(model.busy.map(\.id), [busyDoc])
         XCTAssertTrue(model.busy[0].isBusy)

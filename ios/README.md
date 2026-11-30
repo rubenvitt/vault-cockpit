@@ -111,20 +111,24 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   Transkript (Podcast, Report) hat „Einmal-Link“: `/aktion/lesen/folge/teilen` liefert eine Adresse,
   die 15 Minuten lang einmal das Gesprochene als Markdown zurückgibt; sie geht gleich ins Teilen-Blatt.
 - **Ingest** (`Cockpit/Native/Lesen/IngestScreen.swift`, `IngestReviewScreen.swift`,
-  `IngestReviewScreenParts.swift`; Stores `IngestStore`, `IngestReviewStore` in `CockpitShared`):
-  Bereich „Ingest“ im Lesen mit der Zahl bereiter Entwürfe (nur, wenn der Server ihn kennt),
-  Karten „Bereit zum Abhaken“, „In Arbeit“, „Fehler“ und „Ganzen Stapel entwerfen“. Die
-  Prüfansicht liegt auf dem Stapel des Lesens: Digest, Source-Page (Titel, Summary mit Zähler,
-  Slug, Tags; Text aufklappbar mit dem Markdown-Renderer der Notiz), Vorschläge zum Abhaken je
-  Gruppe mit „alle“/„keine“ (Tipp auf die Zeile schaltet, das Symbol daneben öffnet die Seite als
-  Notiz; „Synthese ergänzen“ steht bei den Synthesen mit „ergänzt: slug“ und „Was ergänzt wird“
-  zum Aufklappen; `kind`/`action` sind Text, unbekannte Werte brechen nichts), unten fest „Ins
-  Wiki übernehmen (N)“, danach der nächste Entwurf; die Meldung danach nennt auch ergänzte
-  Synthesen (`extended`). Claudes Text kommt vom Server schon als Baum (`view`), die App parst
-  kein Markdown. Der Stapel zeigt das
-  Abzeichen („Ingest bereit“ öffnet die Prüfansicht) oder „Ingest entwerfen“, die Leseansicht nur
-  das Abzeichen: Dort entwirft „In den Vault“ (`wiki=1`, Notiz mit Volltext); lange drücken ist
-  „Nur in den Vault, ohne Wiki“. Solange ein Entwurf
+  `IngestReviewFocus.swift`, `IngestReviewScreenParts.swift`; Stores `IngestStore`,
+  `IngestReviewStore` in `CockpitShared`): Bereich „Ingest“ im Lesen mit der Zahl bereiter
+  Entwürfe (nur, wenn der Server ihn kennt), oben „Durcharbeiten“, die bereiten Entwürfe als
+  Karten (Quelle, Titel, das erste Neue, Pillen aus `digest`: „2 neu“, „1 Widerspruch“, „3 zu
+  entscheiden“ oder „nur Routine“), dazu „In Arbeit“, „Fehler“ und „Ganzen Stapel entwerfen“.
+  Die Prüfansicht liegt auf dem Stapel des Lesens und zeigt zuerst das Relevante: Fortschritt
+  („1 von 4“), Titel und Pillen, „Neu für dich“ als nummerierte Karten (ohne Neues die ersten drei
+  Kernaussagen), „Berührt dein Wiki“ (Widerspricht, Bestätigt, Dockt an, die Seite als Link),
+  „Du entscheidest“ (die nicht vorausgewählten Vorschläge als Karten mit „Weglassen“/„Aufnehmen“,
+  „noch n offen“; `kind`/`action` sind Text, unbekannte Werte brechen nichts) und „Läuft
+  automatisch mit“ (das Vorausgewählte zum Abwählen, die Source-Page mit Titel, Summary, Slug und
+  Tags, alle Kernaussagen, der Text der Source-Page; zugeklappt). Unten fest „Ohne Wiki“ und
+  „Übernehmen & weiter“, danach der nächste Entwurf; die Meldung nennt auch ergänzte Synthesen
+  (`extended`). „Neu entwerfen“, „Entwurf verwerfen“, „Text lesen“ und „Original“ stehen im Menü.
+  Claudes Text kommt vom Server schon als Baum (`view`), die App parst kein Markdown. Der Stapel
+  zeigt das Abzeichen („Ingest bereit“ öffnet die Prüfansicht) oder „Ingest entwerfen“, die
+  Leseansicht nur das Abzeichen: Dort entwirft „Ingest entwerfen“ nach dem Lesen (`wiki=1`, Notiz
+  mit Volltext), „Nur in den Vault, ohne Wiki“ steht im Menü. Solange ein Entwurf
   entsteht und ein Bildschirm zuschaut, fragt `IngestStore` alle 3 s nach. Ohne Netz meldet jede
   Aktion „Keine Verbindung …“, gepuffert wird nichts. Fixtures: `COCKPIT_FIXTURES=<Ordner> node
   --test test/lesen-ingest-web.test.js` schreibt `lesen-ingest-*.json` (neue Dokument-IDs; die

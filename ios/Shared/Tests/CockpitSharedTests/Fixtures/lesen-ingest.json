@@ -135,7 +135,22 @@
         "relation": 1
       },
       "tallyLabel": "1 Verknüpfung · 1 Bestätigung · 1 Synthese · 1 Synthese-Ergänzung · 1 Frage · 1 neue Seite · 1 Relation",
-      "offerLabel": "Synthese angeboten"
+      "offerLabel": "Synthese angeboten",
+      "digest": {
+        "neu": 1,
+        "widerspricht": 1,
+        "bestaetigt": 1,
+        "docktAn": 1,
+        "offen": 4
+      },
+      "neu": [
+        [
+          {
+            "type": "text",
+            "text": "Agenten brauchen ein Gedächtnis außerhalb des Kontexts"
+          }
+        ]
+      ]
     }
   ],
   "busy": [

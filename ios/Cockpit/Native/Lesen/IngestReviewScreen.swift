@@ -2,14 +2,13 @@ import CockpitShared
 import SwiftUI
 import UIKit
 
-/// Prüfansicht nativ (`/lesen/ingest/doc?id=…` im Web), der Lesemoment des Ingests: „Das
-/// Wichtigste“ (Kernaussagen, Neu für dich, Bestätigt, Widerspricht, Dockt an), dann „Zu
-/// entscheiden“ (was der Entwurf nicht vorausgewählt hat), „Wird übernommen“ (das
-/// Vorausgewählte, zugeklappt und gruppiert mit „alle“/„keine“) und die Source-Page als eine
-/// Zeile, hinter der Titel, Summary (Zähler bis 80), Slug und Tags stehen. Ein Tipp auf einen
-/// Vorschlag schaltet das Häkchen, das Symbol daneben öffnet die bestehende Seite als Notiz. Unten fest „Ins Wiki übernehmen (N)“; danach geht es
-/// zum nächsten bereiten Entwurf. Daneben „Neu entwerfen“, „Ohne Wiki erledigen“ (mit
-/// Rückgängig) und „Entwurf verwerfen“ (mit Rückfrage).
+/// Prüfansicht nativ (`/lesen/ingest/doc?id=…` im Web), aufs Relevante geschnitten: oben der
+/// Fortschritt („1 von 4“), Titel und die Zahlen, die zählen; dann „Neu für dich“ als Karten,
+/// „Berührt dein Wiki“ (Widerspricht, Bestätigt, Dockt an), „Du entscheidest“ (die offenen
+/// Vorschläge als Karten mit „Aufnehmen“/„Weglassen“) und „Läuft automatisch mit“ (das
+/// Vorausgewählte, die Source-Page, alle Kernaussagen, zugeklappt). Unten fest „Ohne Wiki“ und
+/// „Übernehmen & weiter“; danach geht es zum nächsten bereiten Entwurf. Im Menü „Neu entwerfen“,
+/// „Entwurf verwerfen“ (mit Rückfrage), „Text lesen“ und „Original“.
 ///
 /// Ohne bereiten Entwurf zeigt sie den Stand (Claude entwirft, Fehler, schon im Wiki, noch kein
 /// Entwurf) und fragt nach, solange Claude arbeitet.
@@ -37,6 +36,8 @@ struct IngestReview: View {
     @State private var store: IngestReviewStore
     @State private var confirmsRedraft = false
     @State private var confirmsDiscard = false
+    /// Offene Vorschläge, über die in dieser Ansicht schon entschieden wurde („noch n offen“).
+    @State private var decided: Set<String> = []
     @Environment(\.scenePhase) private var scenePhase
 
     init(model: AppModel, session: CockpitSession, docID: String) {
@@ -113,28 +114,35 @@ struct IngestReview: View {
 
     private func form(_ doc: IngestDocModel, _ view: IngestDraftView) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                IngestReviewHead(doc: doc, readText: readText)
-                LoadStatusView(state: store.state, hasModel: true)
-                if !doc.available {
-                    IngestUnavailableNote(reason: nil)
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 12) {
+                    IngestFocusHead(doc: doc, view: view)
+                    LoadStatusView(state: store.state, hasModel: true)
+                    if !doc.available {
+                        IngestUnavailableNote(reason: nil)
+                    }
+                    if let halted = view.halted {
+                        IngestHaltedNote(halted: halted, openNote: { openNote($0) })
+                    }
                 }
-                if let halted = view.halted {
-                    IngestHaltedNote(halted: halted, openNote: { openNote($0) })
+                // Erst das Relevante (Neues, Berührungen mit dem Wiki), dann die offenen
+                // Entscheidungen, zuletzt die Routine zugeklappt.
+                IngestNewSection(view: view)
+                IngestTouchesSection(view: view)
+                IngestDecisionsSection(doc: doc, view: view, store: store, decided: $decided, actions: blockActions, openNote: { openNote($0) })
+                VStack(alignment: .leading, spacing: 10) {
+                    IngestFocusHeading(title: "Läuft automatisch mit")
+                    if !doc.routineGroups.isEmpty {
+                        IngestRoutineSection(doc: doc, view: view, store: store, actions: blockActions, openNote: { openNote($0) })
+                    }
+                    IngestSourceSection(store: store, source: view.source)
+                    if view.kernaussagen.count > (view.neu.isEmpty ? 3 : 0) {
+                        IngestKernRow(lines: view.kernaussagen)
+                    }
+                    if let blocks = view.source.body, !blocks.isEmpty {
+                        IngestSourceBodySection(blocks: blocks, actions: blockActions)
+                    }
                 }
-                IngestDigestSection(view: view)
-                // Wie die Prüfansicht im Web (VCP-145): erst, was zu entscheiden ist, dann das
-                // Vorausgewählte zugeklappt, dann die Source-Page als eine Zeile.
-                IngestDecideSection(doc: doc, view: view, store: store, actions: blockActions, openNote: { openNote($0) })
-                if !doc.routineGroups.isEmpty {
-                    IngestRoutineSection(doc: doc, view: view, store: store, actions: blockActions, openNote: { openNote($0) })
-                }
-                IngestSourceSection(store: store, source: view.source)
-                if let blocks = view.source.body, !blocks.isEmpty {
-                    IngestSourceBodySection(blocks: blocks, actions: blockActions)
-                }
-                sideActions(doc)
-                    .padding(.top, 4)
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -148,39 +156,59 @@ struct IngestReview: View {
         }
     }
 
-    /// Unten fest: was übernommen wird und „Ins Wiki übernehmen“ mit der Zahl.
+    /// Unten fest: „Ohne Wiki“ und „Übernehmen & weiter“ (bzw. „Übernehmen“ beim letzten Entwurf),
+    /// darunter, was übernommen wird und wie viel noch offen ist.
     private var applyBar: some View {
         let applying = store.busy.contains("uebernehmen")
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(store.applySummary)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.text)
-            Button {
-                run { await $0.apply() }
-            } label: {
-                HStack(spacing: 8) {
-                    if applying {
-                        ProgressView()
-                            .tint(Theme.onAccent)
+        let finishing = store.busy.contains("erledigen")
+        let doc = store.model
+        let open = doc.map { current in current.pendingGroup.items.filter { item in !decided.contains(item.id) }.count } ?? 0
+        let more = doc?.next != nil
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    run { await $0.finishWithoutWiki() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if finishing {
+                            ProgressView()
+                        }
+                        Text("Ohne Wiki")
                     }
-                    Text("Ins Wiki übernehmen")
-                    Text("\(store.applyCount)")
-                        .monospacedDigit()
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 1)
-                        .background(Theme.onAccent.opacity(0.22), in: Capsule())
-                        .contentTransition(.numericText(value: Double(store.applyCount)))
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 40)
                 }
-                .font(.body.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 34)
+                .buttonStyle(.bordered)
+                .tint(Theme.text2)
+                .disabled(!store.busy.isEmpty)
+                .accessibilityHint("Gelesen und erledigt, ohne Wiki; mit Rückgängig")
+                Button {
+                    run { await $0.apply() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if applying {
+                            ProgressView()
+                                .tint(Theme.onAccent)
+                        }
+                        Text(more ? "Übernehmen & weiter" : "Übernehmen")
+                        if !applying {
+                            Image(systemName: more ? "arrow.right" : "checkmark")
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
+                .disabled(!store.canApply)
+                .layoutPriority(1)
+                .accessibilityLabel("Ins Wiki übernehmen: \(store.applySummary)")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Theme.accent)
-            .disabled(!store.canApply)
-            .accessibilityLabel("Ins Wiki übernehmen: \(store.applySummary)")
-            Text("Der Text kommt mit nach raw/ und gilt danach als gelesen.")
-                .font(.caption)
-                .foregroundStyle(Theme.text3)
+            Text(open > 0 ? "\(store.applySummary) · noch \(open) offen" : store.applySummary)
+                .font(.footnote)
+                .foregroundStyle(Theme.text2)
+                .contentTransition(.numericText())
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -190,36 +218,7 @@ struct IngestReview: View {
             Theme.line.frame(height: 0.5)
         }
         .animation(.snappy, value: store.applyCount)
-    }
-
-    /// „Neu entwerfen“, „Ohne Wiki erledigen“, „Entwurf verwerfen“.
-    private func sideActions(_ doc: IngestDocModel) -> some View {
-        FolgenActions {
-            if doc.available {
-                Button {
-                    toasts.signal(.selection)
-                    confirmsRedraft = true
-                } label: {
-                    Label("Neu entwerfen", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(LesenQuietButtonStyle())
-            }
-            Button {
-                run { await $0.finishWithoutWiki() }
-            } label: {
-                Label("Ohne Wiki erledigen", systemImage: "checkmark.circle")
-            }
-            .buttonStyle(LesenQuietButtonStyle())
-            .accessibilityHint("Gelesen und weg, mit Rückgängig")
-            Button(role: .destructive) {
-                toasts.signal(.selection)
-                confirmsDiscard = true
-            } label: {
-                Label("Entwurf verwerfen", systemImage: "trash")
-            }
-            .buttonStyle(LesenQuietButtonStyle())
-        }
-        .disabled(!store.busy.isEmpty)
+        .animation(.snappy, value: open)
     }
 
     // MARK: Stand ohne Entwurf
@@ -411,6 +410,13 @@ struct IngestReview: View {
                     } label: {
                         Label("Text lesen", systemImage: "book")
                     }
+                    if let original = originalURL(doc) {
+                        Button {
+                            ExternalLink.open(original)
+                        } label: {
+                            Label("Original", systemImage: "safari")
+                        }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -454,6 +460,12 @@ struct IngestReview: View {
         } else {
             model.readingPath.append(route)
         }
+    }
+
+    /// Adresse des Originals, nur http(s).
+    private func originalURL(_ doc: IngestDocModel) -> URL? {
+        guard let raw = doc.ingest?.url, let url = URL(string: raw), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        return url
     }
 
     private func readText() {

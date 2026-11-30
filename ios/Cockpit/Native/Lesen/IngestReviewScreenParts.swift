@@ -1,8 +1,8 @@
 import CockpitShared
 import SwiftUI
 
-// Bausteine der Prüfansicht (`IngestReviewScreen`): Kopf, Abbruch, Digest, Source-Page und die
-// Gruppen mit den Vorschlägen. Claudes Text kommt als Baum (`NoteInline`, `NoteBlock`) und wird
+// Bausteine der Prüfansicht (`IngestReviewScreen`): Kopf (für den Stand ohne Entwurf), Abbruch,
+// Source-Page und die Gruppen des Vorausgewählten; das Relevante oben steht in `IngestReviewFocus`. Claudes Text kommt als Baum (`NoteInline`, `NoteBlock`) und wird
 // mit dem Renderer der Notiz gesetzt; Wikilinks auf bestehende Seiten sind Links
 // (`x-cockpit-notiz://`), die die Prüfansicht über `OpenURLAction` öffnet.
 
@@ -100,48 +100,6 @@ struct IngestHaltedNote: View {
 
 // MARK: Karten
 
-/// Fläche mit Überschrift (`section` im Web) für Digest und Source-Page.
-struct IngestCard<Content: View>: View {
-    let title: String
-    var trailing: String?
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(Theme.text)
-                    .accessibilityAddTraits(.isHeader)
-                if let trailing, !trailing.isEmpty {
-                    Text(trailing)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.text3)
-                }
-            }
-            content
-        }
-        .cardStyle()
-    }
-}
-
-/// Teil des Digests mit kleiner Überschrift („Neu für dich“, „Bestätigt“ …).
-struct IngestDigestPart<Content: View>: View {
-    let title: String
-    var tint: Color = Theme.text2
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .accessibilityAddTraits(.isHeader)
-            content
-        }
-    }
-}
-
 /// Seite und Aussage in einer Zeile: der Titel als Link auf die Notiz, wenn es sie gibt.
 /// Attribute ausdrücklich je Bereich gesetzt wie in `NoteScreenInline` (`font` gäbe es auch in UIKit).
 enum IngestRefText {
@@ -179,86 +137,6 @@ enum IngestRefText {
             container[AttributeScopes.FoundationAttributes.LinkAttribute.self] = link
         }
         return AttributedString(text, attributes: container)
-    }
-}
-
-// MARK: Digest
-
-/// „Das Wichtigste“ (`digestBlock`): Kernaussagen, Neu für dich, Bestätigt, Widerspricht (mit
-/// dem Hinweis auf `/wiki-lint`), Dockt an und Claudes Hinweise.
-struct IngestDigestSection: View {
-    let view: IngestDraftView
-
-    var body: some View {
-        IngestCard(title: "Das Wichtigste") {
-            if view.kernaussagen.isEmpty {
-                Text("Claude hat keine Kernaussagen notiert.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.text3)
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(view.kernaussagen.enumerated()), id: \.offset) { _, line in
-                        IngestBullet(content: line)
-                    }
-                }
-            }
-            if !view.neu.isEmpty {
-                IngestDigestPart(title: "Neu für dich", tint: Theme.ok) {
-                    ForEach(Array(view.neu.enumerated()), id: \.offset) { _, line in
-                        IngestBullet(content: line, style: NoteScreenTextStyle(textStyle: .subheadline))
-                    }
-                }
-            }
-            if !view.bestaetigt.isEmpty {
-                IngestDigestPart(title: "Bestätigt") {
-                    ForEach(Array(view.bestaetigt.enumerated()), id: \.offset) { _, ref in
-                        Text(IngestRefText.attributed(ref.page, ref.text))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            if !view.widerspricht.isEmpty {
-                IngestDigestPart(title: "Widerspricht", tint: Theme.warn) {
-                    ForEach(Array(view.widerspricht.enumerated()), id: \.offset) { _, ref in
-                        contradiction(ref)
-                    }
-                }
-            }
-            if !view.docktAn.isEmpty {
-                IngestDigestPart(title: "Dockt an") {
-                    ForEach(Array(view.docktAn.enumerated()), id: \.offset) { _, ref in
-                        Text(IngestRefText.attributed(ref.page, ref.text))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            if !view.hinweise.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(view.hinweise.enumerated()), id: \.offset) { _, line in
-                        IngestBullet(content: line, style: NoteScreenTextStyle(textStyle: .footnote, color: Theme.text3))
-                    }
-                }
-                .padding(.top, 2)
-            }
-        }
-    }
-
-    /// Widerspruch als Hinweis: Seite, Aussage, Vorschlag; aufgelöst wird per `/wiki-lint`.
-    private func contradiction(_ ref: IngestDigestRef) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(IngestRefText.attributed(ref.page, ref.text, separator: ": "))
-                .fixedSize(horizontal: false, vertical: true)
-            if let proposal = ref.vorschlag, !proposal.isEmpty {
-                Text(IngestRefText.proposal(proposal))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text("Das Cockpit ändert die Seite nicht. Auflösung per /wiki-lint.")
-                .font(.footnote)
-                .foregroundStyle(Theme.text3)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.warnSoft, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
     }
 }
 
@@ -431,65 +309,6 @@ struct IngestField<Field: View>: View {
 }
 
 // MARK: Vorschläge
-
-/// „Zu entscheiden“ (`decideBlock` im Web, VCP-145): alles, was der Entwurf nicht vorausgewählt
-/// hat, in der Reihenfolge der Gruppen und mit Kennzeichen; „alle“/„keine“ gilt für die ganze Liste.
-@MainActor
-struct IngestDecideSection: View {
-    let doc: IngestDocModel
-    let view: IngestDraftView
-    let store: IngestReviewStore
-    let actions: NoteScreenActions
-    let openNote: (String) -> Void
-
-    var body: some View {
-        let pending = doc.pendingGroup
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("Zu entscheiden")
-                        .font(.headline)
-                        .foregroundStyle(Theme.text)
-                    if !pending.items.isEmpty {
-                        Text("\(pending.items.count)")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(Theme.text3)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 4)
-                if pending.items.count > 1 {
-                    LesenChip(label: "alle", selected: store.allSelected(pending)) { store.selectAll(pending) }
-                        .accessibilityLabel("Zu entscheiden: alle abhaken")
-                    LesenChip(label: "keine", selected: store.noneSelected(pending)) { store.selectNone(pending) }
-                        .accessibilityLabel("Zu entscheiden: keine abhaken")
-                }
-            }
-            if pending.items.isEmpty {
-                Text(doc.nothingPendingText)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.text3)
-            }
-            ForEach(doc.pendingGroups) { group in
-                ForEach(group.items, id: \.id) { ref in
-                    if let item = view.item(ref.id) {
-                        IngestItemRow(
-                            item: item,
-                            featured: group.featured,
-                            tagged: true,
-                            selected: store.isSelected(item.id),
-                            actions: actions,
-                            toggle: { store.toggle(item.id) },
-                            open: openNote
-                        )
-                    }
-                }
-            }
-        }
-        .padding(.top, 4)
-    }
-}
 
 /// „Wird übernommen“ (`routineBlock`): das Vorausgewählte, zugeklappt mit Zählung, darin nach
 /// Gruppen zum Abwählen. Ist etwas abgewählt, sagt es die Zeile auch zugeklappt.

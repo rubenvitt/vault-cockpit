@@ -1,8 +1,8 @@
 import CockpitShared
 import SwiftUI
 
-/// Ingest nativ (`/lesen/ingest` im Web): bereite Entwürfe als flache Zeilen (Titel, Quelle, die
-/// erste Kernaussage, „3 Verknüpfungen · 1 Synthese“; VCP-145), darunter „In Arbeit“ und „Fehler“
+/// Ingest nativ (`/lesen/ingest` im Web): oben „Durcharbeiten“, dann die bereiten Entwürfe als Karten
+/// (Quelle, Titel, das erste Neue, „2 neu · 1 Widerspruch · 3 zu entscheiden“), darunter „In Arbeit“ und „Fehler“
 /// (mit „Erneut entwerfen“), oben „Ganzen Stapel entwerfen“. Eine Zeile öffnet die Prüfansicht. Solange
 /// Claude entwirft und die Übersicht sichtbar ist, fragt der Store alle 3 s nach; wird ein
 /// Entwurf fertig, meldet er „Entwurf bereit: …“ mit „Prüfen“.
@@ -112,11 +112,24 @@ struct IngestScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .cardStyle()
                 } else {
-                    rows(overview.ready) { entry in
+                    // Durcharbeiten: der erste Entwurf; „Übernehmen & weiter“ führt durch die übrigen.
+                    if let first = overview.ready.first, overview.ready.count > 1 {
+                        NavigationLink(value: ReadingRoute.ingestReview(id: first.id)) {
+                            Label("Durcharbeiten", systemImage: "play.fill")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.onAccent)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                        }
+                        .buttonStyle(PressScaleButtonStyle(scale: 0.98))
+                        .accessibilityHint("Öffnet den ersten von \(overview.ready.count) Entwürfen")
+                    }
+                    ForEach(overview.ready) { entry in
                         NavigationLink(value: ReadingRoute.ingestReview(id: entry.id)) {
                             IngestReadyRow(entry: entry)
                         }
                         .buttonStyle(.plain)
+                        .transition(cardTransition)
                     }
                 }
                 if !overview.busy.isEmpty {
@@ -227,53 +240,53 @@ struct IngestSectionHeader: View {
     }
 }
 
-/// Bereiter Entwurf als Zeile (`draftRow` im Web, VCP-145): Titel, Meta, eine Zeile Inhalt
-/// (die erste Kernaussage), die Zählung, „Synthese angeboten“ und „Prüfen“. Die ganze Zeile
-/// öffnet die Prüfansicht.
+/// Bereiter Entwurf als Karte: Quelle, Titel, das erste Neue (sonst die erste Kernaussage) und
+/// Pillen mit dem, was zählt („2 neu“, „1 Widerspruch“, „3 zu entscheiden“ oder „nur Routine“).
+/// Die ganze Karte öffnet die Prüfansicht.
 struct IngestReadyRow: View {
     let entry: IngestEntry
 
+    /// Das Erste, was neu ist; ohne (älterer Server, nichts Neues) die erste Kernaussage, leiser.
+    private var lead: (line: [NoteInline], isNew: Bool)? {
+        if let first = entry.neu.first { return (line: first, isNew: true) }
+        if let first = entry.kern.first { return (line: first, isNew: false) }
+        return nil
+    }
+
+    private var chips: [IngestChip] {
+        let d = entry.digest
+        var out: [IngestChip] = []
+        if d.neu > 0 { out.append(IngestChip(text: "\(d.neu) neu", tone: .accent)) }
+        if d.widerspricht > 0 { out.append(IngestChip(text: d.widerspricht == 1 ? "1 Widerspruch" : "\(d.widerspricht) Widersprüche", tone: .warn)) }
+        if d.offen > 0 { out.append(IngestChip(text: "\(d.offen) zu entscheiden", tone: .quiet)) }
+        if d.isRoutine { out.append(IngestChip(text: "nur Routine", tone: .ok)) }
+        if let offer = entry.tally.offerLabel { out.append(IngestChip(text: offer, tone: .accent)) }
+        return out
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(entry.title)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Theme.text)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
+        VStack(alignment: .leading, spacing: 8) {
             let meta = entry.meta()
             if !meta.isEmpty {
                 Text(meta)
                     .font(.footnote)
-                    .foregroundStyle(Theme.text3)
+                    .foregroundStyle(Theme.text2)
                     .lineLimit(1)
             }
-            if let first = entry.kern.first {
-                Text(NoteScreenInline.attributed(first, style: NoteScreenTextStyle(textStyle: .subheadline, color: Theme.text2)))
-                    .lineLimit(2)
+            Text(entry.title)
+                .font(.system(.title3, design: .serif, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+            if let lead {
+                Text(NoteScreenInline.attributed(lead.line, style: NoteScreenTextStyle(textStyle: .subheadline, color: lead.isNew ? Theme.text : Theme.text2)))
+                    .lineLimit(3)
                     .multilineTextAlignment(.leading)
             }
-            HStack(alignment: .center, spacing: 8) {
-                Text(entry.tallyLabel)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.text3)
-                    .lineLimit(1)
-                if let offer = entry.tally.offerLabel {
-                    IngestPill(label: offer, featured: true)
-                }
-                Spacer(minLength: 4)
-                HStack(spacing: 2) {
-                    Text("Prüfen")
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .accessibilityHidden(true)
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-            }
-            .padding(.top, 2)
+            IngestChipRow(chips: chips)
+                .padding(.top, 2)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle()
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("Öffnet die Prüfansicht")
