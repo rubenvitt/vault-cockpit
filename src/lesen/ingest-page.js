@@ -838,6 +838,18 @@ function plantJson(e) {
   };
 }
 
+/** Zahlen des Digests und der offenen Vorschläge (`digest` in `ingestJson`). */
+function digestCounts(draft) {
+  const d = draft?.digest ?? {};
+  return {
+    neu: list(d.neu).length,
+    widerspricht: list(d.widerspricht).length,
+    bestaetigt: list(d.bestaetigt).length,
+    docktAn: list(d.dockt_an).length,
+    offen: draft ? pendingOf(draft).length : 0,
+  };
+}
+
 /** Ein Eintrag als JSON für die App (ohne die Texte des Entwurfs). */
 export function ingestJson(e) {
   const t = tally(e.draft);
@@ -863,6 +875,10 @@ export function ingestJson(e) {
     tally: t,
     tallyLabel: tallyLabel(t),
     offerLabel: offerLabel(t),
+    // Was der Entwurf für einen bedeutet, für die Karten der Übersicht: wie viel neu ist, wo er dem
+    // Wiki widerspricht oder es bestätigt, wie viele Vorschläge offen sind, dazu das erste Neue.
+    digest: digestCounts(e.draft),
+    neu: list(e.draft?.digest?.neu).slice(0, 1).map(treeView(e).inline),
     plant: plantJson(e),
     /** Grob, was Claude beim Entwerfen getan hat (`[{ at, text }]`). */
     worklog: worklogJson(e.draft?.log),

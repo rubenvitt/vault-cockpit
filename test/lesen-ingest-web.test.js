@@ -678,6 +678,9 @@ test('Ingest: Live-Stand und App-JSON', async () => {
     assert.equal(list.available, true);
     assert.equal(list.openOnStack, 1);
     assert.deepEqual(list.ready.map((e) => [e.id, e.title, e.tallyLabel, e.kernaussagen.length]), [[a.id, 'Bereit', '1 Verknüpfung · 1 Bestätigung · 1 Synthese · 1 Synthese-Ergänzung · 1 Frage · 1 neue Seite · 1 Relation', 4]]);
+    // Für die Karten der App: was neu ist, Widersprüche, Bestätigungen, Andocken, offene Vorschläge.
+    assert.deepEqual(list.ready[0].digest, { neu: 1, widerspricht: 1, bestaetigt: 1, docktAn: 1, offen: 4 });
+    assert.equal(list.ready[0].neu.length, 1);
     assert.deepEqual(list.busy.map((e) => [e.id, e.label]), [[b.id, 'Wartet auf den Nachtlauf']]);
     assert.equal(list.actions.apply, '/aktion/lesen/ingest/uebernehmen');
 

@@ -67,6 +67,42 @@ public struct IngestTally: Decodable, Equatable, Sendable {
     }
 }
 
+/// Was ein Entwurf für einen bedeutet (`digest` in `ingestJson`): Neues, Widersprüche,
+/// Bestätigungen, Andocken und offene Vorschläge. Ältere Server liefern es nicht (alles 0).
+public struct IngestDigestCounts: Decodable, Equatable, Sendable {
+    public let neu: Int
+    public let widerspricht: Int
+    public let bestaetigt: Int
+    public let docktAn: Int
+    /// Vorschläge, die der Entwurf nicht vorausgewählt hat („Du entscheidest“).
+    public let offen: Int
+
+    enum CodingKeys: String, CodingKey { case neu, widerspricht, bestaetigt, docktAn, offen }
+
+    public init(neu: Int = 0, widerspricht: Int = 0, bestaetigt: Int = 0, docktAn: Int = 0, offen: Int = 0) {
+        self.neu = neu
+        self.widerspricht = widerspricht
+        self.bestaetigt = bestaetigt
+        self.docktAn = docktAn
+        self.offen = offen
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        neu = try c.decodeIfPresent(Int.self, forKey: .neu) ?? 0
+        widerspricht = try c.decodeIfPresent(Int.self, forKey: .widerspricht) ?? 0
+        bestaetigt = try c.decodeIfPresent(Int.self, forKey: .bestaetigt) ?? 0
+        docktAn = try c.decodeIfPresent(Int.self, forKey: .docktAn) ?? 0
+        offen = try c.decodeIfPresent(Int.self, forKey: .offen) ?? 0
+    }
+
+    /// Seiten im Wiki, die der Text berührt.
+    public var touched: Int { widerspricht + bestaetigt + docktAn }
+
+    /// Nichts Neues, kein Widerspruch, nichts zu entscheiden: nur Routine.
+    public var isRoutine: Bool { neu == 0 && widerspricht == 0 && offen == 0 }
+}
+
 /// Zähler der Entwürfe je Status (`ingest.counts()`).
 public struct IngestCounts: Decodable, Equatable, Sendable {
     public let wartet: Int
@@ -121,11 +157,15 @@ public struct IngestEntry: Decodable, Equatable, Identifiable, Sendable {
     public let tally: IngestTally
     /// „3 Verknüpfungen · 1 Synthese“, „nur die Source-Page“.
     public let tallyLabel: String
+    /// Was der Entwurf für einen bedeutet (Karten der Übersicht).
+    public let digest: IngestDigestCounts
+    /// Das erste „Neu für dich“ als Baum, leer ohne.
+    public let neu: [[NoteInline]]
     /// In Arbeit: „Claude entwirft, seit 2 Min. (meist 1 bis 3 Minuten)“.
     public var label: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, status, origin, title, docTitle, url, site, readingMinutes, docStatus, error, model, requestedAt, draftedAt, appliedAt, updatedAt, kernaussagen, kern, tally, tallyLabel, label
+        case id, status, origin, title, docTitle, url, site, readingMinutes, docStatus, error, model, requestedAt, draftedAt, appliedAt, updatedAt, kernaussagen, kern, tally, tallyLabel, digest, neu, label
     }
 
     public init(from decoder: Decoder) throws {
@@ -149,6 +189,8 @@ public struct IngestEntry: Decodable, Equatable, Identifiable, Sendable {
         kern = try c.decodeIfPresent([[NoteInline]].self, forKey: .kern) ?? []
         tally = try c.decodeIfPresent(IngestTally.self, forKey: .tally) ?? IngestTally()
         tallyLabel = try c.decodeIfPresent(String.self, forKey: .tallyLabel) ?? "nur die Source-Page"
+        digest = try c.decodeIfPresent(IngestDigestCounts.self, forKey: .digest) ?? IngestDigestCounts()
+        neu = try c.decodeIfPresent([[NoteInline]].self, forKey: .neu) ?? []
         label = try c.decodeIfPresent(String.self, forKey: .label)
     }
 
