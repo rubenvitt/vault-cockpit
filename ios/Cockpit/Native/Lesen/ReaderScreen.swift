@@ -119,6 +119,8 @@ struct ReaderScreen: View {
     /// In dieser Sitzung bis zum Ende gescrollt (dann „Fertig, weg“ und „Ingest entwerfen“ unten).
     /// Eigener Zustand statt `store.progress`, damit nicht jeder Fortschritt die Ansicht neu baut.
     @State private var reachedEnd = false
+    /// Höhe der Leisten unten, damit der Text darüber zu Ende scrollen kann.
+    @State private var bottomBarHeight: CGFloat = 0
 
     init(docID: String, anchor: ReaderAnchor? = nil) {
         self.docID = docID
@@ -196,6 +198,7 @@ struct ReaderScreen: View {
             scrollRequest: scrollRequest,
             clearSelection: clearSelection,
             canMark: store.canMark,
+            bottomBar: bottomBarHeight,
             images: keeper.images,
             actions: textActions(keeper, services)
         )
@@ -329,6 +332,7 @@ struct ReaderScreen: View {
             }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.15) : Motion.settle, value: barKey(store, model))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomBarHeight = $0 }
         .onChange(of: followsDraft ? ingestStatus(store, model) : nil) { _, status in
             openReviewWhenReady(status)
         }

@@ -496,6 +496,8 @@ struct ReaderTextView: UIViewRepresentable {
     /// Zählt hoch, wenn die Auswahl weg soll (nach einem Kommando).
     let clearSelection: Int
     let canMark: Bool
+    /// Höhe der schwebenden Leiste unten (ohne den Rand des Geräts), damit das Textende frei bleibt.
+    let bottomBar: CGFloat
     let images: ReaderImageLoader
     let actions: ReaderTextActions
 
@@ -559,6 +561,10 @@ struct ReaderTextView: UIViewRepresentable {
             coordinator.clearSelection = clearSelection
             coordinator.dropSelection(view)
         }
+        if coordinator.bottomBar != bottomBar {
+            coordinator.bottomBar = bottomBar
+            coordinator.applyBottomBar(view)
+        }
         if let request = scrollRequest, request.id != coordinator.lastRequest {
             coordinator.lastRequest = request.id
             coordinator.pending = request
@@ -591,6 +597,7 @@ struct ReaderTextView: UIViewRepresentable {
         private var imageTasks: [Task<Void, Never>] = []
 
         var clearSelection = 0
+        var bottomBar: CGFloat = 0
         var lastRequest: UUID?
         var pending: ReaderScrollRequest?
         /// Eigene Änderungen an Text oder Auswahl melden keine Auswahl.
@@ -683,7 +690,28 @@ struct ReaderTextView: UIViewRepresentable {
                     view.textContainerInset = UIEdgeInsets(top: 16, left: side, bottom: 48, right: side)
                 }
             }
+            applyBottomBar(view)
             applyPending(view)
+        }
+
+        /// Hält das Textende über der Leiste unten frei: „Gelesen“ ist deutlich höher als die
+        /// normale Leiste und deckte sonst die letzten Zeilen zu. Zählt die Ansicht die Leiste schon
+        /// zu ihren sicheren Rändern, kommt nur der Rest dazu. Wer am Ende steht, bleibt dort.
+        func applyBottomBar(_ view: ReaderUITextView) {
+            let device = view.window?.safeAreaInsets.bottom ?? 0
+            let counted = max(0, view.safeAreaInsets.bottom - device)
+            let extra = max(0, (bottomBar - counted).rounded())
+            guard view.contentInset.bottom != extra else { return }
+            let atEnd = view.contentOffset.y >= maxOffset(view) - 2
+            view.contentInset.bottom = extra
+            view.verticalScrollIndicatorInsets.bottom = extra
+            guard atEnd, view.contentSize.height > 0 else { return }
+            let target = CGPoint(x: view.contentOffset.x, y: maxOffset(view))
+            view.setContentOffset(target, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+
+        private func maxOffset(_ view: UIScrollView) -> CGFloat {
+            max(-view.adjustedContentInset.top, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
         }
 
         /// Springt zur gewünschten Stelle, sobald der Text Breite hat.
@@ -694,7 +722,7 @@ struct ReaderTextView: UIViewRepresentable {
             view.layoutManager.ensureLayout(for: view.textContainer)
             view.layoutIfNeeded()
             let y = lineTop(view, location) - 12 - view.adjustedContentInset.top
-            let maxY = max(-view.adjustedContentInset.top, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
+            let maxY = maxOffset(view)
             let target = CGPoint(x: view.contentOffset.x, y: min(maxY, max(-view.adjustedContentInset.top, y)))
             view.setContentOffset(target, animated: request.animated)
         }
