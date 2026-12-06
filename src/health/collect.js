@@ -102,6 +102,8 @@ export function createHealth({
   triage = null,
   // Lesestapel → Vault (src/lesen/vault-export.js, `health`): liefert den Dienst fertig.
   readingExport = null,
+  // Session-Journal → r-worktime (src/journal/worktime.js): liefert den Dienst fertig.
+  worktime = null,
   // Datei unter /data, die letzten Erfolg und letzten Fehler je Dienst über einen Neustart rettet (VCP-60).
   file = null,
   now = () => Date.now(),
@@ -369,7 +371,7 @@ export function createHealth({
       ...(s.summary ? { summary: maskSecrets(s.summary, { secrets: hidden, max: 200 }) } : {}),
       ...(s.items ? { items: s.items.map(clean) } : {}),
     });
-    const list = [syncService(), ...(index ? [indexService()] : []), embedService(), mailService(), bridgeService(), ...(flameNote ? [flameNoteService()] : []), zunderService(), calendarService(), ...(feeds ? [feeds()] : []), ...(triage ? [triage()] : []), ...(readingExport ? [readingExport()] : [])]
+    const list = [syncService(), ...(index ? [indexService()] : []), embedService(), mailService(), bridgeService(), ...(flameNote ? [flameNoteService()] : []), zunderService(), calendarService(), ...(feeds ? [feeds()] : []), ...(triage ? [triage()] : []), ...(readingExport ? [readingExport()] : []), ...(worktime ? [worktime()] : [])]
       .map(clean)
       .map(remember);
     persist();

@@ -11,6 +11,7 @@ import { createSyncHttp } from './sync/server/http.js';
 import { createVaultMcpHandler } from './mcp/server.js';
 import { createJournal } from './journal/journal.js';
 import { createJournalHttp } from './journal/http.js';
+import { createWorktimePush, worktimeService } from './journal/worktime.js';
 import { toWebRequest, writeWebResponse } from './http/bridge.js';
 import { createZunderClient } from './capture/zunder.js';
 import { createStateStore } from './capture/state.js';
@@ -114,6 +115,11 @@ const CAPTURE_FOLDER = process.env.CAPTURE_FOLDER ?? 'inbox';
 const capture = createCapture({ vaultPath: VAULT_PATH, folder: CAPTURE_FOLDER });
 const editor = createEditor({ vaultPath: VAULT_PATH, index });
 const journal = createJournal({ vaultPath: VAULT_PATH, index });
+// Session-Journal → r-worktime (Zeiterfassung): geänderte Tagesdateien bei
+// jeder Dateiänderung und im Reindex-Intervall. Aus ohne WORKTIME_URL/-TOKEN.
+const worktime = createWorktimePush({ vaultPath: VAULT_PATH, url: process.env.WORKTIME_URL, token: process.env.WORKTIME_TOKEN });
+setInterval(() => worktime.round(), Number(process.env.REINDEX_INTERVAL_MIN ?? 15) * 60_000).unref();
+worktime.round();
 
 // Cockpit-Einstellungen (Kalender, Zunder-Zugang, Anzeige) liegen unter /data
 // und werden im Browser gepflegt; leere Felder fallen auf die Umgebung zurück.
@@ -349,6 +355,8 @@ sync.start({
     if (full) index.rebuild();
     else index.applyChanges(paths);
     if (bridge.active()) (full ? bridge.scanAll() : bridge.scan(paths));
+    if (full) worktime.round();
+    else worktime.changed(paths);
   },
 });
 
@@ -380,6 +388,7 @@ const health = createHealth({
   feeds: () => feedPoller.health(),
   triage: () => feedTriage.health(),
   readingExport: () => readingExport.health(),
+  worktime: () => worktimeService(worktime),
   // Letzter Erfolg und Fehler je Dienst überstehen einen Neustart (VCP-60).
   file: join(dirname(COCKPIT_SETTINGS_FILE), 'dienste-zustand.json'),
 });
@@ -652,6 +661,7 @@ app.listen(PORT, '0.0.0.0', () => {
   const tokenCount = (scope) => apiTokens.list().filter((t) => t.scope === scope).length;
   console.log(`  Capture     : /capture, /funke (${tokenCount('capture')} Capture-Tokens${LEGACY_CAPTURE_TOKEN ? ' + CAPTURE_TOKEN' : ''})${mail ? `, Mail aus „${mail.status().mailbox}“` : ''}`);
   console.log(`  Suche       : /api/search (${tokenCount('search')} Such-Tokens)`);
+  console.log(`  Worktime    : ${worktime.enabled ? `Journal → ${new URL(process.env.WORKTIME_URL).host}` : 'aus (WORKTIME_URL, WORKTIME_TOKEN)'}`);
   if (sync.journal) console.log(`  Eigener Sync: /sync/v1${sync.journal.readOnly ? ' im Schattenbetrieb, nur vergleichen' : ''} (${tokenCount('sync')} Geräte-Tokens)`);
   console.log(`  Lesestapel  : /lesestapel/speichern (${tokenCount('lesestapel')} Lesestapel-Tokens)`);
   const z = zunderSource();
