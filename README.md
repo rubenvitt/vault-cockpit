@@ -75,6 +75,7 @@ Betrieb und Pfade im Container (die Compose-Datei setzt sie, sonst passen die St
 | `FOLGEN_DIR` | Folgen (MP3 und Stand), Standard `/data/folgen` |
 | `FRAGEN_DIR` | Gespräche unter [Fragen](#fragen-an-den-vault), Standard `/data/fragen` |
 | `TTS_CACHE_DIR`, `TTS_CACHE_MB` | Cache der [Stimme vom Server](#lesen) (ein MP3 je Satz), Standard `/data/tts-cache` und 500 MB; darüber fliegen die am längsten nicht gehörten Sätze |
+| `WORKTIME_URL`, `WORKTIME_TOKEN` | Adresse von r-worktime und dessen API-Token (dort unter **Einstellungen → Erfassung & API**); mit beiden schickt das Cockpit die [Journal-Tage](#journal) an r-worktime, ohne bleibt es aus |
 
 **Übergang für ältere Deployments:** `CAPTURE_TOKEN`, `ZUNDER_URL`/`ZUNDER_TOKEN`,
 `ZUNDER_BRIDGE`/`ZUNDER_BRIDGE_TAG`, `OBSIDIAN_VAULT_NAME`, `COCKPIT_TZ`,
@@ -275,6 +276,13 @@ Offensichtliche Zugangsdaten werden maskiert.
 
 Token: unter **Einstellungen → API-Tokens** mit dem Recht **Journal** anlegen. Er
 kann nur `/journal`, `GET /journal` ist ein Verbindungstest.
+
+Mit `WORKTIME_URL` und `WORKTIME_TOKEN` gehen die Tagesdateien der letzten 14 Tage an
+`POST <WORKTIME_URL>/api/tracking/journal`, damit r-worktime die Sessions neben den
+Zeitblöcken zeigen und als Kontext für Vorschläge nutzen kann. Geschickt wird nach jeder
+Dateiänderung (5 s gesammelt) und im Abstand von `REINDEX_INTERVAL_MIN`, je Datei nur, wenn
+sich die mtime geändert hat. r-worktime ersetzt je Tag und Sphäre alle Einträge. Ob es
+klappt, zeigt **Zustand** unter „Journal → r-worktime“.
 
 ### Capture
 
