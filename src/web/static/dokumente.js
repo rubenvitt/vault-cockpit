@@ -27,6 +27,8 @@
   let keyring = null;
   /** Einrichten: Schlüsselbund, der noch auf die Bestätigung „notiert“ wartet. */
   let pending = null;
+  /** Angelegter, noch nicht bestätigter Passkey (zweiter Klick macht das `get`). */
+  let created = null;
   let urls = [];
 
   function say(message, kind = '') {
@@ -101,11 +103,10 @@
   };
 
   /**
-   * Neuen Passkey mit PRF anlegen; liefert `{ credentialId, prfSalt, prf, prfAtCreate }`.
-   * Danach folgt immer ein `get` mit demselben Salt: Manche Geräte geben die
-   * PRF-Ausgabe erst beim Anmelden heraus, und entsperrt wird später auch per
-   * `get`. `prf` ist die Ausgabe aus dem `get`, `prfAtCreate` die aus dem
-   * Anlegen (oder `null`).
+   * Neuen Passkey mit PRF anlegen; liefert `{ label, credentialId, rawId, prfSalt, prfAtCreate }`.
+   * Bestätigt wird er mit `confirmPasskey` in einem eigenen Klick: Chrome lehnt
+   * einen zweiten WebAuthn-Aufruf ab, solange die Seite nach dem ersten Dialog
+   * keinen Fokus hat, Safari ohne neue Nutzergeste.
    */
   async function createPasskey(label) {
     requirePasskeys();
@@ -127,20 +128,34 @@
     if (!cred) throw new Error('Kein Passkey angelegt.');
     const prf = cred.getClientExtensionResults?.()?.prf;
     if (!prf || prf.enabled === false) throw new Error(PRF_MISSING);
-    const atCreate = prfOf(cred);
-    say('Passkey angelegt. Bitte noch einmal bestätigen, damit der Schlüssel geprüft wird …');
+    return { label, credentialId: C.toB64url(bytes(cred.rawId)), rawId: cred.rawId, prfSalt, prfAtCreate: prfOf(cred) };
+  }
+
+  /**
+   * Angelegten Passkey per `get` mit demselben Salt bestätigen: Manche Geräte
+   * geben die PRF-Ausgabe erst beim Anmelden heraus, und entsperrt wird später
+   * auch per `get`. Liefert `{ credentialId, prfSalt, prf, prfAtCreate }`,
+   * `prf` aus dem `get`, `prfAtCreate` aus dem Anlegen (oder `null`).
+   */
+  async function confirmPasskey(pk) {
     const got = await navigator.credentials.get({
       publicKey: {
         challenge: random(32),
         rpId: location.hostname,
-        allowCredentials: [{ type: 'public-key', id: cred.rawId }],
+        allowCredentials: [{ type: 'public-key', id: pk.rawId }],
         userVerification: 'required',
-        extensions: { prf: { eval: { first: prfSalt } } },
+        extensions: { prf: { eval: { first: pk.prfSalt } } },
       },
     });
     const output = prfOf(got);
     if (!output) throw new Error(PRF_MISSING);
-    return { credentialId: C.toB64url(bytes(cred.rawId)), prfSalt: C.toB64url(prfSalt), prf: output, prfAtCreate: atCreate };
+    return { credentialId: pk.credentialId, prfSalt: C.toB64url(pk.prfSalt), prf: output, prfAtCreate: pk.prfAtCreate };
+  }
+
+  /** Nach dem Anlegen: Knopf wird zum Bestätigen, die Seite wartet auf den zweiten Klick. */
+  function awaitConfirm(button) {
+    button.textContent = 'Passkey bestätigen';
+    say('Passkey angelegt. Jetzt „Passkey bestätigen“ klicken, damit der Schlüssel geprüft wird.', 'ok');
   }
 
   /**
@@ -267,9 +282,15 @@
   const labelOf = (input, fallback) => (input?.value ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || fallback;
 
   async function setup(button) {
-    const label = labelOf(labelInput, 'Dieses Gerät');
-    say('Passkey wird angelegt …');
-    const pk = await createPasskey(label);
+    if (!created) {
+      say('Passkey wird angelegt …');
+      created = await createPasskey(labelOf(labelInput, 'Dieses Gerät'));
+      if (labelInput) labelInput.disabled = true;
+      return awaitConfirm(button);
+    }
+    const label = created.label;
+    say('Bitte mit dem Passkey bestätigen …');
+    const pk = await confirmPasskey(created);
     const pair = await C.generateKeyPair();
     const code = C.newRecoveryCode();
     say('Schlüssel wird geprüft …');
@@ -286,11 +307,11 @@
       ],
     };
     pending = { body, privatePkcs8: pair.privatePkcs8 };
+    created = null;
     const box = main.querySelector('[data-dok-recovery]');
     box.querySelector('[data-dok-code]').textContent = code;
     box.hidden = false;
     button.disabled = true;
-    if (labelInput) labelInput.disabled = true;
     box.querySelector('[data-dok-confirm]').focus();
     say('Passkey angelegt. Jetzt den Wiederherstellungsschlüssel ausdrucken oder notieren, dann speichern.', 'ok');
   }
@@ -323,11 +344,24 @@
   // MARK: Schlüssel
 
   async function addPasskey(button) {
-    const label = labelOf(main.querySelector('[data-dok-new-label]'), 'Passkey');
-    const key = await unlock();
-    say(`Neuen Passkey „${label}“ anlegen …`);
-    const pk = await createPasskey(label);
-    const wrap = await verifiedPrfWrap(key, pk);
+    // Je Klick nur ein Passkey-Dialog: entsperren, anlegen, bestätigen.
+    if (!privateKey) {
+      await unlock();
+      say('Entsperrt. Jetzt noch einmal „Passkey hinzufügen“ klicken.', 'ok');
+      return;
+    }
+    if (!created) {
+      const input = main.querySelector('[data-dok-new-label]');
+      const label = labelOf(input, 'Passkey');
+      say(`Neuen Passkey „${label}“ anlegen …`);
+      created = await createPasskey(label);
+      if (input) input.disabled = true;
+      return awaitConfirm(button);
+    }
+    const label = created.label;
+    say('Bitte mit dem neuen Passkey bestätigen …');
+    const pk = await confirmPasskey(created);
+    const wrap = await verifiedPrfWrap(privateKey, pk);
     button.disabled = true;
     const data = await api('/dokumente/schluessel/passkey', { method: 'POST', body: { label, credentialId: pk.credentialId, prfSalt: pk.prfSalt, ...wrap } });
     sayAfterReload(data.message);
@@ -361,6 +395,7 @@
     try {
       await run();
     } catch (err) {
+      console.error(err);
       say(explain(err), 'error');
     } finally {
       button?.classList.remove('busy');
@@ -375,7 +410,7 @@
     if (action === 'setup') {
       return guarded(el, async () => {
         await setup(el);
-        el.dataset.keepDisabled = '1';
+        if (pending) el.dataset.keepDisabled = '1';
       });
     }
     if (action === 'setup-save') {

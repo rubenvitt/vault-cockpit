@@ -1439,13 +1439,15 @@ JPEG, PNG, HEIC, WebP und Text bis 25 MB.
 
 1. `/dokumente` öffnen, Namen für den Passkey eintragen, **Passkey einrichten**.
    Der Passkey muss PRF können: iCloud-Schlüsselbund ab iOS 18 bzw. macOS 15,
-   Google-Passwortmanager, aktuelle YubiKeys. Kann er es nicht, sagt die Seite das
-   und speichert nichts.
+   Google-Passwortmanager, aktuelle YubiKeys. Danach **Passkey bestätigen** klicken:
+   Jeder Passkey-Dialog braucht einen eigenen Klick, sonst lehnen Chrome und Safari
+   ihn ab. Kann der Passkey kein PRF, sagt die Seite das und speichert nichts.
 2. Den angezeigten **Wiederherstellungsschlüssel** (32 Zeichen in Vierergruppen)
    ausdrucken oder sicher notieren, bestätigen, **Schlüsselbund speichern**. Er
    wird nur dieses eine Mal angezeigt.
 3. Unter **Schlüssel** gleich einen **zweiten Passkey** hinzufügen, etwa einen
-   YubiKey (entsperrt erst mit dem ersten). Mit dem Wiederherstellungsschlüssel
+   YubiKey. **Passkey hinzufügen** braucht bis zu drei Klicks: mit dem ersten
+   Passkey entsperren, den neuen anlegen, ihn bestätigen. Mit dem Wiederherstellungsschlüssel
    lässt sich dort auch ohne Passkey entsperren, etwa um einen neuen anzulegen.
 
 **Sind alle Passkeys und der Wiederherstellungsschlüssel weg, sind die Originale
