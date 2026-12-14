@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   generateKeyPair, encryptFor, decryptWith, wrapWithPrf, unwrapWithPrf, wrapWithRecovery, unwrapWithRecovery,
-  newRecoveryCode, normalizeRecoveryCode, toB64url, fromB64url,
+  newRecoveryCode, normalizeRecoveryCode, toB64url, fromB64url, opensWithPrf, opensWithRecovery,
 } from '../src/dokumente/crypto.js';
 
 const enc = new TextEncoder();
@@ -119,4 +119,19 @@ test('Dokumente-Krypto: privater Schlüssel mit Wiederherstellungsschlüssel ver
   const wrong = newRecoveryCode();
   await assert.rejects(unwrapWithRecovery(wrap, wrong), /Wiederherstellungsschlüssel/);
   await assert.rejects(unwrapWithRecovery(wrap, 'zu kurz'), /Wiederherstellungsschlüssel/);
+});
+
+test('Dokumente-Krypto: Rundreise-Prüfung vor dem Speichern (PRF und Wiederherstellung)', async () => {
+  const { privatePkcs8 } = await generateKeyPair();
+  const other = (await generateKeyPair()).privatePkcs8;
+  const prf = crypto.getRandomValues(new Uint8Array(32));
+  const wrap = await wrapWithPrf(privatePkcs8, prf);
+  assert.equal(await opensWithPrf(wrap, prf, privatePkcs8), true);
+  assert.equal(await opensWithPrf(wrap, crypto.getRandomValues(new Uint8Array(32)), privatePkcs8), false, 'andere PRF-Ausgabe');
+  assert.equal(await opensWithPrf(wrap, prf, other), false, 'anderer Schlüssel');
+  const code = newRecoveryCode();
+  const rec = await wrapWithRecovery(privatePkcs8, code);
+  assert.equal(await opensWithRecovery(rec, code, privatePkcs8), true);
+  assert.equal(await opensWithRecovery(rec, newRecoveryCode(), privatePkcs8), false);
+  assert.equal(await opensWithRecovery(rec, code, other), false);
 });

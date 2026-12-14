@@ -41,8 +41,10 @@ test('Dokumente-Ablage: Upload landet versiegelt im Eingang und lässt sich lese
   assert.ok(isDocumentId(meta.id));
   assert.deepEqual(meta, { id: meta.id, name: 'Regelung.txt', type: 'text/plain', size: Buffer.byteLength(SECRET), uploaded: '2026-12-14T10:00:00.000Z', source: 'kurzbefehl' });
   const file = join(dir, 'eingang', `${meta.id}.json`);
-  assert.equal((statSync(file).mode & 0o777).toString(8), '600');
+  const metaFile = join(dir, 'eingang', `${meta.id}.meta.json`);
+  for (const f of [file, metaFile]) assert.equal((statSync(f).mode & 0o777).toString(8), '600');
   assert.ok(!raw(file).includes('Dienstwagen'));
+  assert.deepEqual(JSON.parse(readFileSync(metaFile, 'utf8')), meta, 'Metadaten getrennt vom Inhalt');
   assert.deepEqual(store.listInbox(), [meta]);
   const { meta: m2, data } = store.readInbox(meta.id);
   assert.deepEqual(m2, meta);
@@ -56,6 +58,7 @@ test('Dokumente-Ablage: Eingang → seal → nur noch verschlüsselt, Eingang le
   assert.equal(meta.type, 'application/pdf');
   const sealed = await store.seal(meta.id);
   assert.deepEqual(sealed, { id: meta.id, name: 'Leasing.pdf', type: 'application/pdf', size: meta.size });
+  assert.deepEqual(filesIn(join(dir, 'eingang')), [], 'Inhalt und Metadaten weg');
   assert.deepEqual(store.listInbox(), []);
   assert.deepEqual(filesIn(join(dir, 'eingang')), []);
   const file = join(dir, 'ablage', `${meta.id}.vcdok`);
@@ -84,6 +87,24 @@ test('Dokumente-Ablage: direkt verschlüsseln ohne Eingang', async () => {
   assert.deepEqual(filesIn(join(dir, 'eingang')), []);
   const { meta } = await decryptWith(privatePkcs8, store.readSealed(id));
   assert.equal(meta.type, 'image/png');
+});
+
+test('Dokumente-Ablage: Eingang auflisten liest nur die Metadaten', () => {
+  const { dir, store } = makeStore();
+  const meta = store.addToInbox({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x') });
+  writeFileSync(join(dir, 'eingang', `${meta.id}.json`), 'kaputt');
+  assert.deepEqual(store.listInbox(), [meta]);
+});
+
+test('Dokumente-Ablage: verschlüsseltes Original wieder entfernen', async () => {
+  const { keyring } = await readyKeyring();
+  const { store } = makeStore({ keyring });
+  const { id } = await store.storeDirect({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x') });
+  assert.equal(store.hasSealed(id), true);
+  assert.equal(store.removeSealed(id), true);
+  assert.equal(store.hasSealed(id), false);
+  assert.equal(store.removeSealed(id), false);
+  assert.throws(() => store.removeSealed('../x'), (err) => err.status === 400);
 });
 
 test('Dokumente-Ablage: Typ- und Größenprüfung', () => {
@@ -125,8 +146,10 @@ test('Dokumente-Ablage: verwerfen und aufräumen nach 14 Tagen', () => {
   assert.equal(store.purge(), 1);
   assert.deepEqual(store.listInbox().map((m) => m.id), [young.id]);
   assert.ok(!existsSync(join(dir, 'eingang', `${old.id}.json`)));
+  assert.ok(!existsSync(join(dir, 'eingang', `${old.id}.meta.json`)));
   assert.equal(store.purge(3), 1);
   assert.deepEqual(store.listInbox(), []);
+  assert.deepEqual(filesIn(join(dir, 'eingang')), ['fremd.txt']);
 });
 
 test('Dokumente-Text: Textdatei, PDF mit Seiten, Bild, gescanntes PDF, Blättern', async () => {

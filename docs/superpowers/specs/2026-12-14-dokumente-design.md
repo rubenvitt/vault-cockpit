@@ -76,8 +76,8 @@ weitere Passkeys anhängen und einzelne entfernen (nie den letzten Passkey, nie 
 
 ### Eingang und Ablage (`src/dokumente/store.js`)
 
-- `eingang/<id>.json`: `{ id, name, type, size, uploaded, source, sealed }`, `sealed` = secret-box mit
-  Kontext `dokument:<id>`. Text wird beim Lesen extrahiert (PDF über `unpdf`, wie `src/lesen/pdf.js`).
+- `eingang/<id>.meta.json`: `{ id, name, type, size, uploaded, source }` (Auflisten liest nur das),
+  `eingang/<id>.json`: `{ id, sealed }`, `sealed` = secret-box mit Kontext `dokument:<id>`. Text wird beim Lesen extrahiert (PDF über `unpdf`, wie `src/lesen/pdf.js`).
 - `ablage/<id>.vcdok`: Umschlag aus dem Krypto-Modul.
 - Aufräumen: Eingang älter als 14 Tage wird beim Start und stündlich gelöscht.
 - Grenzen: 25 MB je Datei; erlaubt sind PDF, JPEG, PNG, HEIC, WebP, Text.
@@ -133,6 +133,9 @@ der Notiz, Hinweis im Ergebnis.
 - Ohne Schlüsselbund: Einrichten (Passkey mit PRF anlegen, Schlüsselpaar im Browser erzeugen,
   Wiederherstellungsschlüssel einmal anzeigen, Bestätigung „notiert“ vor dem Speichern).
   Kein PRF verfügbar → klare Meldung, nichts wird gespeichert.
+  Vor dem Speichern (auch beim Hinzufügen eines Passkeys) ein `get` mit demselben PRF-Salt; gilt die
+  PRF-Ausgabe daraus, und beide Wraps (Passkey, Wiederherstellung) müssen sich zum privaten Schlüssel
+  zurück öffnen lassen, sonst Meldung und nichts gespeichert.
 - Upload-Formular (Datei, optional „ohne Auswertung direkt verschlüsseln“ + Titel).
 - Eingang mit Hinweis auf das Zeitfenster, „Verwerfen“.
 - Ablage: Liste aus dem Index (`type: dokument`), nächste Frist, Link zur Notiz, „Öffnen“ (Passkey,

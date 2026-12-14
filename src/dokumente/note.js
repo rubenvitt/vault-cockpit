@@ -5,7 +5,8 @@
  * Das Frontmatter schreiben wir selbst, mit vorsichtigem Quoting: Ohne
  * Anführungszeichen bleibt nur, was jeder YAML-Leser genau als diesen String
  * liest (oder ISO-Datum, Zahl, Wahrheitswert). Alles andere geht als
- * JSON-String, der zugleich gültiges YAML ist. Zeilenumbrüche und
+ * JSON-String ohne Escapes (gültiges YAML), mit " oder \ einfach gequotet
+ * (siehe `yamlScalar`), weil der Vault-Parser keine Escapes auflöst. Zeilenumbrüche und
  * Steuerzeichen in Werten werden abgelehnt.
  *
  * Der Vault-Parser (`src/vault/markdown.js`) kennt keine Listen von Objekten,
@@ -71,6 +72,13 @@ export function yamlScalar(value, what = 'Wert') {
   if (CTRL.test(s)) throw new NoteError(`${what} darf keine Zeilenumbrüche oder Steuerzeichen enthalten.`);
   if (isIsoDate(s)) return s;
   if (PLAIN.test(s) && !/\s$/.test(s) && !RESERVED_WORDS.test(s)) return s;
+  // Der Vault-Parser entfernt nur die äußeren Anführungszeichen und kennt keine
+  // Escapes. Mit " oder \ deshalb einfach gequotet (dort ist beides wörtlich);
+  // kommt auch ' vor (müsste verdoppelt werden), wird " zu ' und \ zu /.
+  if (/["\\]/.test(s)) {
+    if (!s.includes("'")) return `'${s}'`;
+    return JSON.stringify(s.replace(/"/g, "'").replace(/\\/g, '/'));
+  }
   return JSON.stringify(s);
 }
 
@@ -133,7 +141,7 @@ export function renderDocumentNote({
     }
   }
   const target = replaces ? linkTarget(replaces) : null;
-  if (target) fm.push(`ersetzt: ${JSON.stringify(`[[${target}]]`)}`);
+  if (target) fm.push(`ersetzt: ${yamlScalar(`[[${target}]]`, 'Der Verweis')}`);
   fm.push(`tags: [${normalizeTags(tags).map((x) => yamlScalar(x)).join(', ')}]`);
   fm.push(`erfasst: ${typeof captured === 'string' && isIsoDate(captured) ? captured : dateIn(captured ?? new Date(), tz)}`);
   fm.push('---');
