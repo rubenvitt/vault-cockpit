@@ -30,6 +30,8 @@ import { createSecretBox } from './cockpit/secret-box.js';
 import { createKeyring } from './dokumente/keyring.js';
 import { createDocumentStore } from './dokumente/store.js';
 import { createDocumentService } from './dokumente/service.js';
+import { documentRoutes } from './dokumente/http.js';
+import { createDocumentApi } from './dokumente/api.js';
 import { readingRoutes } from './lesen/http.js';
 import { createFeedPoller } from './lesen/feeds.js';
 import { createJevDecider, createFeedTriage } from './lesen/jev.js';
@@ -542,6 +544,8 @@ const purgeDocuments = () => {
 };
 purgeDocuments();
 setInterval(purgeDocuments, 60 * 60_000).unref();
+// Kurzbefehl: `POST /dokumente/hochladen` mit Token-Recht `dokumente` (src/dokumente/api.js).
+const documentApi = createDocumentApi({ tokens: apiTokens, store: documentStore });
 
 // Web-Cockpit (Schritt 3): Wochenansicht mit eigenem Browser-Login. Aus, bis
 // WEB_CLIENT_ID gesetzt ist.
@@ -594,6 +598,8 @@ const webHttp = process.env.WEB_CLIENT_ID
         fragen: { chat: vaultChat, index, visible: noteVisible },
         onChange: (id) => readingExport.changed(id),
       }),
+      // Dokumente (VCP-154): Seite /dokumente, Upload, Schlüsselbund, Chiffrat zum Öffnen im Browser.
+      documents: documentRoutes({ documents, store: documentStore, keyring: documentKeyring }),
       oidc: createOidcLogin({
         issuer: ISSUER,
         clientId: process.env.WEB_CLIENT_ID,
@@ -669,6 +675,7 @@ const app = createApp({
   captureHttp,
   journalHttp: createJournalHttp({ tokens: apiTokens, journal }),
   readingApi,
+  documentApi,
   searchHttp,
   syncHttp,
   webHttp,

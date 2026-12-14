@@ -85,7 +85,7 @@ test('Sicherung: erfasst die bekannten Dateien unter /data, leer heißt ohne Ein
     assert.equal(backup.isEmpty(), true, 'keine Tokens und kein Merkzettel zählen nicht');
     const status = backup.status();
     assert.deepEqual(status.files.map((f) => f.name), DATA_FILES.map((f) => f.name));
-    assert.deepEqual(status.files.map((f) => f.present), [false, true, true, true, false, false]);
+    assert.deepEqual(status.files.map((f) => f.present), [false, true, true, true, false, false, false]);
 
     writeFileSync(join(dir, 'cockpit-settings.json'), SETTINGS);
     assert.equal(backup.isEmpty(), false);
@@ -359,5 +359,27 @@ test('Einstellungen → Wiederherstellen: zu große Datei bekommt eine Meldung s
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Sicherung: Schlüsselbund der Dokumente geht mit, die Originale nicht', async () => {
+  const source = tmp();
+  const target = tmp();
+  try {
+    const ring = JSON.stringify({ version: 1, publicKey: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }, wraps: [] });
+    writeFileSync(join(source, 'cockpit-settings.json'), SETTINGS);
+    writeFileSync(join(source, 'dokumente-schluessel.json'), ring);
+    const entry = DATA_FILES.find((f) => f.name === 'dokumente-schluessel.json');
+    assert.match(entry.label, /Schlüsselbund der Dokumente/);
+    const file = await createBackup({ dir: source, cost }).create(PASS);
+    assert.ok(file.files.includes('dokumente-schluessel.json'));
+    assert.ok(!file.files.some((f) => f.startsWith('dokumente/')));
+    const r = await createBackup({ dir: target, cost }).restore(Buffer.from(file.body), PASS);
+    assert.ok(r.files.includes('dokumente-schluessel.json'));
+    assert.equal(readFileSync(join(target, 'dokumente-schluessel.json'), 'utf8'), ring);
+    assert.equal(statSync(join(target, 'dokumente-schluessel.json')).mode & 0o777, 0o600);
+  } finally {
+    rmSync(source, { recursive: true, force: true });
+    rmSync(target, { recursive: true, force: true });
   }
 });

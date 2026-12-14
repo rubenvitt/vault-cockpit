@@ -98,7 +98,7 @@ const shape = (groups) => Array.from(groups, (g) => `${g.label}${g.status ? ` ($
 
 const CAPTURE = '<form class="capture"><textarea name="text"></textarea></form>';
 const ALWAYS = ['/', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/graph', '/wissen', '/einstellungen'];
-const OPTIONAL = ['/planen', '/lesen/folgen', '/lesen/ingest', '/fragen', '/zustand'];
+const OPTIONAL = ['/planen', '/lesen/folgen', '/lesen/ingest', '/fragen', '/dokumente', '/zustand'];
 
 test('Palette: Umlaute sind egal, „ue“ zählt wie „ü“ und wie „u“', () => {
   const { fold, rank } = load().palette;
@@ -132,12 +132,13 @@ test('Palette: Wortanfang zählt mehr als Wortmitte, der Name mehr als Bereich u
   assert.deepEqual(names(rank('podcast')), ['Folgen']);
   assert.deepEqual(names(rank('synth')), ['Wissen']);
   assert.deepEqual(names(rank('claude')), ['Ingest', 'Fragen']);
+  assert.deepEqual(names(rank('vertrag')), ['Dokumente']);
   // Mehrere Wörter müssen alle passen.
   assert.deepEqual(names(rank('lesen st')), ['Stapel']);
   assert.deepEqual(names(rank('lesen woche')), []);
   assert.deepEqual(names(rank('xyz')), []);
   // Ohne Eingabe (oder nur Zeichen ohne Buchstaben) die ganze Liste in ihrer Reihenfolge.
-  assert.equal(rank('').length, 16);
+  assert.equal(rank('').length, 17);
   assert.equal(names(rank('  '))[0], 'Woche');
 });
 
@@ -407,7 +408,7 @@ test('/api/palette: nur angemeldet; nennt die Ziele, die es gibt, in der Reihenf
   const all = hrefs(palette.targets);
 
   // Volle Ausstattung: genau die Ziele, die das Script kennt (Namen und Suchwörter stehen nur dort).
-  const full = server({ actions: {}, notes: {}, plan: {}, health: { failing: () => [] }, reading: { pages: pageOf(['/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/folgen', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/fragen']), actions: {} } });
+  const full = server({ actions: {}, notes: {}, plan: {}, health: { failing: () => [] }, reading: { pages: pageOf(['/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/folgen', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/fragen']), actions: {} }, documents: { pages: pageOf(['/dokumente']), actions: {}, api: { matches: () => false } } });
   const res = await full('/api/palette');
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { ok: true, urls: all, capture: true });

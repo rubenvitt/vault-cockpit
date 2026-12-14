@@ -667,7 +667,7 @@ function tokenSection(tokens, created, tz, token) {
     .join('');
   return `<section id="tokens">
   <h2>API-Tokens ${pill(tokens.length ? String(tokens.length) : 'keine')}</h2>
-  <p class="meta">Für Kurzbefehle, Raycast und Funke. <b>Suche</b> darf <code>GET /api/search</code> (ohne vertrauliche Ordner), <b>Capture</b> darf <code>/capture</code> und <code>/funke</code> und kann nur neue Notizen und Zunder-Aufgaben anlegen. <b>Lesestapel</b> darf <code>/lesestapel/speichern</code> und legt nur Artikel und PDFs in den Eingang des Lesestapels. <b>App</b> ist der Geräte-Token der iOS-App (legt sie beim Anmelden selbst an): <code>/api/app/…</code> und alles, was Lesestapel darf.</p>
+  <p class="meta">Für Kurzbefehle, Raycast und Funke. <b>Suche</b> darf <code>GET /api/search</code> (ohne vertrauliche Ordner), <b>Capture</b> darf <code>/capture</code> und <code>/funke</code> und kann nur neue Notizen und Zunder-Aufgaben anlegen. <b>Lesestapel</b> darf <code>/lesestapel/speichern</code> und legt nur Artikel und PDFs in den Eingang des Lesestapels. <b>App</b> ist der Geräte-Token der iOS-App (legt sie beim Anmelden selbst an): <code>/api/app/…</code> und alles, was Lesestapel darf. <b>Dokumente</b> darf <code>/dokumente/hochladen</code> und legt nur Dateien in den Eingang der <a href="/dokumente">Dokumente</a>.</p>
   ${created ? `<div class="created"><p class="notice">${esc(SCOPE_LABEL[created.scope] ?? '')}-Token „${esc(created.name)}“ angelegt. Jetzt kopieren, er wird nicht noch einmal angezeigt:</p><p><code>${esc(created.token)}</code></p></div>` : ''}
   ${rows ? `<ul class="tokens">${rows}</ul>` : '<p class="empty">Noch keine Tokens.</p>'}
   <details class="cal cal-new token-add">
@@ -736,7 +736,7 @@ function areaOrderField(order, areas) {
   <p class="meta area-order-hint">Big Rocks und Planung zeigen die Lebensbereiche in dieser Reihenfolge, das Wichtigste zuerst. Neue Bereiche aus Zunder stehen am Ende.</p>`;
 }
 
-export function renderSettings({ areas = null, stored, defaults, checks = {}, notice = null, error = null, tokens = null, created = null, shortcuts = [], captureEnabled = false, tz = 'Europe/Berlin', user = null, csrf = '', backup = null, health = false }) {
+export function renderSettings({ areas = null, stored, defaults, checks = {}, notice = null, error = null, tokens = null, created = null, shortcuts = [], captureEnabled = false, tz = 'Europe/Berlin', user = null, csrf = '', backup = null, health = false, documents = false }) {
   const d = defaults;
   const token = `<input type="hidden" name="csrf" value="${esc(csrf)}">`;
   // Stand je Abschnitt (Text ohne HTML), derselbe wie in `/api/einstellungen`.
@@ -752,7 +752,7 @@ export function renderSettings({ areas = null, stored, defaults, checks = {}, no
 ${head('Einstellungen')}
 <body class="page-settings">
 ${appHeader({ current: 'einstellungen', user })}
-<div class="page-head"><h1>Einstellungen</h1>${health ? '<a href="/zustand" class="btn">Zustand der Dienste</a>' : ''}</div>
+<div class="page-head"><h1>Einstellungen</h1>${documents || health ? `<div class="page-actions">${documents ? '<a href="/dokumente" class="btn">Dokumente</a>' : ''}${health ? '<a href="/zustand" class="btn">Zustand der Dienste</a>' : ''}</div>` : ''}</div>
 <main class="settings">
 <nav class="settings-nav" aria-label="Abschnitte">${nav
     .map(([id, label, state]) => `<a href="#${id}">${state ? `<span class="dot ${state[1]}" aria-hidden="true"></span>` : '<span class="dot" aria-hidden="true"></span>'}${label}</a>`)

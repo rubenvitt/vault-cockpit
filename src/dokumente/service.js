@@ -1,4 +1,4 @@
-import { DocumentError, INBOX_DAYS, isDocumentId } from './store.js';
+import { DocumentError, INBOX_DAYS, isDocumentId, checkUpload } from './store.js';
 import { extractText } from './extract.js';
 import {
   renderDocumentNote, parseDeadlines, normalizeTags, linkTarget, isIsoDate, dateIn, addDays, addMonths,
@@ -279,6 +279,40 @@ export function createDocumentService({
       }
       if (warnings.length) logger.warn?.(`Dokumente: ${id} einsortiert mit Hinweisen: ${warnings.join(' ')}`);
       return { path, id, tasks, warnings };
+    },
+
+    /**
+     * Ohne Eingang direkt verschlüsseln (E5, Upload „ohne Auswertung“): Titel und
+     * Ordner werden vorher geprüft, die Notiz hat Kategorie `sonstiges` und keine
+     * Kerninfos. Liefert dasselbe wie `file`.
+     */
+    async fileDirect({ name, type, data, title, folder }) {
+      const input = { title, folder, category: 'sonstiges', summary: '' };
+      validateFiling(input, { policy });
+      const file = checkUpload({ name, type, data });
+      if (!keyring?.isSetUp()) throw new DocumentError('Zuerst unter /dokumente einen Passkey einrichten.', 409, 'NO_KEYRING');
+      const { id } = await store.storeDirect(file);
+      return this.file(id, input);
+    },
+
+    /**
+     * Abgelegte Dokumente (`type: dokument`-Notizen) für die Seite: `{ id, title,
+     * category, path, sealed, next }`, `next` = nächste Frist ab heute oder `null`.
+     */
+    filed() {
+      const next = new Map();
+      for (const d of this.deadlines().deadlines) if (!next.has(d.note)) next.set(d.note, { date: d.date, title: d.title });
+      return (index.notesOfType?.('dokument') ?? []).map((n) => {
+        const id = String(n.frontmatter?.dokument_id ?? '');
+        return {
+          id: isDocumentId(id) ? id : null,
+          title: n.title ?? n.path.split('/').pop().replace(/\.md$/i, ''),
+          category: n.frontmatter?.kategorie != null ? String(n.frontmatter.kategorie) : null,
+          path: n.path,
+          sealed: isDocumentId(id) && store.hasSealed(id),
+          next: next.get(n.path) ?? null,
+        };
+      });
     },
 
     /** Upload aus dem Eingang löschen. */

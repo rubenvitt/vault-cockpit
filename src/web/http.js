@@ -19,12 +19,13 @@ import { describeWeek, weekOf } from '../cockpit/week.js';
 import { ActionError, SETTABLE } from '../cockpit/actions.js';
 import { BackupError, MAX_BACKUP, checkPassphrase } from '../cockpit/backup.js';
 import { settingsJson, mergeSettingsForm, tokensJson, scopesJson, shortcutsJson, shortcutsIntro, backupJson, SCOPE_LABELS } from './settings-json.js';
-import { readMultipart, FormError } from './multipart.js';
+import { readMultipart, readLimited, FormError } from './multipart.js';
 import { restoredMessage } from './backup-render.js';
 import { placement } from '../capture/syntax.js';
 import { wissenPage, wissenView, wissenQuery } from './wissen-page.js';
 import { openPoints, SYNTHESIS } from './synthesis-render.js';
 import { evidenceRoutes } from '../lesen/synthesis-evidence.js';
+import { DOKUMENTE_CSS } from '../dokumente/http.js';
 
 const staticFile = (name, enc) => readFileSync(new URL(`./static/${name}`, import.meta.url), enc);
 const UI_JS = staticFile('ui.js', 'utf8');
@@ -41,10 +42,13 @@ const LESEN_LINKS_JS = staticFile('lesen-verbinden.js', 'utf8');
 const LESEN_FEEDS_JS = staticFile('lesen-feeds.js', 'utf8');
 const LESEN_INGEST_JS = staticFile('lesen-ingest.js', 'utf8');
 const FRAGEN_JS = staticFile('fragen.js', 'utf8');
+// Dokumente (VCP-154): Krypto-Modul (isomorph, auch vom Server benutzt) und Seitenskript.
+const DOKUMENTE_CRYPTO_JS = staticFile('dokumente-crypto.js', 'utf8');
+const DOKUMENTE_JS = staticFile('dokumente.js', 'utf8');
 // sigma + graphology + ForceAtlas2, gebündelt mit `npm run vendor` und eingecheckt.
 const GRAPH_LIB = staticFile('vendor/graph-lib.js', 'utf8');
 // Design-System (Tokens, Bausteine, Wochenansicht) plus die Teile der übrigen Seiten.
-const CSS = staticFile('cockpit.css', 'utf8') + GRAPH_CSS + NOTE_CSS + REVIEW_CSS + PLAN_CSS + HEALTH_CSS + OFFLINE_CSS;
+const CSS = staticFile('cockpit.css', 'utf8') + GRAPH_CSS + NOTE_CSS + REVIEW_CSS + PLAN_CSS + HEALTH_CSS + OFFLINE_CSS + DOKUMENTE_CSS;
 /** So lange wartet die Einstellungsseite auf die Bereiche aus Zunder, dann bleibt es beim Textfeld. */
 const AREAS_WAIT_MS = 3000;
 
@@ -63,7 +67,7 @@ function areaAnchor(form) {
 }
 
 const hash = (s) => createHash('sha256').update(s).digest('base64url').slice(0, 10);
-const VERSION = { css: hash(CSS), ui: hash(UI_JS), player: hash(PLAYER_JS), js: hash(CLIENT_JS), graph: hash(GRAPH_JS), wholeGraph: hash(WHOLE_GRAPH_JS), graphLib: hash(GRAPH_LIB), offline: hash(OFFLINE_JS), inbox: hash(INBOX_JS), lesenDoc: hash(LESEN_DOC_JS), lesenHoeren: hash(LESEN_HOEREN_JS), lesenFolgen: hash(LESEN_FOLGEN_JS), lesenLinks: hash(LESEN_LINKS_JS), lesenFeeds: hash(LESEN_FEEDS_JS), lesenIngest: hash(LESEN_INGEST_JS), fragen: hash(FRAGEN_JS) };
+const VERSION = { css: hash(CSS), ui: hash(UI_JS), player: hash(PLAYER_JS), js: hash(CLIENT_JS), graph: hash(GRAPH_JS), wholeGraph: hash(WHOLE_GRAPH_JS), graphLib: hash(GRAPH_LIB), offline: hash(OFFLINE_JS), inbox: hash(INBOX_JS), lesenDoc: hash(LESEN_DOC_JS), lesenHoeren: hash(LESEN_HOEREN_JS), lesenFolgen: hash(LESEN_FOLGEN_JS), lesenLinks: hash(LESEN_LINKS_JS), lesenFeeds: hash(LESEN_FEEDS_JS), lesenIngest: hash(LESEN_INGEST_JS), fragen: hash(FRAGEN_JS), dokumenteCrypto: hash(DOKUMENTE_CRYPTO_JS), dokumente: hash(DOKUMENTE_JS) };
 versionAssets(VERSION);
 
 /** Web-App-Manifest: Das Cockpit startet auf dem iPhone und unter Android wie eine App. */
@@ -107,6 +111,8 @@ const PUBLIC = new Map([
   ['/static/lesen-feeds.js', { type: 'text/javascript; charset=utf-8', body: LESEN_FEEDS_JS, version: VERSION.lesenFeeds }],
   ['/static/lesen-ingest.js', { type: 'text/javascript; charset=utf-8', body: LESEN_INGEST_JS, version: VERSION.lesenIngest }],
   ['/static/fragen.js', { type: 'text/javascript; charset=utf-8', body: FRAGEN_JS, version: VERSION.fragen }],
+  ['/static/dokumente-crypto.js', { type: 'text/javascript; charset=utf-8', body: DOKUMENTE_CRYPTO_JS, version: VERSION.dokumenteCrypto }],
+  ['/static/dokumente.js', { type: 'text/javascript; charset=utf-8', body: DOKUMENTE_JS, version: VERSION.dokumente }],
   ['/manifest.webmanifest', { type: 'application/manifest+json; charset=utf-8', body: MANIFEST }],
   ['/static/icon.svg', { type: 'image/svg+xml', body: staticFile('icon.svg') }],
   ...['apple-touch-icon', 'icon-192', 'icon-512', 'icon-maskable-512'].map((n) => [`/static/icons/${n}.png`, { type: 'image/png', body: staticFile(`icons/${n}.png`) }]),
@@ -219,6 +225,11 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  *   Wochenansicht einen Hinweis dorthin.
  * - `GET /lesen/…` und `POST /aktion/lesen/…` — Lesestapel (VCP-77), Seiten und
  *   Aktionen aus `reading` (src/lesen/http.js).
+ * - `GET /dokumente` und `POST /aktion/dokumente/…` — Dokumente (VCP-154) aus
+ *   `documents` (src/dokumente/http.js); dazu JSON und Chiffrat unter
+ *   `/dokumente/schluessel…` und `/dokumente/datei/<id>` (`documents.api`): mit
+ *   Sitzung, schreibend nur mit gleicher Herkunft, CSRF-Token in `x-csrf-token`
+ *   und JSON-Body.
  * - `GET /sw.js` (Service Worker) und `GET /offline` (App-Hülle ohne Netz) gibt
  *   es ohne Sitzung; `GET /api/sitzung` liefert das CSRF-Token der Sitzung, mit
  *   dem der Offline-Puffer die Schnelleingabe nachsendet (401 ohne Sitzung).
@@ -245,11 +256,14 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  * Die Sitzung ist ein signiertes Cookie und nur für diese Routen gültig; die
  * MCP-Schnittstelle prüft weiter ausschließlich Bearer-Tokens.
  */
-export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
+export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
   const signer = createCookieSigner(sessionSecret);
   const secure = publicUrl.startsWith('https://');
   const sessions = createSessions({ signer, settings, allowedSubjects, secure, now });
-  const READING_PAGES = reading?.pages ?? {};
+  // Seiten aus Lesen und Dokumenten: gleiches `ctx`, Meldungen per Cookie (siehe `backPage`).
+  const READING_PAGES = { ...reading?.pages, ...documents?.pages };
+  // Aktionen mit Datei: Aktion → Größenlimit (`multipart/form-data`).
+  const UPLOADS = { ...reading?.uploads, ...documents?.uploads };
   // iOS-App: Login über das System-Blatt, Geräte-Token, JSON-API (VCP-91).
   const appAccess = tokens && reading ? createAppAccess({ tokens, reading, publicUrl, appId, allowDevScheme, trustProxy, logger, now }) : null;
 
@@ -687,7 +701,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
         },
       }
     : {};
-  Object.assign(ACTIONS, reading?.actions);
+  Object.assign(ACTIONS, reading?.actions, documents?.actions);
 
   /**
    * Alle Aktionen. Mit JavaScript als JSON, ohne als Formular mit
@@ -697,7 +711,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
    */
   async function action(req, res, path, session) {
     const wantsJson = String(req.headers.accept ?? '').includes('application/json');
-    const form = await readForm(req, res, reading?.uploads?.[path]);
+    const form = await readForm(req, res, UPLOADS[path]);
     if (!form) return;
     const back = safeNext(form.get('back'));
     if (!session.app && !csrfOk(req, form.get('csrf'))) {
@@ -786,6 +800,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       csrf: csrfOf(req),
       backup: backup?.status() ?? null,
       health: Boolean(health),
+      documents: Boolean(documents),
     });
     return send(res, status, html);
   }
@@ -871,7 +886,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
 
   /**
    * Formular lesen; `null`, wenn schon mit 403/413 geantwortet wurde. Mit
-   * `uploadLimit` (nur Aktionen aus `reading.uploads`) auch `multipart/form-data`
+   * `uploadLimit` (nur Aktionen aus `UPLOADS`) auch `multipart/form-data`
    * bis zu dieser Größe, die Dateien dann in `form.files`.
    */
   async function readForm(req, res, uploadLimit = 0) {
@@ -1251,11 +1266,37 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   const OFFLINE_LISTS = new Set(['/lesen/stapel', '/lesen/eingang']);
   /** Seite aus dem Bereich Lesen (src/lesen/http.js). */
   async function readingPage(req, res, url, session) {
-    const r = await READING_PAGES[url.pathname]({ url, range: req.headers.range ?? null, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading.nav ?? null });
+    const r = await READING_PAGES[url.pathname]({ url, range: req.headers.range ?? null, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading?.nav ?? null });
     if (r.redirect) return redirect(res, r.redirect);
     // Leseansicht, Stapel (VCP-80) und Eingang (VCP-144) darf der Service Worker für offline behalten; welche Artikel, sagt `/api/lesen/offline`.
     const offline = r.html && (r.status ?? 200) === 200 && (url.pathname === '/lesen/doc' || (OFFLINE_LISTS.has(url.pathname) && !url.search)) ? { [OFFLINE_MARK]: 'lesen' } : {};
     return send(res, r.status ?? 200, r.html ?? r.body, { ...r.headers, ...offline });
+  }
+
+  /**
+   * JSON und Chiffrat der Dokumente (`documents.api`, src/dokumente/http.js), nur mit
+   * Sitzungs-Cookie. Schreibend nur von dieser Seite (Herkunft), mit dem CSRF-Token
+   * der Sitzung in `x-csrf-token` und als JSON (höchstens 64 KB).
+   */
+  async function documentsApi(req, res, path, method, session) {
+    let body = null;
+    if (method !== 'GET') {
+      if (foreignOrigin(req)) return json(res, 403, { error: 'forbidden', message: 'Fremde Herkunft.' });
+      if (!csrfOk(req, req.headers['x-csrf-token'])) return json(res, 403, { error: 'csrf', message: 'Die Seite ist veraltet. Bitte neu laden und noch einmal versuchen.' });
+      if (method === 'POST') {
+        if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return json(res, 415, { error: 'unsupported_media_type', message: 'JSON erwartet.' });
+        try {
+          body = JSON.parse((await readLimited(req, 64 * 1024)).toString('utf8'));
+        } catch (err) {
+          if (res.destroyed) return undefined;
+          return err instanceof FormError ? json(res, 413, { error: 'too_large', message: 'Zu groß.' }) : json(res, 400, { error: 'invalid_json', message: 'Kein gültiges JSON.' });
+        }
+      }
+    }
+    const r = await documents.api.handle({ method, path, body, session });
+    if (!r.bytes) return json(res, r.status, r.json);
+    res.writeHead(r.status, { 'content-type': 'application/octet-stream', 'content-length': r.bytes.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+    return res.end(r.bytes);
   }
 
   const TOKEN_ROUTES = { '/einstellungen/tokens': createToken, '/einstellungen/tokens/widerrufen': revokeToken };
@@ -1274,11 +1315,11 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
    * steht nur, welche davon es in dieser Installation gibt. Planen (ohne Zunder), Folgen,
    * Ingest, Fragen und Zustand sind eigene Routen und fehlen sonst.
    */
-  const PALETTE_PAGES = ['/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/folgen', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/einstellungen', '/zustand'];
+  const PALETTE_PAGES = ['/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/folgen', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/einstellungen', '/zustand'];
   ROUTES.add('/api/palette');
 
   return {
-    matches: (path) => ROUTES.has(path),
+    matches: (path) => ROUTES.has(path) || Boolean(documents?.api.matches(path)),
 
     async handle(req, res, url) {
       const path = url.pathname;
@@ -1355,6 +1396,10 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
         if (!session) return redirect(res, '/login?next=%2Feinstellungen');
         if (method === 'POST') return BACKUP_ROUTES[path](req, res, session);
         return redirect(res, '/einstellungen#sicherung');
+      }
+      if (documents?.api.matches(path)) {
+        if (!cookieSession) return unauthorized(res);
+        return documentsApi(req, res, path, method, cookieSession);
       }
       if (method !== 'GET') return json(res, 405, { error: 'method_not_allowed' });
 
