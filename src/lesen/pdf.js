@@ -26,7 +26,7 @@ const limitError = (message, status) => Object.assign(new ReadingError(message),
  * nach `LIMITS.ms` ab und gibt pdf.js dann frei.
  * shortcut: Grenzen im selben Prozess (pdf.js ohne Worker); eine einzelne Seite, die den Event-Loop lange blockiert, hält auch das Zeitlimit auf. Worker mit `resourceLimits`, falls der Upload je ohne Anmeldung offen ist.
  */
-async function readPages(data) {
+export async function readPages(data) {
   let pdf = null;
   let stopped = false;
   const release = () => pdf?.loadingTask.destroy().catch(() => {});
