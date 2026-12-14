@@ -236,6 +236,26 @@
     }
   }
 
+  const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+  /** Prüft vor dem Speichern, ob `wrap` mit dieser PRF-Ausgabe genau `privatePkcs8` ergibt. */
+  async function opensWithPrf(wrap, prfOutput, privatePkcs8) {
+    try {
+      return sameBytes(await unwrapWithPrf(wrap, prfOutput), bytesOf(privatePkcs8, 'Privater Schlüssel'));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Prüft vor dem Speichern, ob `wrap` mit diesem Wiederherstellungsschlüssel genau `privatePkcs8` ergibt. */
+  async function opensWithRecovery(wrap, code, privatePkcs8) {
+    try {
+      return sameBytes(await unwrapWithRecovery(wrap, code), bytesOf(privatePkcs8, 'Privater Schlüssel'));
+    } catch {
+      return false;
+    }
+  }
+
   globalThis.VcDokumente = Object.freeze({
     generateKeyPair,
     encryptFor,
@@ -244,6 +264,8 @@
     unwrapWithPrf,
     wrapWithRecovery,
     unwrapWithRecovery,
+    opensWithPrf,
+    opensWithRecovery,
     newRecoveryCode,
     normalizeRecoveryCode,
     toB64url,

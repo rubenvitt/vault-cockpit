@@ -8,10 +8,12 @@ import { encryptFor } from './crypto.js';
 /**
  * Eingang und Ablage der Dokumente (VCP-154), nur Dateien unter `dir`:
  *
- * - `eingang/<id>.json`: `{ id, name, type, size, uploaded, source, sealed }`,
- *   `sealed` = Original (Base64) mit dem Server-Secret versiegelt (`secretBox`,
- *   Kontext `dokument:<id>`). Claude liest es, bis es einsortiert oder verworfen
- *   ist; `purge` löscht, was älter als 14 Tage ist.
+ * - `eingang/<id>.meta.json`: `{ id, name, type, size, uploaded, source }`, nur
+ *   die Metadaten, damit das Auflisten keinen Inhalt lesen muss.
+ * - `eingang/<id>.json`: `{ id, sealed }`, `sealed` = Original (Base64) mit dem
+ *   Server-Secret versiegelt (`secretBox`, Kontext `dokument:<id>`). Claude liest
+ *   es, bis es einsortiert oder verworfen ist; `purge` löscht, was älter als
+ *   14 Tage ist (beide Dateien).
  * - `ablage/<id>.vcdok`: Umschlag aus dem Krypto-Modul, verschlüsselt mit dem
  *   öffentlichen Schlüssel aus dem Schlüsselbund. Öffnen kann ihn nur der Browser.
  *
@@ -25,8 +27,8 @@ export const INBOX_DAYS = 14;
 export const ALLOWED_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/webp', 'text/plain'];
 
 export class DocumentError extends Error {
-  constructor(message, status = 400, code = null) {
-    super(message);
+  constructor(message, status = 400, code = null, cause = undefined) {
+    super(message, cause === undefined ? undefined : { cause });
     this.status = status;
     if (code) this.code = code;
   }
@@ -91,6 +93,13 @@ export function createDocumentStore({ dir, secretBox, keyring, now = () => new D
   const inboxDir = join(dir, 'eingang');
   const sealedDir = join(dir, 'ablage');
   const inboxFile = (id) => join(inboxDir, `${checkId(id)}.json`);
+  const metaFile = (id) => join(inboxDir, `${checkId(id)}.meta.json`);
+  const removeInbox = (id) => {
+    const had = existsSync(inboxFile(id)) || existsSync(metaFile(id));
+    rmSync(inboxFile(id), { force: true });
+    rmSync(metaFile(id), { force: true });
+    return had;
+  };
   const sealedFile = (id) => join(sealedDir, `${checkId(id)}.vcdok`);
   const context = (id) => `dokument:${id}`;
   const newId = () => randomBytes(16).toString('hex');
@@ -103,9 +112,11 @@ export function createDocumentStore({ dir, secretBox, keyring, now = () => new D
 
   function readEntry(id) {
     const file = inboxFile(id);
-    if (!existsSync(file)) throw new DocumentError('Kein Upload mit dieser ID im Eingang.', 404);
+    if (!existsSync(file) || !existsSync(metaFile(id))) throw new DocumentError('Kein Upload mit dieser ID im Eingang.', 404);
     try {
-      return JSON.parse(readFileSync(file, 'utf8'));
+      const meta = JSON.parse(readFileSync(metaFile(id), 'utf8'));
+      const { sealed } = JSON.parse(readFileSync(file, 'utf8'));
+      return { ...meta, sealed };
     } catch {
       throw new DocumentError('Der Upload im Eingang ist nicht lesbar.', 500);
     }
@@ -118,24 +129,31 @@ export function createDocumentStore({ dir, secretBox, keyring, now = () => new D
     return { id, name, type, size: data.length };
   }
 
-  /** Dateien im Eingang als `{ id, file, entry }`; `entry` ist `null`, wenn die Datei nicht lesbar ist. */
+  /**
+   * Uploads im Eingang als `{ id, file, entry }` (eine Zeile je ID, auch wenn nur
+   * eine der beiden Dateien da ist); `entry` sind die Metadaten oder `null`, wenn
+   * sie fehlen oder nicht lesbar sind. Den Inhalt liest das nicht.
+   */
   function inboxFiles() {
     if (!existsSync(inboxDir)) return [];
-    const out = [];
+    const ids = new Set();
     for (const f of readdirSync(inboxDir)) {
-      const id = f.endsWith('.json') ? f.slice(0, -5) : null;
-      if (!isDocumentId(id)) continue;
-      const file = join(inboxDir, f);
-      let entry = null;
-      try {
-        entry = JSON.parse(readFileSync(file, 'utf8'));
-        if (entry?.id !== id) entry = null;
-      } catch {
-        entry = null;
-      }
-      out.push({ id, file, entry });
+      const id = f.replace(/(\.meta)?\.json$/, '');
+      if (id !== f && isDocumentId(id)) ids.add(id);
     }
-    return out;
+    return [...ids].map((id) => {
+      const file = existsSync(metaFile(id)) ? metaFile(id) : inboxFile(id);
+      let entry = null;
+      if (file === metaFile(id) && existsSync(inboxFile(id))) {
+        try {
+          entry = JSON.parse(readFileSync(file, 'utf8'));
+          if (entry?.id !== id) entry = null;
+        } catch {
+          entry = null;
+        }
+      }
+      return { id, file, entry };
+    });
   }
 
   function readInbox(id) {
@@ -159,7 +177,9 @@ export function createDocumentStore({ dir, secretBox, keyring, now = () => new D
         source: String(source ?? 'formular').slice(0, 40),
       };
       mkdirSync(inboxDir, { recursive: true, mode: 0o700 });
-      writePrivate(inboxFile(id), JSON.stringify({ ...entry, sealed: secretBox.seal(file.data.toString('base64'), context(id)) }));
+      // Erst der Inhalt, dann die Metadaten: gelistet wird nur, was vollständig ist.
+      writePrivate(inboxFile(id), JSON.stringify({ id, sealed: secretBox.seal(file.data.toString('base64'), context(id)) }));
+      writePrivate(metaFile(id), JSON.stringify(entry));
       return entry;
     },
 
@@ -176,10 +196,7 @@ export function createDocumentStore({ dir, secretBox, keyring, now = () => new D
 
     /** Upload löschen; `false`, wenn es ihn nicht (mehr) gibt. */
     discard(id) {
-      const file = inboxFile(id);
-      if (!existsSync(file)) return false;
-      rmSync(file, { force: true });
-      return true;
+      return removeInbox(checkId(id));
     },
 
     /** Upload mit dem öffentlichen Schlüssel verschlüsseln, unter derselben ID ablegen, Eingang löschen. */
@@ -188,7 +205,7 @@ export function createDocumentStore({ dir, secretBox, keyring, now = () => new D
       publicKey();
       const { meta, data } = readInbox(id);
       const result = await encryptTo(id, { name: meta.name, type: meta.type, data });
-      rmSync(inboxFile(id), { force: true });
+      removeInbox(id);
       return result;
     },
 
@@ -207,15 +224,23 @@ export function createDocumentStore({ dir, secretBox, keyring, now = () => new D
 
     hasSealed: (id) => isDocumentId(id) && existsSync(sealedFile(id)),
 
+    /** Abgelegtes Original löschen (Aufräumen nach gescheitertem Einsortieren); `false`, wenn es fehlte. */
+    removeSealed(id) {
+      const file = sealedFile(id);
+      if (!existsSync(file)) return false;
+      rmSync(file, { force: true });
+      return true;
+    },
+
     /** Uploads löschen, die älter als `maxAgeDays` sind (unlesbare nach Dateizeit); liefert die Anzahl. */
     purge(maxAgeDays = INBOX_DAYS) {
       const limit = now().getTime() - maxAgeDays * 24 * 60 * 60 * 1000;
       let removed = 0;
-      for (const { file, entry } of inboxFiles()) {
+      for (const { id, file, entry } of inboxFiles()) {
         let t = Date.parse(entry?.uploaded);
         if (!Number.isFinite(t)) t = statSync(file).mtimeMs;
         if (t < limit) {
-          rmSync(file, { force: true });
+          removeInbox(id);
           removed++;
         }
       }

@@ -18,6 +18,7 @@
   const opened = main.querySelector('[data-dok-opened]');
   const NEXT = 'cockpit-dokumente-meldung';
   const ID = /^[0-9a-f]{32}$/;
+  const VERIFY_FAILED = 'Die Prüfung des Schlüssels ist fehlgeschlagen: Der verpackte Schlüssel ließ sich nicht wieder öffnen. Es wurde nichts gespeichert. Bitte noch einmal versuchen, notfalls mit einem anderen Passkey.';
   const PRF_MISSING = 'Dieser Passkey unterstützt keine Schlüsselableitung (PRF). Nimm einen anderen, etwa den iCloud-Schlüsselbund ab iOS 18 bzw. macOS 15, den Google-Passwortmanager oder einen aktuellen YubiKey. Es wurde nichts gespeichert.';
 
   /** Privater Schlüssel, nur hier im Speicher. */
@@ -100,9 +101,11 @@
   };
 
   /**
-   * Neuen Passkey mit PRF anlegen; liefert `{ credentialId, prfSalt, prf }`.
-   * Manche Geräte geben die PRF-Ausgabe erst beim Anmelden heraus, dann folgt
-   * gleich ein `get` mit demselben Salt.
+   * Neuen Passkey mit PRF anlegen; liefert `{ credentialId, prfSalt, prf, prfAtCreate }`.
+   * Danach folgt immer ein `get` mit demselben Salt: Manche Geräte geben die
+   * PRF-Ausgabe erst beim Anmelden heraus, und entsperrt wird später auch per
+   * `get`. `prf` ist die Ausgabe aus dem `get`, `prfAtCreate` die aus dem
+   * Anlegen (oder `null`).
    */
   async function createPasskey(label) {
     requirePasskeys();
@@ -124,22 +127,33 @@
     if (!cred) throw new Error('Kein Passkey angelegt.');
     const prf = cred.getClientExtensionResults?.()?.prf;
     if (!prf || prf.enabled === false) throw new Error(PRF_MISSING);
-    let output = prfOf(cred);
-    if (!output) {
-      say('Passkey angelegt. Bitte noch einmal bestätigen, damit der Schlüssel entsteht …');
-      const got = await navigator.credentials.get({
-        publicKey: {
-          challenge: random(32),
-          rpId: location.hostname,
-          allowCredentials: [{ type: 'public-key', id: cred.rawId }],
-          userVerification: 'required',
-          extensions: { prf: { eval: { first: prfSalt } } },
-        },
-      });
-      output = prfOf(got);
-      if (!output) throw new Error(PRF_MISSING);
-    }
-    return { credentialId: C.toB64url(bytes(cred.rawId)), prfSalt: C.toB64url(prfSalt), prf: output };
+    const atCreate = prfOf(cred);
+    say('Passkey angelegt. Bitte noch einmal bestätigen, damit der Schlüssel geprüft wird …');
+    const got = await navigator.credentials.get({
+      publicKey: {
+        challenge: random(32),
+        rpId: location.hostname,
+        allowCredentials: [{ type: 'public-key', id: cred.rawId }],
+        userVerification: 'required',
+        extensions: { prf: { eval: { first: prfSalt } } },
+      },
+    });
+    const output = prfOf(got);
+    if (!output) throw new Error(PRF_MISSING);
+    return { credentialId: C.toB64url(bytes(cred.rawId)), prfSalt: C.toB64url(prfSalt), prf: output, prfAtCreate: atCreate };
+  }
+
+  /**
+   * Privaten Schlüssel für einen neuen Passkey verpacken und prüfen, dass die
+   * PRF-Ausgabe aus dem `get` (wie beim Entsperren) ihn wieder öffnet. Weicht
+   * die Ausgabe vom Anlegen ab, gilt die aus dem `get`.
+   */
+  async function verifiedPrfWrap(privatePkcs8, pk) {
+    let wrap = await C.wrapWithPrf(privatePkcs8, pk.prfAtCreate ?? pk.prf);
+    if (await C.opensWithPrf(wrap, pk.prf, privatePkcs8)) return wrap;
+    wrap = await C.wrapWithPrf(privatePkcs8, pk.prf);
+    if (await C.opensWithPrf(wrap, pk.prf, privatePkcs8)) return wrap;
+    throw new Error(VERIFY_FAILED);
   }
 
   function setUnlocked(on) {
@@ -258,12 +272,17 @@
     const pk = await createPasskey(label);
     const pair = await C.generateKeyPair();
     const code = C.newRecoveryCode();
+    say('Schlüssel wird geprüft …');
+    // Vor dem Speichern beide Wege einmal öffnen: Passkey (PRF aus dem get) und Wiederherstellungsschlüssel.
+    const passkeyWrap = await verifiedPrfWrap(pair.privatePkcs8, pk);
+    const recoveryWrap = await C.wrapWithRecovery(pair.privatePkcs8, code);
+    if (!(await C.opensWithRecovery(recoveryWrap, code, pair.privatePkcs8))) throw new Error(VERIFY_FAILED);
     const body = {
       version: 1,
       publicKey: pair.publicJwk,
       wraps: [
-        { kind: 'passkey', label, credentialId: pk.credentialId, prfSalt: pk.prfSalt, ...(await C.wrapWithPrf(pair.privatePkcs8, pk.prf)) },
-        { kind: 'recovery', ...(await C.wrapWithRecovery(pair.privatePkcs8, code)) },
+        { kind: 'passkey', label, credentialId: pk.credentialId, prfSalt: pk.prfSalt, ...passkeyWrap },
+        { kind: 'recovery', ...recoveryWrap },
       ],
     };
     pending = { body, privatePkcs8: pair.privatePkcs8 };
@@ -308,7 +327,7 @@
     const key = await unlock();
     say(`Neuen Passkey „${label}“ anlegen …`);
     const pk = await createPasskey(label);
-    const wrap = await C.wrapWithPrf(key, pk.prf);
+    const wrap = await verifiedPrfWrap(key, pk);
     button.disabled = true;
     const data = await api('/dokumente/schluessel/passkey', { method: 'POST', body: { label, credentialId: pk.credentialId, prfSalt: pk.prfSalt, ...wrap } });
     sayAfterReload(data.message);

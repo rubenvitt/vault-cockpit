@@ -18,7 +18,8 @@ import { noteFileName } from '../vault/edit.js';
  *   3. Fristen als Zunder-Aufgaben (`clientRef dokument:<id>:<n>`, idempotent),
  *   4. Aufgaben-Kennungen in die Notiz schreiben.
  * Scheitert 2., liegt das Original schon verschlüsselt; die Meldung nennt die
- * ID, mit der sich erneut einsortieren lässt. Fehler bei 3./4. sind Hinweise
+ * ID, mit der sich erneut einsortieren lässt (bei `fileDirect` wird das
+ * Original stattdessen wieder gelöscht). Fehler bei 3./4. sind Hinweise
  * (`warnings`), die Notiz bleibt.
  */
 
@@ -230,6 +231,8 @@ export function createDocumentService({
           `Das Original ist verschlüsselt abgelegt (Dokument-ID ${id}), aber die Notiz wurde nicht angelegt: ${err.message}. ` +
             `Mit dokument_einsortieren und derselben ID erneut versuchen.`,
           500,
+          'NOTE_FAILED',
+          err,
         );
       }
 
@@ -292,7 +295,18 @@ export function createDocumentService({
       const file = checkUpload({ name, type, data });
       if (!keyring?.isSetUp()) throw new DocumentError('Zuerst unter /dokumente einen Passkey einrichten.', 409, 'NO_KEYRING');
       const { id } = await store.storeDirect(file);
-      return this.file(id, input);
+      try {
+        return await this.file(id, input);
+      } catch (err) {
+        // Ohne Notiz fände niemand das Original wieder: wegräumen statt verwaisen lassen.
+        try {
+          store.removeSealed(id);
+        } catch (cleanup) {
+          logger.warn?.(`Dokumente: verschlüsseltes Original ${id} nicht entfernt (${cleanup.message}).`);
+        }
+        const reason = err.cause?.message ?? err.message;
+        throw new DocumentError(`Die Notiz wurde nicht angelegt (${reason}); es ist nichts gespeichert. Bitte noch einmal versuchen.`, 500);
+      }
     },
 
     /**

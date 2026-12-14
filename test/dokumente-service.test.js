@@ -297,6 +297,20 @@ test('Dokumente-Dienst: direkt verschlüsseln braucht den Schlüsselbund', async
   await assert.rejects(service.fileDirect({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x'), title: 'A', folder: 'Dokumente' }), /Passkey einrichten/);
 });
 
+test('Dokumente-Dienst: direkt verschlüsseln, Notiz scheitert → Original wieder gelöscht', async () => {
+  const { dir, editor, store, service } = await setup({ zunder: null });
+  editor.create = () => {
+    throw new Error('Platte voll');
+  };
+  await assert.rejects(
+    service.fileDirect({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x'), title: 'Reisepass', folder: 'Bereiche/Arbeitnehmer/Dokumente' }),
+    (err) => err.status === 500 && /Notiz.*nicht angelegt.*Platte voll/.test(err.message) && !/dokument_einsortieren|[0-9a-f]{32}/.test(err.message),
+  );
+  const ablage = join(dir, 'ablage');
+  assert.deepEqual(existsSync(ablage) ? readdirSync(ablage) : [], [], 'kein verwaistes Original');
+  assert.deepEqual(store.listInbox(), []);
+});
+
 test('Dokumente-Dienst: abgelegte Dokumente mit nächster Frist', async () => {
   const { store, service } = await setup({ zunder: null });
   const a = store.addToInbox({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x') });

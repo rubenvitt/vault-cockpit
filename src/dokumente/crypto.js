@@ -15,6 +15,8 @@ export const {
   unwrapWithPrf,
   wrapWithRecovery,
   unwrapWithRecovery,
+  opensWithPrf,
+  opensWithRecovery,
   newRecoveryCode,
   normalizeRecoveryCode,
   toB64url,

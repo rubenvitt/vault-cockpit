@@ -83,7 +83,7 @@ test('Dokument-Notiz: ohne Fristen kein Abschnitt, Tags nur dokument', () => {
 });
 
 test('YAML-Quoting: Sonderzeichen, Leerzeichen, Schlüsselwörter, Zahlen als Text', () => {
-  for (const s of ['a: b', 'a #b', '[x]', '{x}', 'a, b', '&a', '*a', '!a', 'a | b', '>a', "it's", 'sag "hi"', '50%', '@x', '`x`', ' x', 'x ', 'yes', 'No', 'null', '~', '2025', '1.5', '-x', '', '2025-13-01']) {
+  for (const s of ['a: b', 'a #b', '[x]', '{x}', 'a, b', '&a', '*a', '!a', 'a | b', '>a', "it's", '50%', '@x', '`x`', ' x', 'x ', 'yes', 'No', 'null', '~', '2025', '1.5', '-x', '', '2025-13-01']) {
     const y = yamlScalar(s);
     assert.ok(y.startsWith('"'), `${JSON.stringify(s)} → ${y}`);
     assert.equal(JSON.parse(y), s);
@@ -93,6 +93,22 @@ test('YAML-Quoting: Sonderzeichen, Leerzeichen, Schlüsselwörter, Zahlen als Te
   assert.equal(yamlScalar(false), 'false');
   assert.throws(() => yamlScalar('a\nb'), NoteError);
   assert.throws(() => yamlScalar(Number.NaN), NoteError);
+});
+
+test('YAML-Quoting: " und \\ kommen über den Vault-Parser lesbar zurück', () => {
+  const md = renderDocumentNote({
+    ...base,
+    title: 'Vertrag "Plus" \\ Test',
+    fields: { hinweis: 'sag "hi" und \'tschüss\'', pfad: 'C:\\Daten' },
+    deadlines: [{ date: '2027-01-01', title: 'Frist "A"' }],
+  });
+  const { frontmatter } = parseNote(md);
+  assert.equal(frontmatter.title, 'Vertrag "Plus" \\ Test');
+  assert.equal(frontmatter.pfad, 'C:\\Daten');
+  // Mit ' und " zugleich: " wird zu ', damit kein Escape nötig ist.
+  assert.equal(frontmatter.hinweis, "sag 'hi' und 'tschüss'");
+  assert.equal(parseDeadlines(md)[0].title, 'Frist "A"');
+  assert.equal(yamlScalar('sag "hi"'), `'sag "hi"'`);
 });
 
 test('Dokument-Notiz: reservierte und ungültige Feldnamen, Zeilenumbrüche', () => {
