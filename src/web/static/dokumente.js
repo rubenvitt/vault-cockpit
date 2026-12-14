@@ -103,7 +103,9 @@
   };
 
   /**
-   * Neuen Passkey mit PRF anlegen; liefert `{ label, credentialId, rawId, prfSalt, prfAtCreate }`.
+   * Neuen Passkey mit PRF anlegen; liefert `{ label, credentialId, rawId, prfSalt }`.
+   * Beim Anlegen nur `prf: {}` ohne `eval`: Die 1Password-Erweiterung bricht
+   * sonst mit „save-passkey-failed“ ab. Die PRF-Ausgabe kommt aus dem `get`.
    * Bestätigt wird er mit `confirmPasskey` in einem eigenen Klick: Chrome lehnt
    * einen zweiten WebAuthn-Aufruf ab, solange die Seite nach dem ersten Dialog
    * keinen Fokus hat, Safari ohne neue Nutzergeste.
@@ -122,20 +124,18 @@
         ],
         authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
         excludeCredentials: (keyring?.passkeys ?? []).map((p) => ({ type: 'public-key', id: C.fromB64url(p.credentialId) })),
-        extensions: { prf: { eval: { first: prfSalt } } },
+        extensions: { prf: {} },
       },
     });
     if (!cred) throw new Error('Kein Passkey angelegt.');
-    const prf = cred.getClientExtensionResults?.()?.prf;
-    if (!prf || prf.enabled === false) throw new Error(PRF_MISSING);
-    return { label, credentialId: C.toB64url(bytes(cred.rawId)), rawId: cred.rawId, prfSalt, prfAtCreate: prfOf(cred) };
+    // Nur ein ausdrückliches Nein gilt; fehlt `enabled`, entscheidet das `get`.
+    if (cred.getClientExtensionResults?.()?.prf?.enabled === false) throw new Error(PRF_MISSING);
+    return { label, credentialId: C.toB64url(bytes(cred.rawId)), rawId: cred.rawId, prfSalt };
   }
 
   /**
-   * Angelegten Passkey per `get` mit demselben Salt bestätigen: Manche Geräte
-   * geben die PRF-Ausgabe erst beim Anmelden heraus, und entsperrt wird später
-   * auch per `get`. Liefert `{ credentialId, prfSalt, prf, prfAtCreate }`,
-   * `prf` aus dem `get`, `prfAtCreate` aus dem Anlegen (oder `null`).
+   * Angelegten Passkey per `get` mit seinem Salt bestätigen, genau wie beim
+   * Entsperren. Liefert `{ credentialId, prfSalt, prf }`.
    */
   async function confirmPasskey(pk) {
     const got = await navigator.credentials.get({
@@ -149,7 +149,7 @@
     });
     const output = prfOf(got);
     if (!output) throw new Error(PRF_MISSING);
-    return { credentialId: pk.credentialId, prfSalt: C.toB64url(pk.prfSalt), prf: output, prfAtCreate: pk.prfAtCreate };
+    return { credentialId: pk.credentialId, prfSalt: C.toB64url(pk.prfSalt), prf: output };
   }
 
   /** Nach dem Anlegen: Knopf wird zum Bestätigen, die Seite wartet auf den zweiten Klick. */
@@ -160,13 +160,10 @@
 
   /**
    * Privaten Schlüssel für einen neuen Passkey verpacken und prüfen, dass die
-   * PRF-Ausgabe aus dem `get` (wie beim Entsperren) ihn wieder öffnet. Weicht
-   * die Ausgabe vom Anlegen ab, gilt die aus dem `get`.
+   * PRF-Ausgabe aus dem `get` (wie beim Entsperren) ihn wieder öffnet.
    */
   async function verifiedPrfWrap(privatePkcs8, pk) {
-    let wrap = await C.wrapWithPrf(privatePkcs8, pk.prfAtCreate ?? pk.prf);
-    if (await C.opensWithPrf(wrap, pk.prf, privatePkcs8)) return wrap;
-    wrap = await C.wrapWithPrf(privatePkcs8, pk.prf);
+    const wrap = await C.wrapWithPrf(privatePkcs8, pk.prf);
     if (await C.opensWithPrf(wrap, pk.prf, privatePkcs8)) return wrap;
     throw new Error(VERIFY_FAILED);
   }
