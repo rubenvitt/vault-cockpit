@@ -139,9 +139,10 @@ export function createZunderClient({ url, token, fetch = globalThis.fetch, timeo
      * Kennt Zunder ihn schon, legt es nichts an und liefert die zuerst
      * angelegte Aufgabe. Dann kommen zusätzlich `existing: true`, `task` (die
      * Aufgabe, wie sie jetzt in Zunder liegt) und `deleted: true`, falls sie
-     * inzwischen gelöscht ist.
+     * inzwischen gelöscht ist. `recurrence` (braucht `due`) macht sie wiederkehrend,
+     * z. B. `{ every: 1, unit: 'year', from: 'due' }`.
      */
-    async createTask({ title, description, vaultLinks, due = null, location = null, phoenix = null, clientRef = null }) {
+    async createTask({ title, description, vaultLinks, due = null, location = null, phoenix = null, clientRef = null, recurrence = null }) {
       const args = { title: clampTitle(title) };
       if (description) args.description = description;
       if (vaultLinks?.length) args.vault_links = vaultLinks;
@@ -149,6 +150,7 @@ export function createZunderClient({ url, token, fetch = globalThis.fetch, timeo
       if (location) args.location = location;
       if (phoenix) args.phoenix = phoenix;
       if (clientRef) args.client_ref = clientRef;
+      if (recurrence) args.recurrence = recurrence;
       const out = await callTool('create_task', args);
       const task = out?.task;
       if (!task?.id) throw new Error('Zunder hat keine Aufgabe zurückgegeben');

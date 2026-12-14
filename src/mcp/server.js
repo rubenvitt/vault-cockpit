@@ -57,6 +57,8 @@ export function createVaultMcpHandler({
   layoutHint = null,
   // false: vertrauliche Ordner bleiben zu, auch wenn ein Aufruf sie verlangt (Agent des Cockpits, src/lesen/einpflanzen.js).
   allowSensitive = true,
+  // Dokumente (src/dokumente/service.js); ohne gibt es keine dokument_*-Werkzeuge (etwa beim Agenten des Cockpits).
+  documents = null,
 }) {
   const sensitive = (v) => allowSensitive && v === true;
   return createMcpHandler((ctx) => {
@@ -445,6 +447,137 @@ export function createVaultMcpHandler({
       edit((args) => moveNote({ index, editor, policy }, { path: args.path, folder: args.folder, name: args.name ?? null, update_links: args.update_links === true }), 'Die Notiz wurde nicht verschoben'),
     );
 
+    if (documents) registerDocumentTools(server, documents, scopes);
+
     return server;
   });
+}
+
+const DOC_ID = z.string().describe('ID des Uploads aus dokument_eingang (32 Hex-Zeichen).');
+
+/**
+ * Dokumente (VCP-154): alle Werkzeuge unter vault:edit, auch die lesenden,
+ * weil der Eingang vertrauliche Unterlagen im Klartext enthält.
+ */
+function registerDocumentTools(server, documents, scopes) {
+  const guarded = (run, failure) => async (args) => {
+    if (!scopes.includes('vault:edit')) return fail(EDIT_SCOPE_MISSING);
+    try {
+      return await run(args);
+    } catch (err) {
+      return fail(`${failure}: ${err.message}`);
+    }
+  };
+
+  server.registerTool(
+    'dokument_eingang',
+    {
+      title: 'Dokumente im Eingang',
+      description:
+        'Listet hochgeladene Dokumente (Verträge, Versicherungen, Gehaltsnachweise, Bescheide …), die noch einsortiert werden müssen: ' +
+        'id, Name, Typ, Größe, Alter in Tagen und wann sie automatisch gelöscht werden (nach 14 Tagen). keyring sagt, ob der ' +
+        'Schlüsselbund eingerichtet ist; ohne ihn lässt sich nichts einsortieren (Hinweis an den Nutzer: unter /dokumente einen Passkey einrichten). ' +
+        'Ablauf: dokument_eingang → dokument_lesen → passenden Ordner mit vault_list suchen → dokument_einsortieren. ' +
+        'Fragen zu bereits einsortierten Dokumenten beantworten die Notizen: vault_search mit type "dokument".',
+      inputSchema: {},
+      annotations: READ_ONLY,
+    },
+    guarded(async () => ok(documents.inbox()), 'Der Eingang ist nicht lesbar'),
+  );
+
+  server.registerTool(
+    'dokument_lesen',
+    {
+      title: 'Dokument aus dem Eingang lesen',
+      description:
+        'Liefert den Inhalt eines Uploads aus dem Eingang: bei PDFs und Textdateien den Text (lange Dokumente in Stücken: ' +
+        'mit "offset" = "next" weiterlesen, bis next null ist), bei JPEG/PNG/WebP das Bild selbst. Gescannte PDFs ohne Textebene ' +
+        'und HEIC-Bilder liefern nur einen Hinweis; dann den Nutzer nach den Kerninfos fragen. Danach mit dokument_einsortieren ablegen.',
+      inputSchema: {
+        id: DOC_ID,
+        offset: z.number().int().min(0).optional().describe('Zeichenversatz zum Weiterlesen (Wert von "next").'),
+      },
+      annotations: READ_ONLY,
+    },
+    guarded(async (args) => {
+      const r = await documents.read(args.id, { offset: args.offset ?? 0 });
+      if (!r.image) return ok(r);
+      const { image, ...meta } = r;
+      return {
+        content: [
+          { type: 'image', data: image.data, mimeType: image.mimeType },
+          { type: 'text', text: JSON.stringify(meta, null, 2) },
+        ],
+        structuredContent: meta,
+      };
+    }, 'Das Dokument ist nicht lesbar'),
+  );
+
+  server.registerTool(
+    'dokument_einsortieren',
+    {
+      title: 'Dokument einsortieren',
+      description:
+        'Sortiert ein gelesenes Dokument ein: Das Original wird mit dem Schlüssel des Nutzers verschlüsselt (danach kann es nur noch ' +
+        'Ruben im Cockpit mit seinem Passkey öffnen), es entsteht eine Notiz mit type "dokument" im gewählten Ordner, und jede Frist wird ' +
+        'eine Zunder-Aufgabe. Ordner: vorher mit vault_list den passenden Lebensbereich finden und dort den Unterordner "Dokumente" nehmen ' +
+        '(z. B. "<Bereich>/Dokumente"); er wird bei Bedarf angelegt. Vertrauliche und Readwise-Ordner sind gesperrt. ' +
+        'summary: die Kerninfos als knappe Fakten in Markdown (Stichpunkte), so konkret, dass spätere Fragen allein aus der Notiz ' +
+        'beantwortet werden können: Beträge, Daten, Laufzeiten, Kündigungsfristen, Grenzen wie Kilometer pro Jahr, Vertragsnummern, ' +
+        'Ansprechpartner, Sonderregeln. Keine Vermutungen. fields: wenige flache Eckdaten fürs Frontmatter (z. B. vertragspartner, ' +
+        'gueltig_ab, gueltig_bis, betrag_monat). deadlines: echte Fristen (Kündigung, Ablauf, jährliche Prüfung) mit lead_days als ' +
+        'Vorlauf, damit die Aufgabe rechtzeitig fällig ist (z. B. 30 Tage vor einer Kündigungsfrist); repeat für wiederkehrende. ' +
+        'Ersetzt das Dokument ein älteres (neuer Gehaltsnachweis, Nachtrag), replaces auf die alte Notiz setzen. ' +
+        'Die Antwort nennt Notizpfad, angelegte Aufgaben und Hinweise (warnings), etwa wenn Zunder nicht erreichbar war.',
+      inputSchema: {
+        id: DOC_ID,
+        title: z.string().describe('Sprechender Titel, z. B. "Leasingvertrag Dienstwagen"; wird auch Dateiname.'),
+        folder: z.string().describe('Zielordner relativ zur Vault-Wurzel, z. B. "<Lebensbereich>/Dokumente".'),
+        category: z.string().describe('Art des Dokuments, kurz und klein, z. B. "vertrag", "versicherung", "gehalt", "bescheid", "rechnung".'),
+        area: z.string().optional().describe('Lebensbereich, z. B. "Arbeitnehmer"; steht im Frontmatter und legt die Zunder-Aufgaben in den gleichnamigen Bereich.'),
+        fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional()
+          .describe('Flache Eckdaten fürs Frontmatter; Schlüssel nur a–z, 0–9 und _ (z. B. {"vertragspartner": "ALD", "km_pro_jahr": 25000}).'),
+        summary: z.string().describe('Kerninfos als Markdown-Stichpunkte mit konkreten Zahlen, Daten und Regeln.'),
+        deadlines: z.array(z.object({
+          date: z.string().describe('Datum der Frist, JJJJ-MM-TT.'),
+          title: z.string().describe('Was fällig ist, z. B. "Kündigungsfrist Leasing".'),
+          lead_days: z.number().int().min(0).max(365).optional().describe('Vorlauf in Tagen: die Aufgabe ist so viele Tage vorher fällig. Standard 0.'),
+          repeat: z.enum(['jaehrlich', 'monatlich']).optional().describe('Für wiederkehrende Fristen.'),
+        })).max(20).optional().describe('Fristen; jede wird eine Zunder-Aufgabe.'),
+        tags: z.array(z.string()).optional().describe('Weitere Tags ohne Raute; "dokument" kommt immer dazu.'),
+        replaces: z.string().optional().describe('Notiz, die dieses Dokument ablöst, z. B. "[[Gehaltsnachweis 2025-11]]".'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    guarded(async (args) => {
+      const { id, ...input } = args;
+      return ok(await documents.file(id, input));
+    }, 'Das Dokument wurde nicht einsortiert'),
+  );
+
+  server.registerTool(
+    'dokument_verwerfen',
+    {
+      title: 'Dokument verwerfen',
+      description: 'Löscht einen Upload aus dem Eingang, ohne ihn abzulegen (Fehlupload, Duplikat). Nur auf Wunsch des Nutzers.',
+      inputSchema: { id: DOC_ID },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    guarded(async (args) => ok(documents.discard(args.id)), 'Der Upload wurde nicht verworfen'),
+  );
+
+  server.registerTool(
+    'dokument_fristen',
+    {
+      title: 'Fristen aus Dokumenten',
+      description:
+        'Kommende Fristen aus allen Dokument-Notizen (type "dokument"), nach Datum sortiert, ab heute; wiederkehrende mit ihrem ' +
+        'nächsten Termin. Mit until nur bis zu diesem Datum. Je Frist: Datum, Titel, Zunder-Aufgabe, Notizpfad und Dokument.',
+      inputSchema: {
+        until: z.string().optional().describe('Letztes Datum (einschließlich), JJJJ-MM-TT, z. B. für „was steht in den nächsten 3 Monaten an“.'),
+      },
+      annotations: READ_ONLY,
+    },
+    guarded(async (args) => ok(documents.deadlines({ until: args.until ?? null })), 'Die Fristen sind nicht lesbar'),
+  );
 }

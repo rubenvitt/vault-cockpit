@@ -3,7 +3,7 @@ import { createApp } from './http/app.js';
 import { createTokenVerifier } from './oauth/verifier.js';
 import { createPrincipalCache } from './oauth/principal-cache.js';
 import { createIndexManager } from './vault/manager.js';
-import { loadPolicy } from './vault/policy.js';
+import { loadPolicy, assertNoteFolder } from './vault/policy.js';
 import { createCapture } from './vault/capture.js';
 import { createEditor } from './vault/edit.js';
 import { createSyncSwitch } from './sync/index.js';
@@ -27,6 +27,9 @@ import { createTokenStore } from './cockpit/tokens.js';
 import { createBackup } from './cockpit/backup.js';
 import { createReadingStore } from './lesen/store.js';
 import { createSecretBox } from './cockpit/secret-box.js';
+import { createKeyring } from './dokumente/keyring.js';
+import { createDocumentStore } from './dokumente/store.js';
+import { createDocumentService } from './dokumente/service.js';
 import { readingRoutes } from './lesen/http.js';
 import { createFeedPoller } from './lesen/feeds.js';
 import { createJevDecider, createFeedTriage } from './lesen/jev.js';
@@ -252,9 +255,10 @@ const syncHttp = createSyncHttp({ tokens: apiTokens, journal: () => sync.journal
 // unter /data. Lässt sich nicht neu bauen, gehört deshalb in die Sicherung.
 // Zugangsdaten privater Feeds liegen darin verschlüsselt, mit einem eigenen,
 // beim ersten Start erzeugten Schlüssel (`credentials-key`, ebenfalls in der Sicherung).
+const credentialsBox = createSecretBox(loadOrCreateSecret(join(dirname(COCKPIT_SETTINGS_FILE), 'credentials-key')));
 const reading = createReadingStore({
   path: join(dirname(COCKPIT_SETTINGS_FILE), 'lesestapel.db'),
-  secrets: createSecretBox(loadOrCreateSecret(join(dirname(COCKPIT_SETTINGS_FILE), 'credentials-key'))),
+  secrets: credentialsBox,
 });
 // Feeds (VCP-78): jede Minute nachsehen, welche dran sind; jeder Feed hat seinen
 // eigenen Abstand (Standard 30 min), Fehler verlängern ihn.
@@ -443,8 +447,7 @@ const episodes = createEpisodes({
   writer: createClaudeWriter({ model: () => cockpitSettings.get().episodes.model }),
   // Wie beim Exporter: nicht in vertrauliche, ausgeschlossene oder Readwise-Ordner. Scheitert es, läuft die Folge ohne Transkript.
   createNote: (input) => {
-    const probe = `${String(input.folder ?? '').replace(/\/+$/, '')}/_.md`;
-    if (POLICY.isExcluded(probe) || POLICY.sensitivityOf(probe) || POLICY.classify(probe) !== 'core') throw new Error(`„${input.folder}“ ist vertraulich, ausgeschlossen oder Readwise`);
+    assertNoteFolder(POLICY, input.folder);
     return editor.create(input);
   },
   sourceNote: (docId) => readingExport.notePath(docId),
@@ -504,16 +507,41 @@ const vaultChat = createVaultChat({
   inbox: ({ title, text }) => cockpitActions.capture({ title, text: /^\s*[!>]/.test(text) ? `\u200b${text}` : text }),
   task: (text) => cockpitActions.capture({ text }),
   editor,
-  canCreate: (folder) => {
-    const probe = `${String(folder ?? '').replace(/\/+$/, '')}/_.md`;
-    if (POLICY.isExcluded(probe) || POLICY.sensitivityOf(probe) || POLICY.classify(probe) !== 'core') throw new Error(`„${folder}“ ist vertraulich, ausgeschlossen oder Readwise`);
-  },
+  canCreate: (folder) => assertNoteFolder(POLICY, folder),
   tz: () => cockpitSettings.get().tz,
 });
 
 // Vault-Notizen ansehen und verarbeiten, über denselben Editor wie vault_edit;
 // Bilder aus dem Vault und ähnliche Notizen für die Vorschau.
 const noteDesk = createNoteDesk({ index, editor, policy: POLICY, settings: cockpitSettings, vaultPath: VAULT_PATH, semantic: currentSemantic });
+
+// Dokumente (VCP-154): Eingang mit dem Schlüssel aus `credentials-key` versiegelt,
+// Originale nach dem Einsortieren nur noch mit dem öffentlichen Schlüssel aus dem
+// Schlüsselbund verschlüsselt (öffnen kann sie nur der Browser mit Passkey).
+// Die MCP-Werkzeuge bekommt nur der Connector, nicht der Agent des Cockpits.
+const DATA_DIR = dirname(COCKPIT_SETTINGS_FILE);
+const documentKeyring = createKeyring({ file: join(DATA_DIR, 'dokumente-schluessel.json') });
+const documentStore = createDocumentStore({ dir: join(DATA_DIR, 'dokumente'), secretBox: credentialsBox, keyring: documentKeyring });
+const documents = createDocumentService({
+  store: documentStore,
+  keyring: documentKeyring,
+  editor,
+  policy: POLICY,
+  index,
+  zunder,
+  publicUrl: PUBLIC_URL,
+  tz: () => cockpitSettings.get().tz,
+});
+const purgeDocuments = () => {
+  try {
+    const n = documentStore.purge();
+    if (n) console.log(`Dokumente: ${n} ${n === 1 ? 'Upload' : 'Uploads'} älter als 14 Tage aus dem Eingang gelöscht`);
+  } catch (err) {
+    console.error(`Dokumente: Aufräumen des Eingangs fehlgeschlagen: ${err.message}`);
+  }
+};
+purgeDocuments();
+setInterval(purgeDocuments, 60 * 60_000).unref();
 
 // Web-Cockpit (Schritt 3): Wochenansicht mit eigenem Browser-Login. Aus, bis
 // WEB_CLIENT_ID gesetzt ist.
@@ -626,6 +654,7 @@ const mcpHttp = createVaultMcpHandler({
   },
   captureFolder: CAPTURE_FOLDER,
   layoutHint: POLICY.layoutHint,
+  documents,
   // Synchron: die Prüfung ist in der HTTP-Schicht bereits gelaufen.
   verifyToken: (token) => principals.get(token),
 });
