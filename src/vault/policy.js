@@ -52,3 +52,15 @@ export function loadPolicy(file, { logger = console } = {}) {
   }
   return compilePolicy(JSON.parse(readFileSync(file, 'utf8')));
 }
+
+/**
+ * Darf in `folder` eine neue eigene Notiz entstehen? Dieselbe Prüfung wie beim
+ * Anlegen aus Folgen, Fragen und Dokumenten: nicht vertraulich, nicht
+ * ausgeschlossen, keine Readwise-Ablage. Wirft sonst einen Fehler.
+ */
+export function assertNoteFolder(policy, folder) {
+  const probe = `${String(folder ?? '').replace(/\/+$/, '')}/_.md`;
+  if (policy.isExcluded(probe) || policy.sensitivityOf(probe) || policy.classify(probe) !== 'core') {
+    throw new Error(`„${folder}“ ist vertraulich, ausgeschlossen oder Readwise`);
+  }
+}

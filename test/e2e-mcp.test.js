@@ -13,11 +13,16 @@ import { createJournal } from '../src/journal/journal.js';
 import { toWebRequest, writeWebResponse } from '../src/http/bridge.js';
 import { createGraph } from '../src/graph/graph.js';
 import { compilePolicy } from '../src/vault/policy.js';
+import { createSecretBox } from '../src/cockpit/secret-box.js';
+import { createKeyring } from '../src/dokumente/keyring.js';
+import { createDocumentStore } from '../src/dokumente/store.js';
+import { createDocumentService } from '../src/dokumente/service.js';
+import { generateKeyPair, wrapWithPrf, wrapWithRecovery, toB64url, newRecoveryCode } from '../src/dokumente/crypto.js';
 
 const PUBLIC_URL = 'https://mcp.rubeen.dev';
 const RESOURCE = `${PUBLIC_URL}/mcp`;
 
-let root, server, base, readToken, captureToken, editToken, principals, index;
+let root, server, base, readToken, captureToken, editToken, principals, index, docStore, zunderCalls, plainHandler;
 
 function issue(scopes, token) {
   principals.put(token, { subject: 'ruben', scopes, aud: RESOURCE, expiresAt: Math.floor(Date.now() / 1000) + 600 });
@@ -39,12 +44,35 @@ before(async () => {
   editToken = issue(['vault:read', 'vault:edit'], 'token-mit-edit');
   issue(['vault:capture'], 'token-nur-capture');
 
+  // Dokumente mit echtem Schlüsselbund und Zunder-Attrappe.
+  const { publicJwk, privatePkcs8 } = await generateKeyPair();
+  const rand = (n) => toB64url(crypto.getRandomValues(new Uint8Array(n)));
+  const keyring = createKeyring({});
+  keyring.setup({
+    publicKey: publicJwk,
+    wraps: [
+      { kind: 'passkey', label: 'Test', credentialId: rand(16), prfSalt: rand(32), ...(await wrapWithPrf(privatePkcs8, crypto.getRandomValues(new Uint8Array(32)))) },
+      { kind: 'recovery', ...(await wrapWithRecovery(privatePkcs8, newRecoveryCode())) },
+    ],
+  });
+  docStore = createDocumentStore({ dir: mkdtempSync(join(tmpdir(), 'vault-e2e-dok-')), secretBox: createSecretBox('s'.repeat(40)), keyring });
+  zunderCalls = [];
+  const fakeZunder = {
+    listStructure: async () => [{ id: 'a1', name: 'Finanzen', projects: [] }],
+    createTask: async (args) => (zunderCalls.push(args), { id: 't1', ref: 'FIN-1', url: 'https://zunder.example/#/aufgabe/t1' }),
+  };
+  const editor = createEditor({ vaultPath: root, index });
+  const policy = compilePolicy({ sensitive: { 'areas/Gesundheit': 'gesundheit' } });
+  const documents = createDocumentService({ store: docStore, keyring, editor, policy, index, zunder: () => fakeZunder, publicUrl: PUBLIC_URL, logger: { warn() {} } });
+  plainHandler = createVaultMcpHandler({ index, capture: null, editor, policy, verifyToken: (token) => principals.get(token) });
+
   const mcpHttp = createVaultMcpHandler({
     index,
     capture,
-    editor: createEditor({ vaultPath: root, index }),
+    documents,
+    editor,
     journal: createJournal({ vaultPath: root, index }),
-    policy: compilePolicy({ sensitive: { 'areas/Gesundheit': 'gesundheit' } }),
+    policy,
     graph: createGraph({ index, logger: { warn() {} } }),
     health: { services: () => [{ id: 'mail', name: 'Mail-Abruf', state: 'error', summary: 'Abruf fehlgeschlagen', lastOkAt: null, lastErrorAt: '2026-10-18T12:00:00.000Z', lastError: 'HTTP 401', facts: [{ label: 'Ordner', value: 'Vault' }] }] },
     verifyToken: (token) => principals.get(token),
@@ -110,6 +138,7 @@ test('tools/list nennt alle Vault-Werkzeuge', async () => {
   const r = await rpc('tools/list', {});
   const names = r.body.result.tools.map((t) => t.name).sort();
   assert.deepEqual(names, [
+    'dokument_eingang', 'dokument_einsortieren', 'dokument_fristen', 'dokument_lesen', 'dokument_verwerfen',
     'vault_append', 'vault_capture', 'vault_edit', 'vault_graph', 'vault_journal', 'vault_links', 'vault_list',
     'vault_move', 'vault_read', 'vault_search', 'vault_set_frontmatter', 'vault_similar', 'vault_stats',
   ]);
@@ -300,4 +329,64 @@ test('vault_journal ohne vault:edit und mit ungültiger Eingabe', async () => {
   const bad = await rpc('tools/call', { name: 'vault_journal', arguments: { ...journalArgs, from: 'gestern' } }, editToken);
   assert.equal(bad.body.result.isError, true);
   assert.match(bad.body.result.content[0].text, /Journal-Eintrag wurde nicht geschrieben: „from“/);
+});
+
+test('ohne Dokumente-Dienst gibt es keine dokument_*-Werkzeuge (Agent des Cockpits)', async () => {
+  const res = await plainHandler.fetch(new Request(RESOURCE, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${editToken}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+  }));
+  const text = await res.text();
+  const line = text.split('\n').find((l) => l.startsWith('data: '));
+  const names = JSON.parse(line ? line.slice(6) : text).result.tools.map((t) => t.name);
+  assert.ok(names.includes('vault_read'));
+  assert.ok(!names.some((n) => n.startsWith('dokument_')));
+});
+
+test('dokument_*: nur mit vault:edit, eingang → lesen → einsortieren → fristen', async () => {
+  const meta = docStore.addToInbox({ name: 'Police.txt', type: 'text/plain', data: Buffer.from('Hausrat: Versicherungssumme 65.000 €, Kündigung 3 Monate zum Ablauf') });
+  const denied = await rpc('tools/call', { name: 'dokument_eingang', arguments: {} }, readToken);
+  assert.equal(denied.body.result.isError, true);
+  assert.match(denied.body.result.content[0].text, /vault:edit/);
+
+  const inbox = (await rpc('tools/call', { name: 'dokument_eingang', arguments: {} }, editToken)).body.result.structuredContent;
+  assert.equal(inbox.keyring, true);
+  assert.deepEqual(inbox.items.map((i) => i.id), [meta.id]);
+
+  const read = (await rpc('tools/call', { name: 'dokument_lesen', arguments: { id: meta.id } }, editToken)).body.result.structuredContent;
+  assert.match(read.text, /65\.000 €/);
+
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a5f5c2b50000000049454e44ae426082', 'hex');
+  const img = docStore.addToInbox({ name: 'Foto.png', type: 'image/png', data: png });
+  const shown = (await rpc('tools/call', { name: 'dokument_lesen', arguments: { id: img.id } }, editToken)).body.result;
+  assert.deepEqual(shown.content[0], { type: 'image', data: png.toString('base64'), mimeType: 'image/png' });
+  assert.equal(JSON.parse(shown.content[1].text).name, 'Foto.png');
+  const gone = (await rpc('tools/call', { name: 'dokument_verwerfen', arguments: { id: img.id } }, editToken)).body.result.structuredContent;
+  assert.deepEqual(gone, { id: img.id, discarded: true });
+
+  const bad = await rpc('tools/call', { name: 'dokument_einsortieren', arguments: { id: meta.id, title: 'Hausrat', folder: 'areas/Gesundheit', category: 'versicherung', summary: 'x' } }, editToken);
+  assert.equal(bad.body.result.isError, true);
+  assert.match(bad.body.result.content[0].text, /^Das Dokument wurde nicht einsortiert: Dorthin kommt keine Dokument-Notiz/);
+
+  const filed = await rpc('tools/call', {
+    name: 'dokument_einsortieren',
+    arguments: {
+      id: meta.id, title: 'Hausratversicherung', folder: 'areas/Finanzen/Dokumente', category: 'versicherung', area: 'Finanzen',
+      fields: { versicherungssumme: 65000 }, summary: '- Versicherungssumme 65.000 €\n- Kündigung 3 Monate zum Ablauf',
+      deadlines: [{ date: '2099-03-31', title: 'Kündigungsfrist', lead_days: 14 }],
+    },
+  }, editToken);
+  assert.equal(filed.body.result.isError, undefined, filed.body.result.content?.[0]?.text);
+  const r = filed.body.result.structuredContent;
+  assert.equal(r.path, 'areas/Finanzen/Dokumente/Hausratversicherung.md');
+  assert.deepEqual(r.tasks, [{ ref: 'FIN-1', url: 'https://zunder.example/#/aufgabe/t1', due: '2099-03-17', title: 'Kündigungsfrist – Hausratversicherung' }]);
+  assert.equal(zunderCalls[0].clientRef, `dokument:${meta.id}:1`);
+  assert.deepEqual(zunderCalls[0].location, { kind: 'area', id: 'a1' });
+  assert.match(readFileSync(join(root, r.path), 'utf8'), /aufgabe: FIN-1/);
+  assert.deepEqual(docStore.listInbox(), []);
+  assert.ok(docStore.hasSealed(meta.id));
+
+  const fristen = (await rpc('tools/call', { name: 'dokument_fristen', arguments: {} }, editToken)).body.result.structuredContent;
+  assert.deepEqual(fristen.deadlines.map((d) => [d.date, d.title, d.task, d.note]), [['2099-03-31', 'Kündigungsfrist', 'FIN-1', r.path]]);
 });
