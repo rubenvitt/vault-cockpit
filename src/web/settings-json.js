@@ -26,7 +26,7 @@ export const syncOptions = (d) => [
   { value: '', label: `Standard (${SYNC_LABELS[d.syncAdapter ?? 'obsidian-headless'] ?? d.syncAdapter})` },
   ...Object.entries(SYNC_LABELS).map(([value, label]) => ({ value, label })),
 ];
-export const SCOPE_LABELS = { search: 'Suche', capture: 'Capture', lesestapel: 'Lesestapel', app: 'App', sync: 'Sync', journal: 'Journal' };
+export const SCOPE_LABELS = { search: 'Suche', capture: 'Capture', lesestapel: 'Lesestapel', app: 'App', sync: 'Sync', journal: 'Journal', dokumente: 'Dokumente' };
 /** Was ein Token mit diesem Recht darf, wie auf der Einstellungsseite. */
 const SCOPE_TEXT = {
   search: 'GET /api/search (ohne vertrauliche Ordner)',
@@ -35,6 +35,7 @@ const SCOPE_TEXT = {
   app: 'Geräte-Token der iOS-App: /api/…, Aktionen und alles, was Lesestapel darf',
   sync: 'Ein Gerät des eigenen Syncs: /sync/v1/…, liest und schreibt den ganzen Vault, auch vertrauliche Ordner',
   journal: 'POST /journal, nur Einträge ins Session-Journal (_System/journal/)',
+  dokumente: 'POST /dokumente/hochladen, nur Uploads in den Eingang der Dokumente',
 };
 const SET = 'gesetzt (leer lassen = unverändert)';
 /** Was unter „Eingang vorsortieren“ steht (VCP-136). */

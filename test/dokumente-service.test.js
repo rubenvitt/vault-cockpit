@@ -265,3 +265,44 @@ test('Dokumente-Dienst: Fristen sortiert, gefiltert, Wiederkehrende mit nächste
   assert.throws(() => service.deadlines({ until: 'morgen' }), /kein gültiges Datum/);
   assert.ok(readdirSync(join(root, 'Bereiche/Arbeitnehmer/Dokumente')).length === 2);
 });
+
+test('Dokumente-Dienst: direkt verschlüsseln ohne Eingang, Notiz ohne Kerninfos', async () => {
+  const { root, store, service, privatePkcs8 } = await setup({ zunder: null });
+  const r = await service.fileDirect({ name: 'pass.txt', type: 'text/plain', data: Buffer.from('GEHEIM-DIREKT'), title: 'Reisepass', folder: 'Bereiche/Arbeitnehmer/Dokumente' });
+  assert.match(r.id, /^[0-9a-f]{32}$/);
+  assert.equal(r.path, 'Bereiche/Arbeitnehmer/Dokumente/Reisepass.md');
+  assert.equal(store.listInbox().length, 0, 'nichts im Eingang');
+  const sealed = store.readSealed(r.id);
+  assert.ok(!sealed.includes('GEHEIM-DIREKT'));
+  const { bytes } = await decryptWith(privatePkcs8, sealed);
+  assert.equal(Buffer.from(bytes).toString(), 'GEHEIM-DIREKT');
+  const note = readFileSync(join(root, r.path), 'utf8');
+  assert.match(note, /type: dokument/);
+  assert.match(note, /kategorie: sonstiges/);
+  assert.match(note, new RegExp(`dokument_id: "?${r.id}"?\n`));
+
+  // Abgelegte Dokumente für die Seite: Titel, Kategorie, ob das Original da ist.
+  const list = service.filed();
+  assert.deepEqual(list.map((d) => [d.id, d.title, d.category, d.path, d.sealed, d.next]), [[r.id, 'Reisepass', 'sonstiges', r.path, true, null]]);
+
+  // Ordner und Titel werden vor dem Verschlüsseln geprüft.
+  await assert.rejects(service.fileDirect({ name: 'x.txt', type: 'text/plain', data: Buffer.from('x'), title: '', folder: 'Dokumente' }), /Titel fehlt/);
+  await assert.rejects(service.fileDirect({ name: 'x.txt', type: 'text/plain', data: Buffer.from('x'), title: 'X', folder: 'privat/Geheim' }), /keine Dokument-Notiz/);
+  await assert.rejects(service.fileDirect({ name: 'x.exe', type: 'application/x-msdownload', data: Buffer.from('MZ'), title: 'X', folder: 'Dokumente' }), /Dateityp/);
+  assert.equal(readdirSync(join(root, 'Bereiche/Arbeitnehmer/Dokumente')).length, 1);
+});
+
+test('Dokumente-Dienst: direkt verschlüsseln braucht den Schlüsselbund', async () => {
+  const { service } = await setup({ keyring: false });
+  await assert.rejects(service.fileDirect({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x'), title: 'A', folder: 'Dokumente' }), /Passkey einrichten/);
+});
+
+test('Dokumente-Dienst: abgelegte Dokumente mit nächster Frist', async () => {
+  const { store, service } = await setup({ zunder: null });
+  const a = store.addToInbox({ name: 'a.txt', type: 'text/plain', data: Buffer.from('x') });
+  await service.file(a.id, { ...leasing, deadlines: [{ date: '2027-12-31', title: 'Kündigung' }, { date: '2027-03-01', title: 'TÜV' }] });
+  const [d] = service.filed();
+  assert.equal(d.title, 'Leasingvertrag Dienstwagen');
+  assert.equal(d.category, 'vertrag');
+  assert.deepEqual(d.next, { date: '2027-03-01', title: 'TÜV' });
+});

@@ -37,7 +37,7 @@ function send(res, status, body, headers = {}) {
  * nur die Protected Resource Metadata (RFC 9728), damit Claude den zuständigen
  * Authorization Server findet, und prüfen eingehende Bearer-Tokens.
  */
-export function createApp({ config, verifyToken, mcpHandler, captureHttp = null, journalHttp = null, readingApi = null, searchHttp = null, syncHttp = null, webHttp = null, degraded = () => false, logger = console }) {
+export function createApp({ config, verifyToken, mcpHandler, captureHttp = null, journalHttp = null, readingApi = null, documentApi = null, searchHttp = null, syncHttp = null, webHttp = null, degraded = () => false, logger = console }) {
   const prmUrl = `${config.publicUrl}/.well-known/oauth-protected-resource/mcp`;
 
   const protectedResourceMetadata = () => ({
@@ -95,6 +95,9 @@ export function createApp({ config, verifyToken, mcpHandler, captureHttp = null,
 
     // Lesestapel mit eigenem Token; liest den Body selbst (eigene Limits, PDFs), siehe lesen/api.js.
     if (readingApi?.matches(path)) return readingApi.handle(req, res, url);
+
+    // Dokumente vom Kurzbefehl mit eigenem Token; liest den Body selbst (bis 25 MB), siehe dokumente/api.js.
+    if (documentApi?.matches(path)) return documentApi.handle(req, res, url);
 
     // Lesende Suche mit eigenem Token, siehe search/http.js.
     if (searchHttp?.matches(path)) return searchHttp.handle(req, res, url);

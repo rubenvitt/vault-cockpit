@@ -27,6 +27,11 @@ Alle Lesewerkzeuge verlangen den Scope `vault:read`.
 | `vault_set_frontmatter` | Einzelne Frontmatter-Felder setzen oder entfernen (Scope `vault:edit`) |
 | `vault_move` | Notiz in einen Ordner verschieben, optional umbenennen, etwa zum Leeren der Inbox; nie in oder aus vertraulichen Ordnern; Links, die danach ins Leere zeigen, nennt es oder schreibt sie mit `update_links` gleich um (Scope `vault:edit`) |
 | `vault_journal` | Arbeitsblock ans Session-Journal `_System/journal/<sphäre>/<tag>.md` anhängen, legt die Tagesdatei bei Bedarf an (Scope `vault:edit`) |
+| `dokument_eingang` | Offene Uploads der [Dokumente](#dokumente) (ID, Name, Typ, Größe, Alter) und ob ein Schlüsselbund eingerichtet ist (Scope `vault:edit`) |
+| `dokument_lesen` | Inhalt eines Uploads: Text (PDF-Textebene, mit `offset`) oder das Bild; gescannte PDFs und HEIC mit Hinweis (Scope `vault:edit`) |
+| `dokument_einsortieren` | Upload einsortieren: Original verschlüsseln, Notiz mit Kerninfos (`type: dokument`) anlegen, Fristen als Zunder-Aufgaben, Eingang leeren (Scope `vault:edit`) |
+| `dokument_verwerfen` | Upload aus dem Eingang löschen (Scope `vault:edit`) |
+| `dokument_fristen` | Kommende Fristen aus allen Dokument-Notizen, sortiert, optional bis zu einem Datum (Scope `vault:edit`) |
 
 ## Betrieb
 
@@ -108,7 +113,9 @@ Die übrigen lassen sich nicht neu bauen, ohne sie ist alles neu einzurichten:
 | `fragen/` | Gespräche unter [Fragen](#fragen-an-den-vault), je eins als JSON; ohne sind sie weg, sonst nichts |
 | `folgen/` | erzeugte [Folgen](#lesen) als MP3 mit `folgen.json` (solange eine entsteht, auch Skript und Recherche); fehlen sie, lassen sie sich neu erzeugen, das kostet aber noch einmal Zeichen bei ElevenLabs |
 | `lesestapel.db` | [Lesestapel](#lesen): gespeicherte Artikel samt Text, Markierungen, Feeds (SQLite) |
-| `credentials-key` | Schlüssel für die Zugangsdaten privater Feeds in `lesestapel.db` (beim ersten Start erzeugt; fehlt er, müssen die Zugangsdaten neu eingegeben werden) |
+| `credentials-key` | Schlüssel für die Zugangsdaten privater Feeds in `lesestapel.db` und für den Eingang der [Dokumente](#dokumente) (beim ersten Start erzeugt; fehlt er, müssen die Zugangsdaten neu eingegeben werden, offene Uploads sind dann unlesbar) |
+| `dokumente-schluessel.json` | Schlüsselbund der [Dokumente](#dokumente): öffentlicher Schlüssel, privater nur verpackt (je Passkey und einmal mit dem Wiederherstellungsschlüssel); fehlt er, lassen sich die Originale nicht mehr öffnen |
+| `dokumente/` | `eingang/` (offene Uploads, höchstens 14 Tage) und `ablage/` (die verschlüsselten Originale, `<id>.vcdok`); **nur im Host-Backup**, die Sicherung im Cockpit enthält nur den Schlüsselbund |
 
 Die Obsidian-Anmeldung des Sync-Sidecars liegt nicht hier, sondern in
 `./sync-config`; fehlt sie, einmal neu anmelden (siehe [Sync](#sync)).
@@ -119,7 +126,9 @@ Dateien zurückkopieren, `chown 1000:1000`, Container starten. `lesestapel.db`
 ist eine SQLite-Datei, die der Dienst offen hält: Eine Dateikopie mitten in einem
 Schreibvorgang kann unbrauchbar sein. Für das Host-Backup (VCP-64) deshalb einen
 Snapshot des Volumes nehmen, vorher `sqlite3 data/lesestapel.db ".backup data/lesestapel.bak"`
-laufen lassen oder zusätzlich die Sicherung im Cockpit ziehen.
+laufen lassen oder zusätzlich die Sicherung im Cockpit ziehen. `dokumente/ablage`
+muss ins Host-Backup: Die Originale der [Dokumente](#dokumente) sind zu groß für die
+Sicherung im Cockpit (32 MB) und stehen nirgends sonst.
 
 **Ohne Host-Backup** gibt es die Sicherung im Cockpit: **Einstellungen →
 Sicherung**, eine Passphrase mit mindestens 12 Zeichen zweimal eingeben,
@@ -1366,6 +1375,93 @@ stehen die gelesenen Notizen und Webseiten. Modell wie bei den Folgen
 App: `/api/fragen` (Gespräche) und `/api/fragen?id=…` (ein Gespräch mit
 Bausteinen); gefragt wird mit `POST /aktion/fragen/frage` (`frage`, `id` für eine
 Nachfrage, `internet=1`).
+
+### Dokumente
+
+Verträge, Versicherungen, Gehaltsnachweise und ähnliche Unterlagen (VCP-154).
+Claude liest sie über MCP, schreibt je Dokument eine **Notiz mit den Kerninfos**
+in den Vault (Klartext, `type: dokument`, durchsuchbar mit `vault_search`) und
+legt Fristen als Zunder-Aufgaben an. Das **Original** liegt danach nur noch
+verschlüsselt auf dem Server; öffnen kannst nur du, im Browser mit deinem Passkey.
+
+**So läuft es**
+
+1. Hochladen: im Cockpit unter **Dokumente** (`/dokumente`, Befehlspalette oder
+   **Einstellungen → Dokumente**) oder per iOS-Kurzbefehl (unten). Der Upload
+   landet im **Eingang**.
+2. Claude sagen: „Sortier meine Dokumente ein“. Claude geht mit `dokument_eingang`
+   und `dokument_lesen` durch die Uploads und legt jedes mit `dokument_einsortieren`
+   ab: Original verschlüsseln (`/data/dokumente/ablage/<id>.vcdok`), Notiz im
+   gewählten Ordner (nur eigene Ordner, wie `vault_create`), Fristen nach Zunder
+   (`clientRef dokument:<id>:<n>`, Fälligkeit = Datum − Vorlauf, Bereich über den
+   Namen, sonst Inbox), Eingang löschen. Ohne Zunder stehen die Fristen nur in der Notiz.
+3. Öffnen: Die Notiz verlinkt auf `<PUBLIC_URL>/dokumente#<id>`. Dort **Öffnen**,
+   mit dem Passkey bestätigen; das Cockpit lädt das Chiffrat, der Browser
+   entschlüsselt es und bietet **Anzeigen** und **Herunterladen** an. Der
+   entsperrte Schlüssel bleibt nur im Speicher dieser Seite.
+
+Beim Hochladen im Cockpit gibt es **Ohne Auswertung direkt verschlüsseln** (mit
+Titel und Ordner): Die Datei geht nicht in den Eingang, sondern wird sofort
+verschlüsselt; die Notiz hat nur Titel und Kategorie `sonstiges`. Erlaubt sind PDF,
+JPEG, PNG, HEIC, WebP und Text bis 25 MB.
+
+**Sicherheitsmodell**
+
+- Der Schlüsselbund (`/data/dokumente-schluessel.json`) enthält den öffentlichen
+  Schlüssel (ECDH P-256) und den privaten nur **verpackt**: je Passkey mit einem
+  Schlüssel aus der WebAuthn-Erweiterung **PRF** (HKDF-SHA-256) und einmal mit dem
+  **Wiederherstellungsschlüssel** (PBKDF2-SHA-256, 600 000 Runden). Jedes Original
+  ist mit einem frischen Ephemeral-Schlüssel verschlüsselt (ECDH + HKDF + AES-256-GCM),
+  auch Dateiname und Typ. Der Server kann also verschlüsseln, aber **nicht
+  entschlüsseln**: Wer Server und `/data` hat, kann abgelegte Originale nicht lesen.
+  Schlüsselpaar, PRF-Ausgabe und Wiederherstellungsschlüssel entstehen im Browser
+  und gehen nie zum Server. Die Krypto steht genau einmal in
+  `src/web/static/dokumente-crypto.js` (nur WebCrypto, auch vom Server benutzt).
+- **Eingang auf Zeit**: Damit Claude ein Dokument lesen kann, liegt ein Upload bis
+  zum Einsortieren mit dem Server-Schlüssel `credentials-key` versiegelt im Eingang.
+  Wer Server und `/data` hat, kann offene Uploads lesen. Nach **14 Tagen** löscht
+  das Cockpit sie (beim Start und stündlich); die Seite sagt das. Wer das nicht
+  will, nimmt „direkt verschlüsseln“.
+- Ein Angreifer, der den Server **verändern** kann, könnte künftige Uploads oder
+  das ausgelieferte JavaScript manipulieren; das deckt diese Stufe nicht ab (wie
+  bei jeder Web-App mit Krypto im Browser). Die Notizen mit Kerninfos sind
+  absichtlich Klartext im Vault.
+- Endpunkte der Seite: `GET /dokumente/schluessel` (öffentlicher Schlüssel und
+  alle Wraps, nur Chiffrate), `POST /dokumente/schluessel` (Einrichten, nur
+  solange es keinen Schlüsselbund gibt; ein JWK mit privatem Teil `d` wird
+  abgelehnt), `POST /dokumente/schluessel/passkey`, `DELETE /dokumente/schluessel/<id>`
+  (nie der letzte Passkey, nie der Wiederherstellungsschlüssel) und
+  `GET /dokumente/datei/<id>` (Chiffrat, `cache-control: no-store`). Alle nur mit
+  Sitzung, schreibend nur von derselben Herkunft mit dem CSRF-Token der Sitzung
+  in `x-csrf-token`.
+
+**Einrichten**
+
+1. `/dokumente` öffnen, Namen für den Passkey eintragen, **Passkey einrichten**.
+   Der Passkey muss PRF können: iCloud-Schlüsselbund ab iOS 18 bzw. macOS 15,
+   Google-Passwortmanager, aktuelle YubiKeys. Kann er es nicht, sagt die Seite das
+   und speichert nichts.
+2. Den angezeigten **Wiederherstellungsschlüssel** (32 Zeichen in Vierergruppen)
+   ausdrucken oder sicher notieren, bestätigen, **Schlüsselbund speichern**. Er
+   wird nur dieses eine Mal angezeigt.
+3. Unter **Schlüssel** gleich einen **zweiten Passkey** hinzufügen, etwa einen
+   YubiKey (entsperrt erst mit dem ersten). Mit dem Wiederherstellungsschlüssel
+   lässt sich dort auch ohne Passkey entsperren, etwa um einen neuen anzulegen.
+
+**Sind alle Passkeys und der Wiederherstellungsschlüssel weg, sind die Originale
+verloren.** Das Cockpit kann sie dann nicht wiederherstellen; die Notizen mit den
+Kerninfos bleiben. Den Schlüsselbund nimmt die Sicherung im Cockpit mit, die
+Originale unter `/data/dokumente/ablage` nur das Host-Backup (siehe
+[Sicherung von `/data`](#sicherung-von-data)).
+
+**Kurzbefehl**: Unter **Einstellungen → API-Tokens** einen Token mit dem Recht
+**Dokumente** anlegen (schließt nichts weiter ein). Im Kurzbefehl die Datei aus dem
+Teilen-Menü per „Inhalte von URL abrufen“ senden: `POST <PUBLIC_URL>/dokumente/hochladen?name=<Dateiname>`,
+Methode POST, Header `Authorization: Bearer vct_…`, Anfragetext **Datei**. Antwort
+`201 {"ok","id","name","type","size","message"}`; `message` ist ein fertiger Satz für
+die Mitteilung („Im Eingang: … Sag Claude: „Sortier meine Dokumente ein“.“). Fehler
+tragen `status` und `message`: `401` ohne gültigen Token, `403` für einen Token ohne
+das Recht **Dokumente**, `413` über 25 MB, `415` bei einem anderen Dateityp.
 
 ## Markierungen
 

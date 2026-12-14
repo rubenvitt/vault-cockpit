@@ -86,6 +86,12 @@ Wochen, ob es bleibt.
   gestrichelt), Aufgaben und Termine als eigene Knotentypen.
 - **Cockpit-Startseite:** um die Woche gebaut, nicht um „Heute“. Oben Wochenziele und
   Big Rocks pro Lebensbereich, darunter Termine, Aufgaben, Inbox.
+- **Dokumente (VCP-154):** Verträge, Nachweise und Ähnliches hochladen (Cockpit `/dokumente`,
+  iOS-Kurzbefehl mit Token-Recht `dokumente`); Claude sortiert sie über die `dokument_*`-Werkzeuge
+  ein, schreibt eine Kerninfo-Notiz (`type: dokument`) und legt Fristen als Zunder-Aufgaben an.
+  Originale liegen danach nur verschlüsselt (öffentlicher Schlüssel auf dem Server, privater
+  verpackt per Passkey-PRF und Wiederherstellungsschlüssel), geöffnet wird im Browser. Offen: OCR
+  für gescannte PDFs, Ablösung von `rechnung-einsortieren`, Anzeige in der iOS-App.
 
 ## Reihenfolge
 
