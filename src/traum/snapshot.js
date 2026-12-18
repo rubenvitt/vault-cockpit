@@ -129,12 +129,17 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
           const cur = currentHash(abs);
           if (!f.existed && cur === null) continue; // schon weg, nichts zu tun
           if (f.after === undefined) { skip(rel, 'Lauf nicht abgeschlossen, Stand unklar'); continue; }
-          if (cur !== f.after) { skip(rel, 'seitdem geändert'); continue; }
+          const saved = join(runDir(runId), 'vorher', rel);
+          if (cur !== f.after) {
+            // Gleich dem Vorher-Stand: ein früherer, an anderer Datei gescheiterter Versuch hat sie schon zurückgesetzt.
+            if (!(f.existed && existsSync(saved) && cur === sha(readFileSync(saved)))) skip(rel, 'seitdem geändert');
+            continue;
+          }
           if (!f.existed) {
             unlinkSync(abs);
             out.removed.push(rel);
           } else {
-            atomicWrite(abs, readFileSync(join(runDir(runId), 'vorher', rel)));
+            atomicWrite(abs, readFileSync(saved));
             out.restored.push(rel);
           }
           onRestore(rel);
@@ -142,7 +147,8 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
           skip(rel, `Fehler: ${e.message}`);
         }
       }
-      if (!m.restoredAt) {
+      // Nur ein Fehler lässt den Lauf offen für einen neuen Versuch; „seitdem geändert“ ist entschieden.
+      if (!m.restoredAt && !out.skipped.some((x) => x.reason.startsWith('Fehler: '))) {
         m.restoredAt = now().toISOString();
         writeManifest(runId, m);
       }
