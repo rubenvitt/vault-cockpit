@@ -30,9 +30,9 @@ const MAX_SKIPPED = 5;
 const order = (a, b) => (a.day === b.day ? b.n - a.n : a.day < b.day ? 1 : -1);
 
 export function traumRoutes({ traum, index, editor, vaultPath, logger = console, now = () => new Date() }) {
-  const asAction = (run) => {
+  const asAction = async (run) => {
     try {
-      return run();
+      return await run();
     } catch (err) {
       throw new ActionError(err.message, 409);
     }
@@ -163,16 +163,16 @@ ${history}
       async [UNDO](form, session) {
         const runId = form.get('runId') ?? '';
         if (!RUN_ID.test(runId)) throw new ActionError('Ungültige Lauf-ID');
-        const r = asAction(() => traum.undo(runId));
+        const r = await asAction(() => traum.undo(runId));
         logger.info?.(`Traum: Lauf ${runId} rückgängig gemacht (${session.sub})`);
         const skipped = r.skipped.slice(0, MAX_SKIPPED).map((s) => `${traum.maskName(s.path)} (${traum.maskText(s.reason)})`);
         const more = r.skipped.length - skipped.length;
         return {
-          message: `${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}${more > 0 ? ` … und ${more} weitere (vollständig im Protokoll des Laufs)` : ''}` : ''}`,
+          message: `${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}${more > 0 ? ` … und ${more} weitere (vollständig im Protokoll des Laufs)` : ''}` : ''}${r.reopened ? `; ${r.reopened} Einträge wieder offen` : ''}`,
         };
       },
       async [UNBLOCK](form, session) {
-        const r = asAction(() => traum.clearBlock());
+        const r = await asAction(() => traum.clearBlock());
         logger.info?.(`Traum: Sperre gelöst (${session.sub})`);
         return { message: r.cleared ? 'Sperre gelöst. Die Vorher-Stände bleiben, Rückgängig geht weiter über die Laufliste.' : 'Es gab keine Sperre.' };
       },

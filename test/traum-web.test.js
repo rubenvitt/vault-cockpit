@@ -46,8 +46,8 @@ async function withTraum(run, { status = {}, extra = {}, setup = () => {} } = {}
       ...status,
     }),
     runNow: async () => (calls.push(['runNow']), { ok: true }),
-    undo: (id) => (calls.push(['undo', id]), { restored: ['wiki/a.md'], removed: ['wiki/b.md'], skipped: [{ path: 'wiki/c.md', reason: 'seitdem geändert' }] }),
-    clearBlock: () => (calls.push(['clearBlock']), { cleared: true }),
+    undo: async (id) => (calls.push(['undo', id]), { restored: ['wiki/a.md'], removed: ['wiki/b.md'], skipped: [{ path: 'wiki/c.md', reason: 'seitdem geändert' }], reopened: 2 }),
+    clearBlock: async () => (calls.push(['clearBlock']), { cleared: true }),
     maskedWorklog: () => [{ at: '2026-12-18T02:31:00.000Z', text: 'Liest „loops“' }, { at: '2026-12-18T02:32:00.000Z', text: '(ausgeblendet: Datenschutz-Treffer)' }],
     maskName: (p) => p,
     maskText: (t) => (/ACME/i.test(t) ? '(ausgeblendet)' : t),
@@ -165,6 +165,7 @@ test('undo action reports skipped files', async () => {
     assert.deepEqual(calls, [['undo', RUN_B]]);
     const html = await page();
     assert.match(html, /1 wiederhergestellt, 1 entfernt, 1 übersprungen: wiki\/c\.md \(seitdem geändert\)/);
+    assert.match(html, /2 Einträge wieder offen/);
   });
 });
 
@@ -296,4 +297,12 @@ test('symlinked report is neither listed nor shown nor written', async () => {
     assert.equal((await call('/traeume/2026-12-20')).status, 404);
     assert.match(readFileSync(outside, 'utf8'), /gesehen: null/);
   });
+});
+
+test('undo that fails asynchronously is shown as a refusal', async () => {
+  await withTraum(async ({ post, page }) => {
+    const res = await post('/aktion/traeume/rueckgaengig', { runId: RUN_B });
+    assert.equal(res.status, 303);
+    assert.match(await page(), /Der Traum läuft gerade/);
+  }, { extra: { undo: async () => { throw new Error('Der Traum läuft gerade; Rückgängig bitte danach'); } } });
 });

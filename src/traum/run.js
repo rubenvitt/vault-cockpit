@@ -675,12 +675,35 @@ export function createTraum({
     }
   }
 
+  /**
+   * Wasserstände des Laufs zurück: Einträge, deren Hash noch der des Laufs ist, und von ihm erledigte
+   * Offen-Punkte. Danach ist die Aufzeichnung weg, ein zweites Rückgängig setzt nichts mehr zurück.
+   * Liefert die Zahl der wieder offenen Einträge, null wenn die Aufzeichnung nicht lesbar ist.
+   */
+  function reopenRun(runId) {
+    const file = runStateFile(runId);
+    let rec;
+    try {
+      rec = JSON.parse(readFileSync(file, 'utf8'));
+    } catch (err) {
+      if (err.code === 'ENOENT') return 0;
+      logger.warn?.(`Traum: Wasserstände von ${runId} nicht lesbar: ${err.message}`);
+      return null;
+    }
+    const ids = list(rec.entries).filter((e) => e && state.done(e.id) === e.hash).map((e) => e.id);
+    state.unmarkDone(ids);
+    state.reopenOpen(list(rec.open));
+    rmSync(file, { force: true });
+    return ids.length;
+  }
+
   /** Ergebnis des Rückgängig als ein Worklog-Schritt des Laufs; die Flash-Meldung der Seite nennt nur wenige Dateien. */
   function noteUndo(runId, r) {
     if (!RUN_ID.test(String(runId))) return;
     const steps = worklog(runId) ?? [];
     const skipped = r.skipped.map((s) => `${maskName(s.path)} (${maskText(s.reason)})`);
-    const text = `Rückgängig: ${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}` : ''}`;
+    const reopened = r.reopened === null ? 'Wasserstände nicht lesbar, Einträge bleiben erledigt' : `${r.reopened} Einträge wieder offen`;
+    const text = `Rückgängig: ${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}` : ''}; ${reopened}`;
     steps.push({ at: now().toISOString(), kind: 'schritt', items: [], text });
     try {
       writeJson(worklogFile(runId), steps);
@@ -698,42 +721,68 @@ export function createTraum({
     }
   }
 
+  /** Sperre lösen: nur die Markierung; die Vorher-Stände bleiben. */
+  function clearMarker() {
+    if (!existsSync(markerFile)) return { cleared: false };
+    let runId = null;
+    try {
+      runId = JSON.parse(readFileSync(markerFile, 'utf8')).runId;
+    } catch {
+      /* kaputte Markierung: trotzdem lösen */
+    }
+    rmSync(markerFile, { force: true });
+    logger.warn?.(`Traum: Sperre von Hand gelöst${runId ? ` (Lauf ${runId})` : ''}`);
+    if (RUN_ID.test(String(runId))) {
+      try {
+        const steps = JSON.parse(readFileSync(worklogFile(runId), 'utf8'));
+        logStep(steps, 'Sperre von Hand gelöst; Vorher-Stände bleiben', now());
+        writeJson(worklogFile(runId), steps);
+      } catch {
+        /* ohne Worklog bleibt die Logzeile oben */
+      }
+    }
+    return { cleared: true, runId };
+  }
+
   return {
     /** Von der nächtlichen Uhr; lehnt nie ab (Fehler landen im Bericht oder im Log). */
     nightly: () => runNow(),
     runNow,
     status: () => ({ running: Boolean(current), current: currentId, lastRun: state.lastRun(), runs: snapshots.list(), blocked: blocked() }),
-    undo(runId) {
-      if (current) throw new Error('Der Traum läuft gerade; Rückgängig bitte danach');
-      const result = snapshots.restore(runId);
-      noteUndo(runId, result);
-      return result;
+    /** Unter der Agenten-Sperre: kein Einpflanzen schreibt dazwischen. Danach `mycel.py index` (Fehler nur im Log). */
+    async undo(runId) {
+      const busy = () => {
+        if (current) throw new Error('Der Traum läuft gerade; Rückgängig bitte danach');
+      };
+      busy();
+      return agentLock.run(async () => {
+        busy(); // ein Lauf kann gestartet sein, während Rückgängig auf die Sperre wartete
+        const result = snapshots.restore(runId);
+        result.reopened = reopenRun(runId);
+        noteUndo(runId, result);
+        if (result.restored.length || result.removed.length) {
+          try {
+            await mycel(['index', vaultPath, '--write']);
+          } catch (err) {
+            logger.warn?.(`Traum: Index nach Rückgängig nicht neu geschrieben: ${err.message}`);
+          }
+        }
+        return result;
+      });
     },
     /**
      * Sperre lösen (Controller-Ruling R30): löscht nur die Markierung, die Vorher-Stände bleiben,
      * Rückgängig geht weiter. Nie während eines Laufs.
      */
-    clearBlock() {
-      if (current) throw new Error('Der Traum läuft gerade; die Sperre lässt sich danach lösen');
-      if (!existsSync(markerFile)) return { cleared: false };
-      let runId = null;
-      try {
-        runId = JSON.parse(readFileSync(markerFile, 'utf8')).runId;
-      } catch {
-        /* kaputte Markierung: trotzdem lösen */
-      }
-      rmSync(markerFile, { force: true });
-      logger.warn?.(`Traum: Sperre von Hand gelöst${runId ? ` (Lauf ${runId})` : ''}`);
-      if (RUN_ID.test(String(runId))) {
-        try {
-          const steps = JSON.parse(readFileSync(worklogFile(runId), 'utf8'));
-          logStep(steps, 'Sperre von Hand gelöst; Vorher-Stände bleiben', now());
-          writeJson(worklogFile(runId), steps);
-        } catch {
-          /* ohne Worklog bleibt die Logzeile oben */
-        }
-      }
-      return { cleared: true, runId };
+    async clearBlock() {
+      const busy = () => {
+        if (current) throw new Error('Der Traum läuft gerade; die Sperre lässt sich danach lösen');
+      };
+      busy();
+      return agentLock.run(() => {
+        busy();
+        return clearMarker();
+      });
     },
     /** Worklog für die Seite: nur Zeit und Text, Deny-Begriffe maskiert; ohne lesbare Policy nie im Klartext. */
     maskedWorklog(runId) {
