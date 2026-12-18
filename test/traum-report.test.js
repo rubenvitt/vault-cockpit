@@ -184,3 +184,18 @@ test('markSeen fallback only for reports unknown to the index', () => {
   markSeen(refuse('Notiz "x" wurde nicht gefunden.'), path, '2026-12-19', { vaultPath: root });
   assert.match(readFileSync(file, 'utf8'), /gesehen: 2026-12-19\n---\n# T/);
 });
+
+test('report names legacy handover and unparsed entries only when present', () => {
+  const r = renderReport({ ...base, result: res(), stats: { legacyAdded: 3, unparsed: 2 } });
+  assert.ok(r.includes('3 Punkte nach [[altbestand-offen]] übernommen'));
+  assert.ok(r.includes('2 Einträge ohne erkennbares Format'));
+  const none = renderReport({ ...base, result: res(), stats: { legacyAdded: 0, unparsed: 0 } });
+  assert.ok(!none.includes('altbestand-offen'));
+  assert.ok(!none.includes('ohne erkennbares Format'));
+});
+
+test('report warns when the secret scan did not run', () => {
+  const r = renderReport({ ...base, result: res(), stats: { secretScanFailed: true } });
+  assert.ok(r.includes('⚠️ Secret-Scan nicht gelaufen'));
+  assert.ok(!renderReport({ ...base, result: res(), stats: {} }).includes('Secret-Scan'));
+});

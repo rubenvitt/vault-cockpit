@@ -4,7 +4,9 @@ import { mkdtempSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTraumState } from '../src/traum/state.js';
-import { lintConflictsAndDrafts, runMycel } from '../src/traum/mycel.js';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { lintConflictsAndDrafts, runMycel, runMycelScan, MYCEL_SCRIPT } from '../src/traum/mycel.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'traum-state-'));
 const item = (id, extra = {}) => ({ id, entryId: 'e', sphere: 'privat', day: '2026-12-01', text: 't', status: 'offen', by: null, ...extra });
@@ -74,4 +76,47 @@ test('runMycel rejects with German error incl. stderr on non-zero exit', async (
     runMycel(['x'], { vaultPath: '/v', python: process.execPath, script: '-e', }),
     (e) => /mycel\.py/.test(e.message) && /fehlgeschlagen/.test(e.message),
   );
+});
+
+test('mycel.py is found next to the sources, not under /app', () => {
+  assert.equal(MYCEL_SCRIPT, fileURLToPath(new URL('../vendor/mycel.py', import.meta.url)));
+  assert.ok(existsSync(MYCEL_SCRIPT));
+});
+
+/** Fake-mycel: ein Node-Skript statt mycel.py, mit fester Ausgabe und festem Exit-Code. */
+const fakeMycel = (body) => {
+  const file = join(tmp(), 'fake-mycel.mjs');
+  writeFileSync(file, body);
+  return { vaultPath: tmp(), python: process.execPath, script: file };
+};
+
+test('runMycelScan without hits returns no paths', async () => {
+  const opts = fakeMycel("if (process.argv[2] !== 'scan') process.exit(9); process.exit(0);");
+  assert.deepEqual(await runMycelScan(['wiki/a.md'], opts), []);
+});
+
+test('runMycelScan treats exit 1 with hit lines as hits, without match text', async () => {
+  const opts = fakeMycel([
+    "if (process.argv[2] !== 'scan') process.exit(9);",
+    "console.log('wiki/a.md:3: api-key (sk-ab1…)');",
+    "console.log('wiki/b: c.md:12: iban (DE8937…)');",
+    'process.exit(1);',
+  ].join('\n'));
+  const hits = await runMycelScan(['wiki/a.md', 'wiki/b: c.md', 'wiki/d.md'], opts);
+  assert.deepEqual(hits, ['wiki/a.md', 'wiki/b: c.md']);
+  assert.doesNotMatch(JSON.stringify(hits), /sk-ab1|DE8937/);
+});
+
+test('runMycelScan fails without leaking output on crashes and other exit codes', async () => {
+  const crash = fakeMycel("console.log('wiki/a.md:3: api-key (sk-ab1…)'); console.error('Traceback: sk-ab1geheim'); process.exit(1);");
+  await assert.rejects(runMycelScan(['wiki/a.md'], crash), (e) => /Secret-Scan/.test(e.message) && !/sk-ab1/.test(e.message));
+  const garbage = fakeMycel("console.log('irgendwas sk-ab1geheim'); process.exit(1);");
+  await assert.rejects(runMycelScan(['wiki/a.md'], garbage), (e) => !/sk-ab1/.test(e.message));
+  const usage = fakeMycel("console.error('usage: sk-ab1'); process.exit(2);");
+  await assert.rejects(runMycelScan(['wiki/a.md'], usage), (e) => /Exit 2/.test(e.message) && !/sk-ab1/.test(e.message));
+  await assert.rejects(runMycelScan(['wiki/a.md'], { vaultPath: tmp(), python: '/gibt/es/nicht', script: 'x' }), /Secret-Scan/);
+});
+
+test('runMycelScan without paths does not call mycel', async () => {
+  assert.deepEqual(await runMycelScan([], { vaultPath: tmp(), python: '/gibt/es/nicht', script: 'x' }), []);
 });

@@ -52,7 +52,7 @@ const PAGE = "---\ntype: concept\ntitle: Loops\nsummary: Schleifen\nstatus: acti
 const NEW_PAGE = '---\ntype: concept\ntitle: Kleine Schritte\nsummary: Kleine Schritte tragen\nstatus: draft\nconfidence: low\ntags: [traum]\n---\n\n# Kleine Schritte\n\nQuelle: [[2026-12-17]]\n';
 const REPORT = '_System/traeume/2026-12-18.md';
 
-let root, dataDir, idx, editor, snapshots, state, lock, clock, agentRun, agentCalls, logs, mycelCalls, policy;
+let root, dataDir, idx, editor, snapshots, state, lock, clock, agentRun, agentCalls, logs, mycelCalls, scanCalls, policy;
 
 const read = (p) => readFileSync(join(root, p), 'utf8');
 const fm = (p) => parseNote(read(p)).frontmatter;
@@ -120,6 +120,10 @@ function make(o = {}) {
       mycelCalls.push(args);
       return '';
     },
+    scan: async (paths) => {
+      scanCalls.push(paths);
+      return [];
+    },
     agentLock: lock,
     now: () => clock,
     logger: quiet,
@@ -145,6 +149,7 @@ beforeEach(() => {
   agentCalls = [];
   logs = [];
   mycelCalls = [];
+  scanCalls = [];
   agentRun = async () => result();
 });
 afterEach(() => {
@@ -674,17 +679,27 @@ test('without claude access no run is begun and entries stay pending', async () 
     { id: 'privat/2026-10-01/s9/09:00#o0', entryId: 'privat/2026-10-01/s9/09:00', sphere: 'privat', day: '2026-10-01', text: 'Altes Ding', status: 'altbestand' },
     { id: 'privat/2026-12-01/s8/09:00#o0', entryId: 'privat/2026-12-01/s8/09:00', sphere: 'privat', day: '2026-12-01', text: 'Backup prüfen', status: 'offen' },
   ]);
-  const r = await make({ claude: { ...claude, available: () => false } }).runNow();
+  let lintCalls = 0;
+  const lint = async () => {
+    lintCalls += 1;
+    return { conflicts: [], drafts: [] };
+  };
+  const r = await make({ claude: { ...claude, available: () => false }, lint }).runNow();
   assert.equal(r.failed, null);
   assert.equal(agentCalls.length, 0);
+  assert.equal(lintCalls, 0, 'ohne Zugang kein mycel.py lint');
   assert.equal(existsSync(join(dataDir, 'runs', RUN)), false, 'kein begin');
   assert.equal(state.done(ID), null, 'Eintrag wartet');
   assert.match(state.done(DENIED_ID), /^[0-9a-f]{64}$/, 'Policy-Treffer sind entschieden');
   const report = read(REPORT);
   assert.equal(report.split('Traum braucht Claude-Zugang (CLAUDE_CODE_OAUTH_TOKEN) – 1 Einträge warten').length - 1, 1, 'genau einmal');
   assert.doesNotMatch(report, /Ruhige Nacht|Rückgängig|Abgebrochen/);
-  assert.match(report, /- 01\.12\. · Backup prüfen/);
-  assert.match(read('_System/traeume/altbestand-offen.md'), /- \[ \] 2026-10-01 · Altes Ding/);
+  // Fällige Punkte und Altbestand bleiben für den Lauf mit Agent (Abgleich zuerst).
+  assert.doesNotMatch(report, /Backup prüfen/);
+  assert.equal(existsSync(join(root, '_System/traeume/altbestand-offen.md')), false);
+  const items = Object.fromEntries(state.openItems().map((o) => [o.text, o]));
+  assert.equal(items['Altes Ding'].legacyEmitted, undefined);
+  assert.equal(items['Backup prüfen'].status, 'offen');
   assert.deepEqual(logs, []);
   assert.deepEqual(mycelCalls, []);
 });
@@ -955,4 +970,60 @@ test('report lists only due open points still open after reconciliation', async 
   const byId = Object.fromEntries(state.openItems().map((o) => [o.id, o]));
   assert.equal(byId[dueB.id].status, 'gemeldet');
   assert.equal(byId[young.id].status, 'offen', 'noch nicht fällig: weder gemeldet noch erledigt');
+});
+
+test('lint failure does not abort the run', async () => {
+  journal();
+  agentRun = async () => result({ verarbeitet: [ID] });
+  const traum = make({ lint: async () => { throw new Error('mycel.py lint fehlgeschlagen: kaputt'); } });
+  const r = await traum.runNow();
+  assert.equal(r.failed, null);
+  assert.equal(agentCalls.length, 1, 'der Agent arbeitet trotzdem');
+  assert.match(state.done(ID), /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(read(REPORT), /Abgebrochen/);
+  assert.ok(traum.worklog(RUN).some((s) => /lint/.test(s.text)), 'Warnung im Worklog');
+});
+
+test('secret scan hit is rolled back and reported without match text', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- Schlüssel sk-ant-geheim123456', heading: 'Quellen' });
+    await mcpCall(job.mcp, 'vault_append', { path: 'wiki/concepts/fremd.md', text: '- sauber' });
+    await mcpCall(job.mcp, 'vault_append', { path: 'wiki/concepts/fremd.md', text: '- ACME' }); // Deny-Treffer: schon zurückgesetzt
+    throw new Error('Claude hat nach 45 Minuten nicht geantwortet');
+  };
+  let fremdAtScan = null;
+  const traum = make({
+    scan: async (paths) => {
+      scanCalls.push(paths);
+      fremdAtScan = read('wiki/concepts/fremd.md');
+      return paths.filter((p) => p === LOOPS);
+    },
+  });
+  const r = await traum.runNow();
+  assert.deepEqual(scanCalls, [[LOOPS]], 'nur Dateien, die der Deny-Scan stehen ließ, auch nach Abbruch');
+  assert.doesNotMatch(fremdAtScan, /ACME/, 'Scan nach dem Deny-Scan');
+  assert.equal(read(LOOPS), PAGE, 'zurückgesetzt, ohne updated');
+  assert.equal(manifest().sealed, true, 'Scan vor dem Versiegeln');
+  assert.deepEqual(Object.keys(manifest().files), []);
+  assert.match(r.failed, /45 Minuten/);
+  const report = read(REPORT);
+  assert.match(report, /2 Seiten wegen Datenschutz-Treffer zurückgesetzt: \[\[fremd\]\], \[\[loops\]\]/);
+  assert.doesNotMatch(report + JSON.stringify(traum.worklog(RUN)), /sk-ant/);
+});
+
+test('secret scan failure warns without rollback', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- mehr', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make({ scan: async () => { throw new Error('Secret-Scan (mycel.py scan) nicht gelaufen: Exit 2'); } });
+  const r = await traum.runNow();
+  assert.equal(r.failed, null);
+  assert.match(read(LOOPS), /- mehr/, 'kein Rollback, der Deny-Scan bleibt die harte Grenze');
+  assert.equal(manifest().sealed, true);
+  assert.equal(state.lastRun(), NOW.toISOString());
+  assert.match(read(REPORT), /⚠️ Secret-Scan nicht gelaufen/);
+  assert.ok(traum.worklog(RUN).some((s) => /Secret-Scan nicht gelaufen/.test(s.text)));
 });
