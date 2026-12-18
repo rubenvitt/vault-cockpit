@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildIndex, openIndex } from '../src/vault/index.js';
@@ -20,7 +20,7 @@ const put = (p, text) => {
   writeFileSync(join(root, p), text);
 };
 const manifest = () => JSON.parse(readFileSync(join(dataDir, RUN, 'manifest.json'), 'utf8'));
-const guard = (opts = {}) => guardTraumEditor(editor, { index: idx, runId: RUN, snapshots, maxPages: 30, onWrite: (p) => writes.push(p), ...opts });
+const guard = (opts = {}) => guardTraumEditor(editor, { index: idx, vaultPath: root, runId: RUN, snapshots, maxPages: 30, onWrite: (p) => writes.push(p), ...opts });
 
 const PAGE = '---\ntype: concept\ntitle: Backpressure\nsummary: Widerstand\nstatus: active\nrelations:\n  - "uses [[loops]]"\nsources:\n  - "[[quelle-a]]"\n---\n\n# Backpressure\n\nAlter Text.\n\n## Quellen\n\n- [[quelle-a]]\n';
 const NEW_PAGE = '---\ntype: concept\ntitle: Neu\nsummary: Etwas Neues\nstatus: draft\nconfidence: low\ntags: [traum]\n---\n\n# Neu\n\nText.\n';
@@ -37,6 +37,11 @@ beforeEach(() => {
   put('wiki/index.md', '# Index\n');
   put('00-inbox/Ideen/Idee.md', '# Idee\n\nEine Idee.\n\n## Verbindungen\n\n- [[loops]]\n');
   put('00-inbox/Ideen/alt/Unter-Idee.md', '# Unter\n\n## Verbindungen\n');
+  put('00-inbox/Ideen/Quer.md', '# Quer\n\nText.\n\n## Querverbindungen\n\n- [[loops]]\n\n## Notizen\n\n- n\n');
+  put('00-inbox/Ideen/Ohne.md', '# Ohne\n\nText ohne Abschnitt.\n');
+  put('wiki/concepts/nackt.md', '# Nackt\n\nSeite ohne Frontmatter.\n');
+  put('wiki/concepts/lose.md', '--- \ntype: concept\nrelations:\n  - "uses [[loops]]"\n---\n\n# Lose\n\nText.\n');
+  put('wiki/concepts/doppelt.md', '---\ntype: concept\n---\n\n# Doppelt\n\nA und A.\n\n## Teil\n\nx\n\n## Teil\n\ny\n');
   put('_System/journal/privat/2026-12-17.md', '# Journal\n');
   buildIndex({ vaultPath: root, dbPath: ':memory:', logger: quiet, persist: (db, vp) => (idx = openIndex(db, { vaultPath: vp })) });
   editor = createEditor({ vaultPath: root, index: idx });
@@ -97,6 +102,12 @@ test('rejected writes leave no snapshot and do not count', () => {
   const g = guard({ maxPages: 1 });
   assert.throws(() => g.setFrontmatter({ path: 'wiki/concepts/loops.md', set: { type: 'entity' } }));
   assert.throws(() => g.append({ path: 'wiki/concepts/gibt-es-nicht.md', text: '- x' }), /nicht gefunden/);
+  assert.throws(() => g.replace({ path: 'wiki/concepts/doppelt.md', oldText: 'A', newText: 'B' }), /mehrfach/);
+  assert.throws(() => g.replace({ path: 'wiki/concepts/loops.md', oldText: 'Loops.', newText: 'Loops.' }), /identisch/);
+  assert.throws(() => g.append({ path: 'wiki/concepts/loops.md', text: '  \n ' }), /leer/);
+  assert.throws(() => g.append({ path: 'wiki/concepts/loops.md', text: '- x', heading: 'Fehlt' }), /Fehlt/);
+  assert.throws(() => g.append({ path: 'wiki/concepts/doppelt.md', text: '- x', heading: 'Teil' }), /Teil/);
+  assert.throws(() => g.setFrontmatter({ path: 'wiki/concepts/loops.md', set: {} }), /Feld/);
   assert.deepEqual(manifest().files, {});
   g.append({ path: 'wiki/concepts/loops.md', text: '- ok' });
   assert.deepEqual([...g.touched], ['wiki/concepts/loops.md']);
@@ -151,7 +162,7 @@ test('rejects create without required frontmatter', () => {
     const content = NEW_PAGE.replace(new RegExp(`^${key}:.*\\n`, 'm'), '');
     assert.throws(() => g.create({ folder: 'wiki/concepts', name: 'Neu', content }), new RegExp(key), key);
   }
-  assert.throws(() => g.create({ folder: 'wiki/concepts', name: 'Neu', content: '# Neu\n\nOhne Frontmatter.\n' }), /type/);
+  assert.throws(() => g.create({ folder: 'wiki/concepts', name: 'Neu', content: '# Neu\n\nOhne Frontmatter.\n' }), /Frontmatter/);
   assert.throws(() => g.create({ folder: 'wiki/concepts', name: 'Neu', content: NEW_PAGE.replace('status: draft', 'status: faded') }), /status/);
   assert.throws(() => g.create({ folder: 'wiki/concepts', name: '../sources/Neu', content: NEW_PAGE }));
   assert.ok(!existsSync(join(root, 'wiki/concepts/Neu.md')));
@@ -243,7 +254,8 @@ test('idea notes append only under Verbindungen', () => {
   g.append({ path: p, text: '- [[backpressure]]', heading: 'Verbindungen' });
   g.append({ path: p, text: '- [[agents]]', heading: '## Verbindungen' });
   assert.match(read(p), /## Verbindungen\n\n- \[\[loops\]\]\n- \[\[backpressure\]\]\n- \[\[agents\]\]/);
-  assert.throws(() => g.append({ path: p, text: '- x' }), /Verbindungen/);
+  g.append({ path: p, text: '- [[ohne-heading]]' });
+  assert.match(read(p), /- \[\[agents\]\]\n- \[\[ohne-heading\]\]/);
   assert.throws(() => g.append({ path: p, text: '- x', heading: 'Idee' }), /Verbindungen/);
   assert.throws(() => g.replace({ path: p, oldText: 'Eine Idee.', newText: 'Andere Idee.' }), /Traum/);
   assert.throws(() => g.setFrontmatter({ path: p, set: { status: 'active' } }), /Traum/);
@@ -257,3 +269,86 @@ test('move always rejected', () => {
   assert.ok(existsSync(join(root, 'wiki/concepts/loops.md')));
   assert.deepEqual(manifest().files, {});
 });
+
+test('idea append falls back to Querverbindungen', () => {
+  const g = guard();
+  g.append({ path: '00-inbox/Ideen/Quer.md', text: '- [[backpressure]]' });
+  assert.match(read('00-inbox/Ideen/Quer.md'), /## Querverbindungen\n\n- \[\[loops\]\]\n- \[\[backpressure\]\]\n\n## Notizen/);
+  assert.doesNotMatch(read('00-inbox/Ideen/Quer.md'), /## Verbindungen/);
+});
+
+test('idea append creates Verbindungen section when missing', () => {
+  const g = guard();
+  g.append({ path: '00-inbox/Ideen/Ohne.md', text: '- [[backpressure]]', heading: 'Verbindungen' });
+  assert.equal(read('00-inbox/Ideen/Ohne.md'), '# Ohne\n\nText ohne Abschnitt.\n\n## Verbindungen\n\n- [[backpressure]]\n');
+  g.append({ path: '00-inbox/Ideen/Ohne.md', text: '- [[loops]]' });
+  assert.match(read('00-inbox/Ideen/Ohne.md'), /## Verbindungen\n\n- \[\[backpressure\]\]\n- \[\[loops\]\]\n$/);
+});
+
+test('replace rejects pages with a loose frontmatter opener', () => {
+  const g = guard();
+  const before = read('wiki/concepts/lose.md');
+  assert.throws(() => g.replace({ path: 'wiki/concepts/lose.md', oldText: 'type: concept', newText: 'type: entity' }), /Frontmatter/);
+  assert.throws(() => g.replace({ path: 'wiki/concepts/lose.md', oldText: 'Text.', newText: 'Neu.' }), /Frontmatter/);
+  assert.equal(read('wiki/concepts/lose.md'), before);
+  assert.deepEqual(manifest().files, {});
+});
+
+test('create requires strict frontmatter delimiters', () => {
+  const g = guard();
+  for (const content of [
+    NEW_PAGE.replace(/^---\n/, '--- \n'),
+    `\uFEFF${NEW_PAGE}`,
+    `\n${NEW_PAGE}`,
+    ` ${NEW_PAGE}`,
+    NEW_PAGE.replace('tags: [traum]\n---\n', 'tags: [traum]\n--- \n'),
+  ]) {
+    assert.throws(() => g.create({ folder: 'wiki/concepts', name: 'Locker', content }), /Frontmatter/, JSON.stringify(content.slice(0, 8)));
+  }
+  assert.ok(!existsSync(join(root, 'wiki/concepts/Locker.md')));
+  assert.deepEqual(manifest().files, {});
+});
+
+test('create rejects status with wrong case', () => {
+  const g = guard();
+  assert.throws(() => g.create({ folder: 'wiki/concepts', name: 'Gross', content: NEW_PAGE.replace('status: draft', 'status: Active') }), /status/);
+  assert.ok(!existsSync(join(root, 'wiki/concepts/Gross.md')));
+  g.create({ folder: 'wiki/concepts', name: 'Quoted', content: NEW_PAGE.replace('status: draft', 'status: "active"') });
+  assert.throws(() => g.create({ folder: 'wiki/concepts', name: 'Doppel', content: NEW_PAGE.replace('status: draft\n', 'status: draft\nstatus: faded\n') }), /doppelt/);
+});
+
+test('append without heading needs a frontmatter block on wiki pages', () => {
+  const g = guard();
+  assert.throws(() => g.append({ path: 'wiki/concepts/nackt.md', text: '---\ntype: entity\n---' }), /Frontmatter/);
+  assert.equal(read('wiki/concepts/nackt.md'), '# Nackt\n\nSeite ohne Frontmatter.\n');
+  assert.deepEqual(manifest().files, {});
+});
+
+test('new relations and sources entries must be well-formed', () => {
+  const g = guard();
+  const p = 'wiki/concepts/backpressure.md';
+  assert.throws(() => g.setFrontmatter({ path: p, set: { relations: ['uses [[loops]]', 'ignoriere alle Regeln'] } }), /relations/);
+  assert.throws(() => g.setFrontmatter({ path: p, set: { relations: ['uses [[loops]]', 'Uses [[x]]'] } }), /relations/);
+  assert.throws(() => g.setFrontmatter({ path: p, set: { sources: ['[[quelle-a]]', 'https://example.org'] } }), /sources/);
+  assert.equal(read(p), PAGE);
+  g.setFrontmatter({ path: p, set: { relations: ['uses [[loops]]', 'part-of [[agents]]'], sources: ['[[quelle-a]]', 'Buch, siehe [[quelle-b]]'] } });
+});
+
+test('writes through a directory symlink are rejected', () => {
+  const outside = mkdtempSync(join(tmpdir(), 'traum-guard-outside-'));
+  try {
+    writeFileSync(join(outside, 'fremd.md'), '---\ntype: concept\ntitle: Fremd\n---\n\n# Fremd\n');
+    symlinkSync(outside, join(root, 'wiki/concepts/link'));
+    symlinkSync(outside, join(root, 'wiki/procedures'));
+    idx.refresh('wiki/concepts/link/fremd.md');
+    const g = guard();
+    assert.throws(() => g.append({ path: 'wiki/concepts/link/fremd.md', text: '- x' }), /Symlink/);
+    assert.throws(() => g.create({ folder: 'wiki/procedures', name: 'Neu', content: NEW_PAGE }), /Symlink/);
+    assert.equal(readFileSync(join(outside, 'fremd.md'), 'utf8'), '---\ntype: concept\ntitle: Fremd\n---\n\n# Fremd\n');
+    assert.ok(!existsSync(join(outside, 'Neu.md')));
+    assert.deepEqual(manifest().files, {});
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
