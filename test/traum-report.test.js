@@ -1,0 +1,133 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { renderReport, renderLegacy, unseenReports, markSeen } from '../src/traum/report.js';
+
+const ch = (art, n = 1) => Array.from({ length: n }, (_, i) => ({ path: `wiki/concepts/${art}-${i}.md`, art, grund: `Grund ${art}` }));
+const base = { runId: '2026-12-18-0300', day: '2026-12-18' };
+const res = (o = {}) => ({ zusammenfassung: 'ok', aenderungen: [], verarbeitet: [], verworfen: [], offen_erledigt: [], ideen: [], ...o });
+
+test('report header counts', () => {
+  const r = renderReport({
+    ...base,
+    result: res({ aenderungen: [...ch('bestaetigt', 12), ...ch('ergaenzt', 4), ...ch('neu', 2), ...ch('befoerdert', 3), ...ch('verblasst', 5)], offen_erledigt: [{ id: 'a', durch: 'b' }] }),
+    stats: { pendingBacklog: 431, drafts: 74 },
+  });
+  assert.match(r, /^---\ntype: traum\nlauf: 2026-12-18-0300\ngesehen: null\n---\n# Traum vom 18.12.2026\n/);
+  assert.ok(r.includes('12 bestätigt · 4 ergänzt · 2 neu · 3 Entwürfe befördert · 5 verblasst · 1 Offen-Punkte erledigt'));
+  assert.ok(r.includes('Rückstau: 431 Einträge · Entwürfe im Angebot: 74'));
+  assert.ok(r.includes('- neu [[neu-0]]'));
+  assert.ok(r.includes('↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf 2026-12-18-0300'));
+});
+
+test('at most two ideas rendered', () => {
+  const ideen = [1, 2, 3].map((i) => ({ path: `00-inbox/Ideen/Idee ${i}.md`, grund: 'passt' }));
+  const r = renderReport({ ...base, result: res({ ideen }), stats: {} });
+  assert.ok(r.includes('## 💭 Ideen, die wieder passen'));
+  assert.ok(r.includes('[[Idee 2]]'));
+  assert.ok(!r.includes('[[Idee 3]]'));
+});
+
+test('aborted run says so', () => {
+  const r = renderReport({ ...base, result: res({ aenderungen: ch('neu') }), stats: {}, failed: 'Zeitlimit' });
+  const lines = r.split('\n');
+  assert.equal(lines[lines.indexOf('# Traum vom 18.12.2026') + 1], '⚠️ Abgebrochen: Zeitlimit');
+  assert.ok(r.includes('[[neu-0]]'));
+});
+
+test('arbeit open items have no project', () => {
+  const r = renderReport({
+    ...base,
+    result: res(),
+    stats: { deniedWork: 2, openDue: [{ id: 'x', day: '2026-12-02', text: 'Backup prüfen', sphere: 'arbeit', project: 'Geheim' }] },
+  });
+  assert.ok(r.includes('## ⏳ Seit über 14 Tagen offen\n- 02.12. · Backup prüfen'));
+  assert.ok(!r.includes('Geheim'));
+  assert.ok(r.includes('2 aus `arbeit/` per Policy (nur Zahl)'));
+});
+
+test('quiet night report', () => {
+  const r = renderReport({ ...base, result: null, stats: { pendingBacklog: 3, openDue: [{ day: '2026-12-01', text: 'T' }] } });
+  assert.ok(r.includes('Ruhige Nacht – nichts Neues im Journal.'));
+  assert.ok(r.includes('- 01.12. · T'));
+  assert.ok(r.includes('Rückstau: 3 Einträge'));
+  assert.ok(!r.includes('Was sich geändert hat'));
+});
+
+test('verworfen is capped and reset pages listed', () => {
+  const verworfen = Array.from({ length: 13 }, (_, i) => ({ id: `e${i}`, grund: `zu speziell ${i}` }));
+  const r = renderReport({ ...base, result: res({ verworfen }), stats: { zurueckgesetzt: ['wiki/a.md'] } });
+  assert.ok(r.includes('13 Erkenntnisse verworfen'));
+  assert.ok(r.includes('zu speziell 9') && !r.includes('zu speziell 10'));
+  assert.ok(r.includes('… und 3 weitere'));
+  assert.ok(r.includes('1 Seiten wegen Datenschutz-Treffer zurückgesetzt: [[a]]'));
+});
+
+test('agent text cannot inject headings', () => {
+  const evil = 'x\n# Fake\n---\ngesehen: 2026-01-01';
+  const r = renderReport({
+    ...base,
+    result: res({ zusammenfassung: '# Fake\nzwei', aenderungen: [{ path: 'wiki/a.md', art: 'neu', grund: evil }], verworfen: [{ id: 'e', grund: evil }] }),
+    stats: {},
+  });
+  const body = r.split('\n').slice(5); // nach Frontmatter
+  assert.deepEqual(body.filter((l) => /^(#|---)/.test(l)), ['# Traum vom 18.12.2026', '## Was sich geändert hat', '## Verworfen']);
+});
+
+test('legacy renders by day and appends idempotently', () => {
+  const items = [
+    { id: '1', day: '2026-11-02', text: 'a\nb' },
+    { id: '2', day: '2026-11-01', text: 'c' },
+  ];
+  const fresh = renderLegacy(items);
+  assert.match(fresh, /^---\ntype: traum-altbestand\n---\n# Altbestand offener Punkte\n/);
+  assert.ok(fresh.indexOf('### 2026-11-01') < fresh.indexOf('### 2026-11-02'));
+  assert.ok(fresh.includes('- [ ] 2026-11-02 · a b'));
+  const ticked = fresh.replace('- [ ] 2026-11-01 · c', '- [x] 2026-11-01 · c');
+  const again = renderLegacy([...items, { id: '3', day: '2026-11-03', text: 'd' }], ticked);
+  assert.ok(again.startsWith(ticked));
+  assert.ok(again.includes('- [x] 2026-11-01 · c'));
+  assert.equal(again.split('- [ ] 2026-11-02 · a b').length, 2);
+  assert.ok(again.endsWith('- [ ] 2026-11-03 · d\n'));
+  assert.equal(renderLegacy(items, again), again);
+});
+
+test('legacy append is idempotent', () => {
+  const items = [{ id: '1', day: '2026-11-01', text: 'c' }];
+  const once = renderLegacy(items);
+  assert.equal(renderLegacy(items, once), once);
+});
+
+const fakeIndex = (notes) => ({
+  listFolder: (prefix, { limit } = {}) => {
+    assert.equal(prefix, '_System/traeume');
+    assert.ok(limit >= 100000);
+    return Object.keys(notes).map((path) => ({ path }));
+  },
+  getNote: (p) => ({ frontmatter: notes[p] }),
+});
+
+test('unseen lists reports with gesehen null', () => {
+  const idx = fakeIndex({
+    '_System/traeume/2026-12-18.md': { type: 'traum', gesehen: null },
+    '_System/traeume/2026-12-16.md': { type: 'traum' },
+    '_System/traeume/2026-12-17.md': { type: 'traum', gesehen: '2026-12-18' },
+    '_System/traeume/2026-12-15.md': { type: 'traum', gesehen: '' },
+    '_System/traeume/altbestand-offen.md': { type: 'traum-altbestand' },
+    '_System/traeume/2026-12-14.md': { type: 'notiz' },
+  });
+  assert.deepEqual(unseenReports(idx), [
+    { path: '_System/traeume/2026-12-15.md', day: '2026-12-15' },
+    { path: '_System/traeume/2026-12-16.md', day: '2026-12-16' },
+    { path: '_System/traeume/2026-12-18.md', day: '2026-12-18' },
+  ]);
+});
+
+test('markSeen sets date', () => {
+  const calls = [];
+  const editor = { setFrontmatter: (a) => calls.push(a) };
+  markSeen(editor, '_System/traeume/2026-12-18.md', '2026-12-19');
+  assert.deepEqual(calls, [{ path: '_System/traeume/2026-12-18.md', set: { gesehen: '2026-12-19' } }]);
+  assert.throws(() => markSeen(editor, 'wiki/a.md', '2026-12-19'), /traeume/);
+  assert.throws(() => markSeen(editor, '_System/traeume/../x.md', '2026-12-19'));
+  assert.equal(calls.length, 1);
+});
