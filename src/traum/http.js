@@ -1,13 +1,11 @@
 import { ActionError } from '../cockpit/actions.js';
 import { localDate } from '../cockpit/week.js';
 import { parseNote } from '../vault/markdown.js';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { worklogHtml } from '../lesen/worklog.js';
 import { esc, head, appHeader } from '../web/layout.js';
 import { hidden, flashToast } from '../web/render.js';
 import { renderMarkdown } from '../web/markdown-render.js';
-import { listReports, markSeen } from './report.js';
+import { listReports, markSeen, readReport } from './report.js';
 
 /**
  * Seite „Träume“ (VCP-156), eingebunden in src/web/http.js wie die Dokumente:
@@ -130,12 +128,8 @@ ${history}
     const gone = () => ({ status: 404, html: shell('Nicht gefunden', ctx, '<main class="traeume"><h1>Bericht nicht gefunden</h1><p><a href="/traeume">Zurück zu den Träumen</a></p></main>') });
     if (!NAME.test(name)) return gone();
     const path = `${DIR}/${name}.md`;
-    let text;
-    try {
-      text = readFileSync(join(vaultPath, path), 'utf8');
-    } catch {
-      return gone();
-    }
+    const text = readReport(vaultPath, path);
+    if (text == null) return gone();
     const { frontmatter, body } = parseNote(text);
     if (frontmatter?.type !== 'traum') return gone();
     const unseen = frontmatter.gesehen == null || String(frontmatter.gesehen).trim() === '';
