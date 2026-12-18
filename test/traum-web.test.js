@@ -22,7 +22,7 @@ const RUN_B = '2026-12-18-0330';
 const RUN_C = '2026-12-16-0330';
 
 /** Cockpit mit der Träume-Seite; `traum` ist ein Fake, der die Aufrufe mitschreibt. */
-async function withTraum(run, { status = {}, extra = {} } = {}) {
+async function withTraum(run, { status = {}, extra = {}, setup = () => {} } = {}) {
   const policy = compilePolicy({});
   const root = mkdtempSync(join(tmpdir(), 'vc-traum-web-'));
   mkdirSync(join(root, '_System/traeume'), { recursive: true });
@@ -30,6 +30,7 @@ async function withTraum(run, { status = {}, extra = {} } = {}) {
   put('2026-12-17.md', report(RUN_A));
   put('2026-12-18.md', report(RUN_B, '2026-12-18', '# Gesehen\n'));
   put('2026-12-16.md', report(RUN_C));
+  setup(put);
   let index;
   buildIndex({ vaultPath: root, dbPath: ':memory:', policy, logger: quiet, persist: (db, vp) => (index = openIndex(db, { vaultPath: vp, policy })) });
   const editor = createEditor({ vaultPath: root, index });
@@ -49,13 +50,14 @@ async function withTraum(run, { status = {}, extra = {} } = {}) {
     clearBlock: () => (calls.push(['clearBlock']), { cleared: true }),
     maskedWorklog: () => [{ at: '2026-12-18T02:31:00.000Z', text: 'Liest „loops“' }, { at: '2026-12-18T02:32:00.000Z', text: '(ausgeblendet: Datenschutz-Treffer)' }],
     maskName: (p) => p,
+    maskText: (t) => (/ACME/i.test(t) ? '(ausgeblendet)' : t),
     ...extra,
   };
   const webHttp = createWebHttp({
     cockpit: { week: async () => null },
     settings: createSettingsStore({ defaults: { tz: 'Europe/Berlin' }, logger: quiet }),
     tokens: createTokenStore({ logger: quiet }),
-    traum: traumRoutes({ traum, index, editor, logger: quiet, now: () => new Date('2026-12-18T10:00:00Z') }),
+    traum: traumRoutes({ traum, index, editor, vaultPath: root, logger: quiet, now: () => new Date('2026-12-18T10:00:00Z') }),
     oidc: {},
     sessionSecret: SECRET,
     publicUrl: ORIGIN,
@@ -91,7 +93,7 @@ async function withTraum(run, { status = {}, extra = {} } = {}) {
   const post = async (path, form = {}, token) => call(path, { method: 'POST', form: { csrf: token ?? (await csrf()), back: '/traeume', ...form }, headers: { origin: ORIGIN } });
   /** Meldung der nächsten Seite (Flash-Cookie wird dabei verbraucht). */
   try {
-    await run({ call, page, post, calls, root });
+    await run({ call, page, post, calls, root, put });
   } finally {
     app.close();
   }
@@ -205,4 +207,82 @@ test('worklog shown masked', async () => {
     assert.match(html, /Liest „loops“/);
     assert.match(html, /\(ausgeblendet: Datenschutz-Treffer\)/);
   }, { extra: { worklog: () => [{ at: 'x', text: 'ROH GEHEIM' }] } });
+});
+
+const skippedN = (n) => Array.from({ length: n }, (_, i) => ({ path: `wiki/f${i}.md`, reason: 'seitdem geändert' }));
+
+test('undo reason with a deny term is masked', async () => {
+  await withTraum(async ({ post, page }) => {
+    await post('/aktion/traeume/rueckgaengig', { runId: RUN_B });
+    const html = await page();
+    assert.doesNotMatch(html, /ACME/);
+    assert.match(html, /wiki\/c\.md \(\(ausgeblendet\)\)/);
+  }, { extra: { undo: () => ({ restored: [], removed: [], skipped: [{ path: 'wiki/c.md', reason: "Fehler: ENOENT: open '/vault/wiki/ACME-Kunde.md'" }] }) } });
+});
+
+test('undo flash caps skipped files and points to the log', async () => {
+  await withTraum(async ({ post, page }) => {
+    await post('/aktion/traeume/rueckgaengig', { runId: RUN_B });
+    const html = await page();
+    assert.match(html, /7 übersprungen/);
+    assert.match(html, /f4\.md/);
+    assert.doesNotMatch(html, /f5\.md/);
+    assert.match(html, /… und 2 weitere \(vollständig im Protokoll des Laufs\)/);
+  }, { extra: { undo: () => ({ restored: [], removed: [], skipped: skippedN(7) }) } });
+});
+
+test('runs without a shown report can be undone', async () => {
+  const RUN_X = '2026-11-01-0330';
+  await withTraum(async ({ page }) => {
+    const html = await page();
+    assert.match(html, new RegExp(`name="runId" value="${RUN_X}"`));
+    assert.ok(html.indexOf(RUN_B) < html.indexOf(RUN_C) && html.indexOf(RUN_C) < html.indexOf(RUN_X), 'neueste zuerst');
+  }, { status: { runs: [
+    { runId: RUN_B, sealedAt: 'x', files: 3 }, { runId: RUN_C, files: 1 }, { runId: RUN_X, sealedAt: 'x', files: 4 },
+  ] } });
+});
+
+test('more than 60 seen reports keep all runs undoable', async () => {
+  const days = Array.from({ length: 70 }, (_, i) => new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10));
+  const runs = days.map((d) => ({ runId: `${d}-0330`, sealedAt: 'x', files: 1 }));
+  await withTraum(async ({ page }) => {
+    const html = await page();
+    for (const r of runs) assert.match(html, new RegExp(`name="runId" value="${r.runId}"`), r.runId);
+  }, {
+    status: { runs },
+    setup: (put) => days.forEach((d) => put(`${d}.md`, report(`${d}-0330`, d))),
+  });
+});
+
+test('reports are listed from disk even if the index does not know them', async () => {
+  await withTraum(async ({ put, page, call, root }) => {
+    put('2026-12-19.md', report('2026-12-19-0330'));
+    const html = await page();
+    assert.match(html, /href="\/traeume\/2026-12-19"[^]*?ungesehen/);
+    const res = await call('/traeume/2026-12-19');
+    assert.equal(res.status, 200);
+    assert.match(fm(root, '2026-12-19.md'), /gesehen: '?2026-12-18'?/, 'Fallback schreibt auf die Platte');
+  });
+});
+
+test('HEAD does not mark a report as seen', async () => {
+  await withTraum(async ({ call, root }) => {
+    await call('/traeume/2026-12-17', { method: 'HEAD' });
+    assert.match(fm(root, '2026-12-17.md'), /gesehen: null/);
+  });
+});
+
+test('start action refuses while blocked', async () => {
+  await withTraum(async ({ post, calls }) => {
+    await post('/aktion/traeume/starten');
+    assert.deepEqual(calls, []);
+  }, { status: { blocked: { since: null, reason: 'gesperrt' } } });
+});
+
+test('report detail without a session redirects to login', async () => {
+  await withTraum(async ({ call }) => {
+    const res = await call('/traeume/2026-12-17', { headers: { cookie: '' } });
+    assert.equal(res.status, 303);
+    assert.match(res.headers.get('location'), /login|anmelden/);
+  });
 });

@@ -1268,7 +1268,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   const OFFLINE_LISTS = new Set(['/lesen/stapel', '/lesen/eingang']);
   /** Seite aus dem Bereich Lesen (src/lesen/http.js). */
   async function readingPage(req, res, url, session, handler = READING_PAGES[url.pathname]) {
-    const r = await handler({ url, range: req.headers.range ?? null, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading?.nav ?? null });
+    const r = await handler({ method: req.method, url, range: req.headers.range ?? null, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading?.nav ?? null });
     if (r.redirect) return redirect(res, r.redirect);
     // Leseansicht, Stapel (VCP-80) und Eingang (VCP-144) darf der Service Worker für offline behalten; welche Artikel, sagt `/api/lesen/offline`.
     const offline = r.html && (r.status ?? 200) === 200 && (url.pathname === '/lesen/doc' || (OFFLINE_LISTS.has(url.pathname) && !url.search)) ? { [OFFLINE_MARK]: 'lesen' } : {};

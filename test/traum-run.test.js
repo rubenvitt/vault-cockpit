@@ -425,6 +425,22 @@ test('undo restores run', async () => {
   assert.equal(read(LOOPS), PAGE);
 });
 
+test('undo notes the full masked skipped list in the run worklog; maskText hides deny terms', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make();
+  await traum.runNow();
+  writeFileSync(join(root, LOOPS), 'von Hand geändert\n');
+  traum.undo(RUN);
+  const last = traum.worklog(RUN).at(-1).text;
+  assert.match(last, /^Rückgängig: 0 wiederhergestellt, 0 entfernt, 1 übersprungen: .*seitdem geändert/);
+  assert.equal(traum.maskText("ENOENT: open '/vault/wiki/ACME-Kunde.md'"), '(ausgeblendet: Datenschutz-Treffer)');
+  assert.equal(traum.maskText('seitdem geändert'), 'seitdem geändert');
+});
+
 test('restart during a run leaves an aborted report and no leak', async () => {
   journal();
   let gate;

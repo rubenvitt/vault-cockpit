@@ -1,4 +1,7 @@
 /** Morgenbericht des Traums, Altbestand-Liste und „gesehen“-Verwaltung. */
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseNote } from '../vault/markdown.js';
 
 const DIR = '_System/traeume';
 const LABELS = [
@@ -104,21 +107,65 @@ export function renderLegacy(items, existing = '') {
 
 const REPORT = new RegExp(`^${DIR}/(\\d{4}-\\d{2}-\\d{2})(?:-\\d+)?\\.md$`);
 
+const bareName = (path) => path.slice(DIR.length + 1, -3);
+const isUnseen = (fm) => fm.type === 'traum' && (fm.gesehen == null || String(fm.gesehen).trim() === '');
+
+/**
+ * Alle Berichte `{ path, day, n, name, frontmatter }` (Neueste zuerst nicht garantiert).
+ * Mit `vaultPath` direkt von der Platte: die Policy kann `_System/` aus dem Index ausnehmen,
+ * ein Bericht darf dann nicht unsichtbar werden. Ohne `vaultPath` aus dem Index.
+ */
+export function listReports(index, { vaultPath } = {}) {
+  let found;
+  if (vaultPath) {
+    let names = [];
+    try {
+      names = readdirSync(join(vaultPath, DIR));
+    } catch {
+      /* noch kein Bericht */
+    }
+    found = names.map((f) => `${DIR}/${f}`).filter((p) => REPORT.test(p)).map((path) => {
+      let frontmatter = {};
+      try {
+        frontmatter = parseNote(readFileSync(join(vaultPath, path), 'utf8')).frontmatter ?? {};
+      } catch {
+        /* unlesbar: bleibt ohne Frontmatter, also kein Bericht */
+      }
+      return { path, frontmatter };
+    });
+  } else {
+    found = index.listFolder(DIR, { limit: 1_000_000 }).filter(({ path }) => REPORT.test(path)).map(({ path }) => ({ path, frontmatter: index.getNote(path)?.frontmatter ?? {} }));
+  }
+  return found.map(({ path, frontmatter }) => {
+    const m = REPORT.exec(path);
+    return { path, day: m[1], n: /-(\d+)\.md$/.test(path) ? Number(/-(\d+)\.md$/.exec(path)[1]) : 1, name: bareName(path), frontmatter };
+  });
+}
+
 /** Berichte mit `type: traum` und leerem `gesehen`, älteste zuerst. */
-export function unseenReports(index) {
-  return index
-    .listFolder(DIR, { limit: 1_000_000 })
-    .map(({ path }) => ({ path, m: REPORT.exec(path) }))
-    .filter(({ m }) => m)
-    .filter(({ path }) => {
-      const fm = index.getNote(path)?.frontmatter ?? {};
-      return fm.type === 'traum' && (fm.gesehen == null || String(fm.gesehen).trim() === '');
-    })
-    .map(({ path, m }) => ({ path, day: m[1] }))
+export function unseenReports(index, opts) {
+  return listReports(index, opts)
+    .filter((r) => isUnseen(r.frontmatter))
+    .map(({ path, day }) => ({ path, day }))
     .sort((a, b) => a.day.localeCompare(b.day) || a.path.length - b.path.length || a.path.localeCompare(b.path));
 }
 
-export function markSeen(editor, path, day) {
+/**
+ * `gesehen` setzen. Der Editor lehnt Pfade ab, die der Index nicht kennt (Policy-Ausschluss):
+ * dann das Frontmatter direkt auf der Platte ändern, nur für den geprüften Berichtspfad.
+ */
+export function markSeen(editor, path, day, { vaultPath } = {}) {
   if (!REPORT.test(path)) throw new Error(`„${path}“ ist kein Traum-Bericht unter ${DIR}/`);
-  return editor.setFrontmatter({ path, set: { gesehen: day } });
+  try {
+    return editor.setFrontmatter({ path, set: { gesehen: day } });
+  } catch (err) {
+    if (!vaultPath) throw err;
+    const file = join(vaultPath, path);
+    const text = readFileSync(file, 'utf8');
+    const m = /^---\r?\n([^]*?)\r?\n---(?=\r?\n|$)/.exec(text);
+    if (!m) throw err;
+    const fm = /^gesehen:.*$/m.test(m[1]) ? m[1].replace(/^gesehen:.*$/m, `gesehen: ${day}`) : `${m[1]}\ngesehen: ${day}`;
+    writeFileSync(file, `---\n${fm}\n---${text.slice(m[0].length)}`);
+    return { path, changed: true };
+  }
 }
