@@ -227,7 +227,12 @@ test('rejects frontmatter change via replace', () => {
   assert.throws(() => g.replace({ path: p, oldText: '  - "uses [[loops]]"\n', newText: '' }), /Frontmatter/);
   assert.throws(() => g.replace({ path: p, oldText: '---\n\n# Backpressure', newText: '\n# Backpressure' }), /Frontmatter/);
   assert.throws(() => g.replace({ path: p, oldText: '[[quelle-a]]', newText: '[[quelle-x]]', replaceAll: true }), /Frontmatter/);
+  // Doppelter Schlüssel: der eigene Parser behält den ersten, Python-YAML den letzten.
+  assert.throws(() => g.replace({ path: p, oldText: '  - "[[quelle-a]]"\n---', newText: '  - "[[quelle-a]]"\ntype: entity\n---' }), /Frontmatter/);
+  assert.throws(() => g.replace({ path: p, oldText: '', newText: '---\ntype: entity\n---\n', replaceAll: true }), /old_text/);
+  assert.throws(() => g.replace({ path: p, oldText: 'gibt es nicht', newText: 'x' }), /old_text/);
   assert.equal(read(p), PAGE);
+  assert.deepEqual(manifest().files, {});
   g.replace({ path: p, oldText: '- [[quelle-a]]\n', newText: '- [[quelle-a]]\n- [[quelle-b]]\n' });
   assert.match(read(p), /- \[\[quelle-b\]\]/);
 });
