@@ -159,9 +159,9 @@ test('restore continues past a broken entry', () => {
   const r = snaps.restore(RUN);
   assert.deepEqual(r.restored, ['wiki/b.md']);
   assert.equal(r.skipped.length, 1);
-  assert.match(r.skipped[0].reason, /^seitdem geändert$|^Fehler: /);
+  assert.match(r.skipped[0].reason, /^Fehler: /);
   assert.equal(get('wiki/b.md'), 'b-alt');
-  assert.ok(snaps.list()[0].restoredAt);
+  assert.equal(snaps.list()[0].restoredAt, undefined, 'ein Fehler lässt den Lauf wiederholbar');
 });
 
 test('restore reports thrown errors as skipped', () => {
@@ -242,4 +242,44 @@ test('revertFile after seal throws', () => {
   snaps.before(RUN, 'wiki/a.md');
   snaps.seal(RUN);
   assert.throws(() => snaps.revertFile(RUN, 'wiki/a.md'), /abgeschlossen/);
+});
+
+test('failed restore can be retried', () => {
+  const { snaps, put, get, dir } = setup();
+  put('wiki/a.md', 'a-alt');
+  put('wiki/b.md', 'b-alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  snaps.before(RUN, 'wiki/b.md');
+  snaps.before(RUN, 'wiki/neu.md');
+  put('wiki/a.md', 'a-neu');
+  put('wiki/b.md', 'b-neu');
+  put('wiki/neu.md', 'neu');
+  snaps.seal(RUN);
+  const saved = join(dir, RUN, 'vorher', 'wiki/a.md');
+  rmSync(saved);
+  const first = snaps.restore(RUN);
+  assert.deepEqual(first.restored, ['wiki/b.md']);
+  assert.deepEqual(first.removed, ['wiki/neu.md']);
+  assert.match(first.skipped[0].reason, /^Fehler: /);
+  assert.equal(snaps.list()[0].restoredAt, undefined);
+  writeFileSync(saved, 'a-alt');
+  const second = snaps.restore(RUN);
+  assert.deepEqual(second, { restored: ['wiki/a.md'], removed: [], skipped: [] }, 'schon Zurückgesetztes zählt nicht als geändert');
+  assert.equal(get('wiki/a.md'), 'a-alt');
+  assert.equal(get('wiki/b.md'), 'b-alt');
+  assert.ok(snaps.list()[0].restoredAt);
+  assert.equal(snaps.restore(RUN).skipped[0].reason, 'bereits rückgängig gemacht');
+});
+
+test('restore with only changed-since skips counts as decided', () => {
+  const { snaps, put } = setup();
+  put('wiki/a.md', 'alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  put('wiki/a.md', 'neu');
+  snaps.seal(RUN);
+  put('wiki/a.md', 'von Hand');
+  assert.equal(snaps.restore(RUN).skipped[0].reason, 'seitdem geändert');
+  assert.ok(snaps.list()[0].restoredAt);
 });
