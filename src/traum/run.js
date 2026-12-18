@@ -811,6 +811,19 @@ export function createTraum({
       }
       return steps.map((e) => ({ at: e.at, text: rules ? mask(e.text, rules, 4000) : '(ausgeblendet: Policy nicht lesbar)' }));
     },
+    /** Vorher und jetzt einer Datei des Laufs für die Seite; nach Rückgängig nur `{ restored: true }`. Wirft nie. */
+    changeOf(runId, relPath) {
+      let f = null;
+      try {
+        f = snapshots.fileOf(runId, relPath);
+      } catch {
+        /* wie unbekannt */
+      }
+      if (!f) return null;
+      if (f.restored) return { restored: true };
+      const nowHash = f.now === null ? null : createHash('sha256').update(f.now).digest('hex');
+      return { before: f.before, now: f.now, created: !f.existed, changedSince: nowHash !== (f.after ?? null), restored: false };
+    },
     maskName,
     maskText,
     worklog,

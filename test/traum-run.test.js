@@ -1144,3 +1144,35 @@ test('log line counts deny and secret resets separately', async () => {
   assert.match(read(REPORT), /1 Seiten wegen Datenschutz-Treffer zurückgesetzt: \[\[fremd\]\]/);
   assert.match(read(REPORT), /1 Seiten wegen Secret-Treffer zurückgesetzt: \[\[loops\]\]/);
 });
+
+test('changeOf meldet changedSince nach Handänderung', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make();
+  await traum.runNow();
+  const c = traum.changeOf(RUN, LOOPS);
+  assert.equal(c.before, PAGE);
+  assert.equal(c.now, read(LOOPS));
+  assert.equal(c.created, false);
+  assert.equal(c.changedSince, false);
+  assert.equal(c.restored, false);
+  put(LOOPS, read(LOOPS) + '\nvon Hand\n');
+  assert.equal(traum.changeOf(RUN, LOOPS).changedSince, true);
+  assert.equal(traum.changeOf(RUN, 'wiki/concepts/fremd.md'), null);
+  assert.equal(traum.changeOf('2026-01-01-0000', LOOPS), null);
+});
+
+test('changeOf nach Rückgängig liefert nur restored', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make();
+  await traum.runNow();
+  await traum.undo(RUN);
+  assert.deepEqual(traum.changeOf(RUN, LOOPS), { restored: true });
+});

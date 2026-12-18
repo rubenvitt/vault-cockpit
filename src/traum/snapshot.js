@@ -113,6 +113,37 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
       writeManifest(runId, m);
     },
 
+    /**
+     * Eine Datei eines Laufs für den Vergleich: Vorher-Text, Hash nach dem Lauf, Text jetzt.
+     * `null`, wenn Lauf oder Datei unbekannt sind; Symlinks und unlesbare Dateien zählen als fehlend.
+     */
+    fileOf(runId, relPath) {
+      let m, key, abs;
+      try {
+        m = readManifest(runId);
+        key = normalizeKey(relPath);
+        abs = resolveInVault(key);
+      } catch {
+        return null;
+      }
+      const f = m.files[key];
+      if (!f) return null;
+      const text = (file) => {
+        try {
+          return lstatSync(file).isFile() ? readFileSync(file, 'utf8') : null;
+        } catch {
+          return null;
+        }
+      };
+      return {
+        existed: f.existed,
+        after: f.after,
+        before: f.existed ? text(join(runDir(runId), 'vorher', key)) : null,
+        now: text(abs),
+        restored: Boolean(m.restoredAt),
+      };
+    },
+
     list() {
       return listManifests().map(({ m }) => ({ runId: m.runId, startedAt: m.startedAt, sealedAt: m.sealedAt, restoredAt: m.restoredAt, files: Object.keys(m.files).length }))
         .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
