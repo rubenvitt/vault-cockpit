@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { localDate, zonedParts } from '../cockpit/week.js';
 import { createAgentLock } from '../lesen/agent-lock.js';
@@ -39,6 +39,7 @@ const READ_TOOLS = ['vault_read', 'vault_search', 'vault_links', 'vault_list', '
 const EDIT_TOOLS = ['vault_edit', 'vault_append', 'vault_set_frontmatter', 'vault_create'];
 const HIDDEN = '(ausgeblendet: Datenschutz-Treffer)';
 const OPEN_HIDDEN = '(Inhalt ausgeblendet: Datenschutz)';
+const BLOCKED = 'Vorheriger Lauf ist noch nicht vollständig zurückgesetzt';
 const noAccess = (n) => `Traum braucht Claude-Zugang (CLAUDE_CODE_OAUTH_TOKEN) – ${n} Einträge warten`;
 const ARTEN = ['bestaetigt', 'ergaenzt', 'neu', 'befoerdert', 'zusammengelegt', 'verblasst', 'widerspruch_geloest', 'prozedur'];
 
@@ -77,15 +78,17 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const oneLine = (v, max = 300) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 /** Fremdtext (Agent, Fehlermeldung) mit Deny-Begriff fällt ganz weg. */
 const mask = (text, rules, max = 600) => (deniedTerm(text, rules) ? HIDDEN : oneLine(text, max));
+/** Fehlertext für den Bericht: mit Regeln maskiert, ohne Regeln nur gekürzt. */
+const maskError = (msg, rules) => (rules ? mask(msg, rules, 500) : oneLine(msg, 500)) || 'unbekannter Fehler';
 /** Dateiname im Bericht; ohne Regeln (Policy nicht lesbar) nie im Klartext. */
 const hideName = (p, rules) => (!rules || deniedTerm(p, rules) ? 'Name ausgeblendet' : p);
 /**
  * Offener Punkt aus `privat/` mit Deny-Begriff: Zeile und Datum bleiben, der Text nicht.
- * Das Kürzel aus der ID hält gleiche Platzhalter eines Tages auseinander (renderLegacy prüft auf Doppel).
+ * Die Nummer aus der ID hält gleiche Platzhalter eines Tages auseinander (renderLegacy prüft auf Doppel).
  * Immer ein neues Objekt: die Punkte sind Referenzen in den Traum-Zustand.
  */
 const openItem = (o, rules) => (!rules || deniedTerm(o.text, rules)
-  ? { ...o, text: `${OPEN_HIDDEN} #${createHash('sha256').update(String(o.id)).digest('hex').slice(0, 6)}` }
+  ? { ...o, text: `${OPEN_HIDDEN} · Nr. ${createHash('sha256').update(String(o.id)).digest('hex').slice(0, 6)}` }
   : o);
 
 /** Bericht rendern; vorher läuft jeder Pfad und jeder offene Punkt durch die Maskierung. */
@@ -268,8 +271,11 @@ export function createTraum({
     // Offene Punkte nur aus dem Paket; `durch` ist Agenten-Text: eine Zeile, gekürzt, maskiert.
     const offered = new Set([...pkg.openDue, ...pkg.legacyOpen].map((o) => o.id));
     const resolvable = [];
+    const seen = new Set();
     for (const o of list(out?.offen_erledigt)) {
       const id = String(o?.id);
+      if (seen.has(id)) continue; // doppelte IDs zählen und lösen nur einmal
+      seen.add(id);
       if (!offered.has(id)) logStep(steps, `Unbekannter offener Punkt (nicht im Paket) ignoriert: ${mask(id, rules, 120)}`, now());
       else if (typeof o.durch !== 'string') logStep(steps, `Offener Punkt ${id} ohne Text unter „durch“ ignoriert`, now());
       else resolvable.push({ id, durch: mask(o.durch, rules, 200) });
@@ -296,7 +302,7 @@ export function createTraum({
     currentId = runId;
     const steps = [];
     live.set(runId, steps);
-    const marker = { runId, day, touched: [], baseline: {} };
+    const marker = { runId, day, startedAt: t.toISOString(), touched: [], baseline: {} };
     const stats = { zurueckgesetzt: [], openDue: [] };
     let pkg = null;
     let guarded = null;
@@ -307,6 +313,7 @@ export function createTraum({
     let sealed = false;
     let rules = null;
     let waiting = 0;
+    let keepMarker = false;
     try {
       logStep(steps, `Traum ${runId} startet`, now());
       // Zuerst die Regeln: ohne sie kann nur loadRules geworfen haben (eigene Meldung ohne Rohtext).
@@ -365,6 +372,8 @@ export function createTraum({
           // Scheitert einer davon, bleibt der Lauf unversiegelt (nie später nachholen).
           const { reset, errors } = denyScan(rules, runId, [...guarded.touched], marker.baseline, steps);
           stats.zurueckgesetzt = reset;
+          // Zurücksetzen gescheitert: Markierung bleibt, der nächste Start (recover) versucht es erneut.
+          if (errors.length) keepMarker = true;
           if (errors.length) throw new Error([agentError?.message, ...errors].filter(Boolean).join('; '));
           for (const p of guarded.touched) {
             if (reset.includes(p) || !p.startsWith('wiki/')) continue; // Ideen bekommen kein Frontmatter
@@ -422,7 +431,7 @@ export function createTraum({
       }
     } catch (err) {
       // Die Meldung kann Text des Agenten oder rohe Pfade tragen: maskiert wie der Freitext.
-      failed = (rules ? mask(err.message, rules, 500) : oneLine(err.message, 500)) || 'unbekannter Fehler';
+      failed = maskError(err.message, rules);
       logger.warn?.(`Traum ${runId}: ${failed}`);
       logStep(steps, `Abgebrochen: ${failed}`, now());
       // Policy-Treffer sind entschieden; Agent-Ergebnisse zählen beim Abbruch nicht.
@@ -441,16 +450,24 @@ export function createTraum({
       logStep(steps, `Bericht ${report}`, now());
       if (!failed) {
         for (const o of openDue) state.reportedOpen(o.id);
-        state.setLastRun(t.toISOString());
+        // Ohne Zugang wartet Material; lastRun vorzuschieben ließe Ideen (Änderungen seit lastRun) verfallen.
+        if (!waiting) state.setLastRun(t.toISOString());
       }
     } catch (err) {
       logger.error?.(`Traum ${runId}: Bericht nicht geschrieben: ${err.message}`);
-      failed ??= `Bericht nicht geschrieben: ${err.message}`;
+      failed ??= `Bericht nicht geschrieben: ${maskError(err.message, rules)}`;
+    }
+    // Markierung zuerst und für sich: ein Worklog-Fehler darf keine Markierung eines fertigen Laufs liegen lassen.
+    if (!keepMarker) {
+      try {
+        rmSync(markerFile, { force: true });
+      } catch (err) {
+        logger.warn?.(`Traum: Markierung nicht entfernt: ${err.message}`);
+      }
     }
     try {
       writeJson(worklogFile(runId), steps);
       live.delete(runId);
-      rmSync(markerFile, { force: true });
     } catch (err) {
       logger.warn?.(`Traum: Worklog nicht gespeichert: ${err.message}`);
     }
@@ -475,7 +492,11 @@ export function createTraum({
     const reasons = ['Lauf durch Neustart abgebrochen'];
     // Auch Dateien mit Vorher-Zählung, aber ohne touched-Eintrag (Abbruch zwischen before und Schreiben).
     const paths = [...new Set([...Object.keys(m.baseline ?? {}), ...list(m.touched)])];
-    const sealed = snapshots.list().find((r) => r.runId === m.runId)?.sealedAt;
+    const listed = snapshots.list().find((r) => r.runId === m.runId);
+    const sealed = listed?.sealedAt;
+    // Lauf (Vorher-Stände) verworfen, z. B. durch purge: nichts mehr prüfbar, die Markierung darf nicht ewig blockieren.
+    let gone = paths.length > 0 && !listed;
+    const missing = (msg) => /nicht gefunden/.test(msg);
     let rules = null;
     let retry = false;
     if (paths.length) {
@@ -485,28 +506,48 @@ export function createTraum({
         /* unten fail-closed */
       }
     }
-    if (!sealed && paths.length) {
+    if (!sealed && paths.length && !gone) {
       if (rules) {
         const { reset, errors } = denyScan(rules, m.runId, paths, m.baseline, steps);
         stats.zurueckgesetzt = reset;
-        reasons.push(...errors.map((e) => mask(e, rules, 500)));
-        retry = errors.length > 0;
+        gone = errors.some(missing);
+        const real = gone ? errors.filter((e) => !missing(e)) : errors;
+        reasons.push(...real.map((e) => mask(e, rules, 500)));
+        retry = real.length > 0;
       } else {
         reasons.push('Traum-Policy nicht lesbar: alle Dateien des Laufs werden zurückgesetzt');
         for (const p of paths) {
           try {
             if (snapshots.revertFile(m.runId, p) !== 'unchanged') stats.zurueckgesetzt.push(p);
-          } catch {
-            retry = true;
+          } catch (err) {
+            if (missing(err.message)) gone = true;
+            else retry = true;
           }
         }
       }
       if (retry) reasons.push('Nicht alles zurückgesetzt – der nächste Start versucht es erneut');
     }
     const kept = paths.filter((p) => !stats.zurueckgesetzt.includes(p));
-    writeReport(m.day, renderMasked({ runId: m.runId, day: m.day, result: abortedResult(kept), stats, failed: reasons.join('; '), undo: false }, rules));
+    if (gone) reasons.push(`Vorher-Stände von Lauf ${m.runId} nicht mehr vorhanden – ${kept.length} Dateien nicht prüfbar`);
+    const content = renderMasked({ runId: m.runId, day: m.day, result: abortedResult(kept), stats, failed: reasons.join('; '), undo: false }, rules);
+    // Höchstens ein Bericht je Markierung: Wiederholungen überschreiben den eigenen Wiederherstellungs-Bericht.
+    let rel = m.reportPath;
+    if (typeof rel === 'string' && rel.startsWith(`${DIR}/`) && !rel.includes('..') && existsSync(join(vaultPath, rel))) {
+      writeFileSync(join(vaultPath, rel), content);
+      try {
+        index.refresh?.(rel);
+      } catch {
+        /* der nächste Indexlauf holt es nach */
+      }
+    } else {
+      rel = writeReport(m.day, content);
+    }
     logger.warn?.(`Traum ${m.runId}: ${reasons.join('; ')}`);
-    if (!retry) rmSync(markerFile, { force: true });
+    if (retry) {
+      if (rel !== m.reportPath) writeJson(markerFile, { ...m, reportPath: rel });
+    } else {
+      rmSync(markerFile, { force: true });
+    }
   }
 
   const safeRecover = () => {
@@ -524,7 +565,7 @@ export function createTraum({
     if (existsSync(markerFile)) {
       safeRecover();
       if (existsSync(markerFile)) {
-        const reason = 'Vorheriger Lauf ist noch nicht vollständig zurückgesetzt';
+        const reason = BLOCKED;
         logger.warn?.(`Traum: ${reason}`);
         return Promise.resolve({ ok: false, reason });
       }
@@ -541,11 +582,28 @@ export function createTraum({
     return current;
   }
 
+  /** `{ since, reason }`, solange eine Markierung neue Läufe sperrt (nicht während eines Laufs), sonst null. */
+  function blocked() {
+    if (current || !existsSync(markerFile)) return null;
+    let since = null;
+    try {
+      since = JSON.parse(readFileSync(markerFile, 'utf8')).startedAt ?? null;
+    } catch {
+      /* kaputte Markierung: Zeitstempel der Datei */
+    }
+    try {
+      since ??= statSync(markerFile).mtime.toISOString();
+    } catch {
+      /* Markierung inzwischen weg */
+    }
+    return { since, reason: BLOCKED };
+  }
+
   return {
     /** Von der nächtlichen Uhr; lehnt nie ab (Fehler landen im Bericht oder im Log). */
     nightly: () => runNow(),
     runNow,
-    status: () => ({ running: Boolean(current), current: currentId, lastRun: state.lastRun(), runs: snapshots.list() }),
+    status: () => ({ running: Boolean(current), current: currentId, lastRun: state.lastRun(), runs: snapshots.list(), blocked: blocked() }),
     undo(runId) {
       if (current) throw new Error('Der Traum läuft gerade; Rückgängig bitte danach');
       return snapshots.restore(runId);
