@@ -273,18 +273,22 @@ export function createPlanter({ store, claude, mcp, editor, index, settings, log
       if (!a.source || !a.slug) throw new PlantError('Zu diesem Ingest fehlt die Source-Page');
       const principal = { subject: 'cockpit-einpflanzen', scopes: ['vault:read', 'vault:edit'], expiresAt: Math.floor(Date.now() / 1000) + 3600 };
       server = await startLoopback(mcp({ editor: guarded, verifyToken: (t) => (t === token ? principal : null) }), token, logger);
-      const out = await agentLock.run(() => claude.agent({ system: SYSTEM, prompt: PROMPT, input: inputFor(row), schema: SCHEMA, mcp: { name: 'vault', url: server.url, token }, tools: [...READ_TOOLS, ...EDIT_TOOLS], onTool: (name, args) => logTool(steps, name, args, now()) }));
+      // Agent und Nacharbeit (`updated`) unter der Sperre: kein Traum schreibt dazwischen in dieselben Seiten.
+      const out = await agentLock.run(async () => {
+        const result = await claude.agent({ system: SYSTEM, prompt: PROMPT, input: inputFor(row), schema: SCHEMA, mcp: { name: 'vault', url: server.url, token }, tools: [...READ_TOOLS, ...EDIT_TOOLS], onTool: (name, args) => logTool(steps, name, args, now()) });
+        for (const p of guarded.touched) {
+          try {
+            if (String(index.getNote(p)?.frontmatter?.updated ?? '').slice(0, 10) !== today()) editor.setFrontmatter({ path: p, set: { updated: today() } });
+          } catch (err) {
+            logger.warn?.(`Einpflanzen: updated in ${p} nicht gesetzt: ${err.message}`);
+          }
+        }
+        return result;
+      });
 
       // Was sich geändert hat, weiß das Cockpit selbst; Claudes Bericht liefert nur die Beschreibung.
       const changed = [...guarded.touched];
       const was = new Map(list(out?.eingepflanzt).filter((e) => changed.includes(e?.path)).map((e) => [e.path, oneLine(e.was, 300)]));
-      for (const p of changed) {
-        try {
-          if (String(index.getNote(p)?.frontmatter?.updated ?? '').slice(0, 10) !== today()) editor.setFrontmatter({ path: p, set: { updated: today() } });
-        } catch (err) {
-          logger.warn?.(`Einpflanzen: updated in ${p} nicht gesetzt: ${err.message}`);
-        }
-      }
       const offen = list(out?.offen).map((o) => oneLine(o, 300)).filter(Boolean).slice(0, 5);
       const summary = oneLine(out?.zusammenfassung, 600);
       try {
