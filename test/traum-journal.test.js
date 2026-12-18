@@ -76,3 +76,33 @@ test('listJournalDays filters and sorts', () => {
   );
   assert.deepEqual(listJournalDays(mkdtempSync(join(tmpdir(), 'traum-j-')), { before: '2027-01-01' }), []);
 });
+
+const P = { sphere: 'privat', day: '2026-12-10' };
+
+test('parses CRLF file like LF', () => {
+  const crlf = parseJournalDay(text.replace(/\n/g, '\r\n'), P);
+  assert.deepEqual(crlf, entries);
+});
+
+test('hyphen heading and two spaces still parsed', () => {
+  const [a, b] = parseJournalDay('###  08:00-08:10 - Eins\n- **Projekt:** p · **Session:** `s1` · auto\n\n### 09:00 · Zwei\n- x\n', P);
+  assert.deepEqual([a.start, a.end, a.title, a.session], ['08:00', '08:10', 'Eins', 's1']);
+  assert.deepEqual([b.start, b.end, b.title, b.bullets], ['09:00', null, 'Zwei', ['x']]);
+});
+
+test('unparseable heading kept as unparsed entry with insights', () => {
+  const [e] = parseJournalDay('### Vormittag irgendwas\n- 💡 **Erkenntnis:** Bleibt. #mycel-candidate\n', P);
+  assert.deepEqual([e.kind, e.title, e.start, e.end, e.insights], ['unparsed', 'Vormittag irgendwas', null, null, ['Bleibt.']]);
+});
+
+test('entries without Projekt line do not collapse', () => {
+  const r = parseJournalDay('### 08:00–08:10 · A\n- eins\n\n### 08:00–08:10 · B\n- zwei\n', P);
+  assert.equal(r.length, 2);
+  assert.notEqual(r[0].id, r[1].id);
+  assert.equal(r[0].session, '');
+});
+
+test('continuation after Projekt line goes to context', () => {
+  const [e] = parseJournalDay('### 08:00–08:10 · A\n- **Projekt:** p · **Session:** `s` · auto\n  weiter\n', P);
+  assert.equal(e.context, 'weiter');
+});
