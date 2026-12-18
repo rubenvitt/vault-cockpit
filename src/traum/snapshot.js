@@ -144,6 +144,15 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
       };
     },
 
+    /** Pfade, die der Lauf gesichert hat; leer bei unbekanntem Lauf. */
+    paths(runId) {
+      try {
+        return Object.keys(readManifest(runId).files);
+      } catch {
+        return [];
+      }
+    },
+
     list() {
       return listManifests().map(({ m }) => ({ runId: m.runId, startedAt: m.startedAt, sealedAt: m.sealedAt, restoredAt: m.restoredAt, files: Object.keys(m.files).length }))
         .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
