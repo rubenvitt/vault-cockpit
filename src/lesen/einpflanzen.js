@@ -4,6 +4,7 @@ import http from 'node:http';
 import { localDate } from '../cockpit/week.js';
 import { toWebRequest, writeWebResponse } from '../http/bridge.js';
 import { parseNote } from '../vault/markdown.js';
+import { createAgentLock } from './agent-lock.js';
 import { logStep, logTool } from './worklog.js';
 
 /**
@@ -198,7 +199,7 @@ function readBody(req, limit = BODY_LIMIT) {
  * MCP-Server für einen Lauf: nur 127.0.0.1, zufälliger Port, nur `/mcp` mit
  * dem Token dieses Laufs. `handler` ist ein `createVaultMcpHandler`.
  */
-async function startLoopback(handler, token, logger) {
+export async function startLoopback(handler, token, logger) {
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
@@ -231,8 +232,9 @@ async function startLoopback(handler, token, logger) {
  * - `editor`, `index`: wie für die übrigen Schreibwege; der Agent bekommt `guardEditor(editor)`.
  * - `settings.get()`: `tz` und `ingest.agent` (aus = kein Einpflanzen nach dem Übernehmen).
  * - `log(entry)`: hängt einen Eintrag an `wiki/log.md` (vom Ingest-Dienst).
+ * - `agentLock`: gemeinsame Sperre mit dem Traum (src/lesen/agent-lock.js); ohne eine eigene.
  */
-export function createPlanter({ store, claude, mcp, editor, index, settings, log = () => {}, logger = console, now = () => new Date(), resumeDelayMs = 1000 }) {
+export function createPlanter({ store, claude, mcp, editor, index, settings, log = () => {}, logger = console, now = () => new Date(), resumeDelayMs = 1000, agentLock = createAgentLock() }) {
   const queue = [];
   let pump = null;
   // Worklog des laufenden Agenten (nur im Speicher, bis er fertig ist).
@@ -271,7 +273,7 @@ export function createPlanter({ store, claude, mcp, editor, index, settings, log
       if (!a.source || !a.slug) throw new PlantError('Zu diesem Ingest fehlt die Source-Page');
       const principal = { subject: 'cockpit-einpflanzen', scopes: ['vault:read', 'vault:edit'], expiresAt: Math.floor(Date.now() / 1000) + 3600 };
       server = await startLoopback(mcp({ editor: guarded, verifyToken: (t) => (t === token ? principal : null) }), token, logger);
-      const out = await claude.agent({ system: SYSTEM, prompt: PROMPT, input: inputFor(row), schema: SCHEMA, mcp: { name: 'vault', url: server.url, token }, tools: [...READ_TOOLS, ...EDIT_TOOLS], onTool: (name, args) => logTool(steps, name, args, now()) });
+      const out = await agentLock.run(() => claude.agent({ system: SYSTEM, prompt: PROMPT, input: inputFor(row), schema: SCHEMA, mcp: { name: 'vault', url: server.url, token }, tools: [...READ_TOOLS, ...EDIT_TOOLS], onTool: (name, args) => logTool(steps, name, args, now()) }));
 
       // Was sich geändert hat, weiß das Cockpit selbst; Claudes Bericht liefert nur die Beschreibung.
       const changed = [...guarded.touched];
