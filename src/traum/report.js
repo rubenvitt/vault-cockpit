@@ -24,7 +24,8 @@ const shortDate = (iso) => (ISO.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 
 const reason = (g) => oneLine(g) || 'ohne Begründung';
 const cap = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-export function renderReport({ runId, day, result, stats = {}, failed = null }) {
+/** `undo: false`: Lauf ohne nutzbare Vorher-Stände (ruhige Nacht, unversiegelt) – keine Rückgängig-Zeile. */
+export function renderReport({ runId, day, result, stats = {}, failed = null, undo = true }) {
   const s = stats ?? {};
   const out = ['---', 'type: traum', `lauf: ${oneLine(runId)}`, 'gesehen: null', '---', `# Traum vom ${germanDate(day)}`];
   if (failed) out.push(`⚠️ Abgebrochen: ${oneLine(failed)}`);
@@ -68,7 +69,8 @@ export function renderReport({ runId, day, result, stats = {}, failed = null }) 
     if (denied) out.push(`${denied} aus \`arbeit/\` per Policy (nur Zahl)`);
   }
 
-  out.push('', `↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf ${oneLine(runId)}`, '');
+  if (undo) out.push('', `↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf ${oneLine(runId)}`);
+  out.push('');
   return out.join('\n');
 }
 

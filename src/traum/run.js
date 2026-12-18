@@ -19,14 +19,17 @@ import { renderLegacy, renderReport } from './report.js';
  * deterministische Nacharbeit: Datenschutz-Scan mit Rücksetzen je Datei,
  * `updated`, Versiegeln, Wasserstände, Altbestand, Log, `mycel.py index`, Bericht.
  *
- * Bricht der Lauf ab (Zeitlimit, CLI-Fehler, Policy fehlt, Neustart), wird er
- * nicht versiegelt, der Wasserstand rückt nur für die per Policy verworfenen
- * Arbeitseinträge vor, und der Bericht nennt den Abbruch.
+ * Bricht der Lauf im Prozess ab (Zeitlimit, CLI-Fehler, Ausnahme), laufen
+ * Datenschutz-Scan, `updated` und Versiegeln trotzdem, damit er rückgängig zu
+ * machen ist; scheitert einer dieser Schritte, bleibt er unversiegelt. Ein
+ * Neustart mitten im Lauf versiegelt nie. In beiden Fällen rückt der Wasserstand
+ * nur für die per Policy verworfenen Arbeitseinträge vor, und der Bericht nennt den Abbruch.
  */
 
 const SKILL = parseNote(readFileSync(new URL('./skills/wiki-traum/SKILL.md', import.meta.url), 'utf8')).body.trim();
 const POLICY_PATH = '_System/traum-policy.md';
-const JOURNAL = '_System/journal/';
+// Journal, Policy, Berichte, Skills: nichts unter _System/ ist für den Agenten lesbar.
+const SYSTEM_DIR = '_System/';
 const DIR = '_System/traeume';
 const LEGACY = 'altbestand-offen';
 const IDEA = /^00-inbox\/Ideen\/[^/]+\.md$/;
@@ -63,6 +66,13 @@ const SCHEMA = obj(['zusammenfassung', 'aenderungen', 'verarbeitet', 'verworfen'
   ideen: { type: 'array', items: obj(['path', 'grund'], { path: str, grund: str }) },
 });
 
+// Vergleichsform wie deniedTerm in policy.js: NFC, klein, ß=ss, Leerraum gefaltet.
+const fold = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
+/** Vorkommen je Deny-Begriff (nicht überlappend). */
+const termCounts = (text, rules) => {
+  const hay = fold(text);
+  return Object.fromEntries(rules.terms.map((t) => [t, hay.split(fold(t)).length - 1]));
+};
 const list = (v) => (Array.isArray(v) ? v : []);
 const oneLine = (v, max = 300) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -120,15 +130,27 @@ export function createTraum({
     return id;
   }
 
-  /** Datenschutz-Scan: Datei mit Deny-Begriff zurück auf den Vorher-Stand. */
-  function denyScan(rules, runId, paths, steps) {
+  // Pfad zählt mit: auch ein Dateiname kann einen Deny-Begriff tragen. null = Datei fehlt.
+  const fileText = (p) => {
+    const abs = join(vaultPath, p);
+    return existsSync(abs) ? `${p}\n${readFileSync(abs, 'utf8')}` : null;
+  };
+
+  /**
+   * Datenschutz-Scan: zurück auf den Vorher-Stand nur, wenn ein Deny-Begriff jetzt öfter
+   * vorkommt als vorher (`baseline[p]`, Zählung je Begriff; fehlt sie, gilt 0).
+   * So lösen Begriffe, die schon vor dem Lauf auf der Seite standen, nichts aus.
+   */
+  function denyScan(rules, runId, paths, baseline, steps) {
     const reset = [];
     const errors = [];
     for (const p of paths) {
       try {
-        const abs = join(vaultPath, p);
-        // Pfad zählt mit: auch ein Dateiname kann einen Deny-Begriff tragen.
-        if (!existsSync(abs) || !deniedTerm(`${p}\n${readFileSync(abs, 'utf8')}`, rules)) continue;
+        const text = fileText(p);
+        if (text === null) continue;
+        const after = termCounts(text, rules);
+        const before = baseline?.[p] ?? {};
+        if (!rules.terms.some((t) => after[t] > (before[t] ?? 0))) continue;
         snapshots.revertFile(runId, p);
         reset.push(p);
         logStep(steps, `Datenschutz-Treffer, zurückgesetzt: ${p}`, now());
@@ -191,7 +213,7 @@ export function createTraum({
     // Die Sperren stehen hier, nicht beim Aufrufer: kein Journal, keine vertraulichen Ordner, keine Dokumente, kein Capture.
     const handler = mcp({
       editor: guarded, verifyToken: (t) => (t === token ? principal : null),
-      allowCreate: true, allowSensitive: false, denyPaths: [JOURNAL], journal: null, documents: null, capture: null,
+      allowCreate: true, allowSensitive: false, denyPaths: [SYSTEM_DIR], journal: null, documents: null, capture: null,
     });
     const server = await startLoopback(handler, token, logger);
     try {
@@ -232,7 +254,7 @@ export function createTraum({
 
   /** Bericht für einen abgebrochenen Lauf: geänderte Dateien ohne Bewertung. */
   const abortedResult = (paths) => (paths.length
-    ? { aenderungen: paths.map((path) => ({ path, art: 'abgebrochen', grund: 'vor dem Abbruch geändert, Lauf nicht abgeschlossen' })) }
+    ? { aenderungen: paths.map((path) => ({ path, art: 'abgebrochen', grund: 'vor dem Abbruch geändert' })) }
     : null);
 
   async function runOnce() {
@@ -244,7 +266,7 @@ export function createTraum({
     currentId = runId;
     const steps = [];
     live.set(runId, steps);
-    const marker = { runId, day, touched: [] };
+    const marker = { runId, day, touched: [], baseline: {} };
     const stats = { zurueckgesetzt: [], openDue: [] };
     let pkg = null;
     let guarded = null;
@@ -252,6 +274,7 @@ export function createTraum({
     let failed = null;
     let result = null;
     let openDue = [];
+    let sealed = false;
     try {
       writeJson(markerFile, marker);
       logStep(steps, `Traum ${runId} startet`, now());
@@ -273,8 +296,20 @@ export function createTraum({
         logStep(steps, 'Ruhige Nacht: nichts für den Agenten', now());
       } else {
         snapshots.begin(runId);
+        // Vor der ersten Änderung je Datei: Deny-Zählung des Vorher-Stands (auch in der Markierung, für den Neustart).
+        const recording = {
+          ...snapshots,
+          before(id, p) {
+            if (!Object.hasOwn(marker.baseline, p)) {
+              const text = fileText(p);
+              marker.baseline[p] = text === null ? {} : termCounts(text, rules);
+              writeJson(markerFile, marker);
+            }
+            return snapshots.before(id, p);
+          },
+        };
         guarded = guardTraumEditor(editor, {
-          index, vaultPath, runId, snapshots, maxPages: cfg.maxPages ?? 30,
+          index, vaultPath, runId, snapshots: recording, maxPages: cfg.maxPages ?? 30,
           onWrite: (p) => {
             if (!marker.touched.includes(p)) marker.touched.push(p);
             writeJson(markerFile, marker);
@@ -289,9 +324,11 @@ export function createTraum({
           } catch (err) {
             agentError = err;
           }
-          const { reset, errors } = denyScan(rules, runId, [...guarded.touched], steps);
+          // Sicherheitsschritte auch nach einem Abbruch: Scan, updated, Versiegeln.
+          // Scheitert einer davon, bleibt der Lauf unversiegelt (nie später nachholen).
+          const { reset, errors } = denyScan(rules, runId, [...guarded.touched], marker.baseline, steps);
           stats.zurueckgesetzt = reset;
-          if (agentError || errors.length) throw new Error([agentError?.message, ...errors].filter(Boolean).join('; '));
+          if (errors.length) throw new Error([agentError?.message, ...errors].filter(Boolean).join('; '));
           for (const p of guarded.touched) {
             if (reset.includes(p) || !p.startsWith('wiki/')) continue; // Ideen bekommen kein Frontmatter
             try {
@@ -301,7 +338,13 @@ export function createTraum({
               logStep(steps, `updated in ${p} nicht gesetzt: ${err.message}`, now());
             }
           }
-          snapshots.seal(runId);
+          try {
+            snapshots.seal(runId);
+            sealed = true;
+          } catch (err) {
+            throw new Error([agentError?.message, `Versiegeln fehlgeschlagen: ${err.message}`].filter(Boolean).join('; '));
+          }
+          if (agentError) throw agentError;
         });
         const kept = new Set([...guarded.touched].filter((p) => !stats.zurueckgesetzt.includes(p)));
         ({ done, result } = digest(out, pkg, kept, steps, rules));
@@ -356,7 +399,7 @@ export function createTraum({
     }
 
     try {
-      report = writeReport(day, renderReport({ runId, day, result, stats: { ...stats, zurueckgesetzt: stats.zurueckgesetzt.map(hideName) }, failed }));
+      report = writeReport(day, renderReport({ runId, day, result, stats: { ...stats, zurueckgesetzt: stats.zurueckgesetzt.map(hideName) }, failed, undo: sealed }));
       logStep(steps, `Bericht ${report}`, now());
       if (!failed) {
         for (const o of openDue) state.reportedOpen(o.id);
@@ -391,7 +434,7 @@ export function createTraum({
     const sealed = snapshots.list().find((r) => r.runId === m.runId)?.sealedAt;
     if (!sealed && m.touched?.length) {
       try {
-        const { reset, errors } = denyScan(loadRules(), m.runId, m.touched, steps);
+        const { reset, errors } = denyScan(loadRules(), m.runId, m.touched, m.baseline, steps);
         stats.zurueckgesetzt = reset;
         reasons.push(...errors);
       } catch (err) {
@@ -399,7 +442,7 @@ export function createTraum({
       }
     }
     const kept = list(m.touched).filter((p) => !stats.zurueckgesetzt.includes(p));
-    writeReport(m.day, renderReport({ runId: m.runId, day: m.day, result: abortedResult(kept), stats: { zurueckgesetzt: stats.zurueckgesetzt.map(hideName) }, failed: reasons.join('; ') }));
+    writeReport(m.day, renderReport({ runId: m.runId, day: m.day, result: abortedResult(kept), stats: { zurueckgesetzt: stats.zurueckgesetzt.map(hideName) }, failed: reasons.join('; '), undo: false }));
     logger.warn?.(`Traum ${m.runId}: ${reasons.join('; ')}`);
     rmSync(markerFile, { force: true });
   }
