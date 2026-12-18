@@ -85,9 +85,9 @@ test('Lesen: nur angemeldet, /lesen führt zu „Weiter“, Navigation mit Lesen
 
     const html = await (await call('/lesen/eingang')).text();
     assert.match(html, /<a href="\/lesen" class="nav-link" aria-current="page">/);
-    // Leiste unten und Kopf: dieselben vier Plätze; Rückblick und Planen sind Ansichten der Woche.
+    // Leiste unten und Kopf: dieselben fünf Plätze; Rückblick und Planen sind Ansichten der Woche.
     const tabs = html.match(/<nav class="tabbar"[^]*?<\/nav>/)[0];
-    assert.deepEqual([...tabs.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1]), ['Woche', 'Lesen', 'Suche', 'Einstellungen']);
+    assert.deepEqual([...tabs.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1]), ['Woche', 'Lesen', 'Träume', 'Suche', 'Einstellungen']);
     assert.match(html, /<a href="\/graph" class="nav-link">/);
     // Vier Reiter für den Ablauf, der Rest unter „Mehr“.
     assert.match(html, /<nav class="subnav lesen-tabs" aria-label="Lesen"><a href="\/lesen\/weiter" class="subnav-link">Weiter<\/a><a href="\/lesen\/eingang" class="subnav-link" aria-current="page">Eingang<\/a><a href="\/lesen\/stapel"[^>]*>Stapel<\/a><a href="\/lesen\/folgen"[^>]*>Folgen<\/a><details class="menu subnav-mehr"><summary class="subnav-link">Mehr<svg/);

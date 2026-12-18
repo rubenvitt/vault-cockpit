@@ -50,9 +50,11 @@ import { createIngest, createNightlyClock } from './lesen/ingest.js';
 import { createPlanter } from './lesen/einpflanzen.js';
 import { createAgentLock } from './lesen/agent-lock.js';
 import { traumRoutes } from './traum/http.js';
+import { countUnseen } from './traum/report.js';
 import { createTraum } from './traum/run.js';
 import { createSnapshots } from './traum/snapshot.js';
 import { createTraumState } from './traum/state.js';
+import { setNavBadges } from './web/layout.js';
 import { createOidcLogin } from './web/oidc.js';
 import { createWebHttp } from './web/http.js';
 import { APP_TEAM_ID, APP_BUNDLE_ID } from './web/app-access.js';
@@ -564,6 +566,8 @@ try {
     state: createTraumState({ file: join(TRAUM_DIR, 'state.json') }),
     agentLock,
   });
+  // Zahl der ungesehenen Berichte am Eintrag „Träume“ der Kopfzeile.
+  setNavBadges(() => ({ traeume: countUnseen(VAULT_PATH) }));
   const traumClock = createNightlyClock({ ingest: traum, settings: cockpitSettings, file: join(DATA_DIR, 'traum-nacht.txt'), settingsKey: 'traum' });
   setInterval(() => traumClock.tick(), 10 * 60_000).unref();
   setInterval(() => {
