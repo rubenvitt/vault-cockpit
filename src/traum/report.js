@@ -111,7 +111,7 @@ export function renderLegacy(items, existing = '') {
   return base + add;
 }
 
-const REPORT = new RegExp(`^${DIR}/(\\d{4}-\\d{2}-\\d{2})(?:-\\d+)?\\.md$`);
+const REPORT = new RegExp(`^${DIR}/(\\d{4}-\\d{2}-\\d{2})(?:-(\\d+))?\\.md$`);
 
 /** Absoluter Pfad eines Berichts, nur wenn er eine echte Datei (kein Symlink) im Vault ist; sonst null. */
 function safeFile(vaultPath, path) {
@@ -168,7 +168,7 @@ export function listReports(index, { vaultPath } = {}) {
   }
   return found.map(({ path, frontmatter }) => {
     const m = REPORT.exec(path);
-    return { path, day: m[1], n: /-(\d+)\.md$/.test(path) ? Number(/-(\d+)\.md$/.exec(path)[1]) : 1, name: bareName(path), frontmatter };
+    return { path, day: m[1], n: m[2] ? Number(m[2]) : 1, name: bareName(path), frontmatter };
   });
 }
 

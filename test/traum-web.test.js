@@ -355,6 +355,7 @@ test('Übersicht zeigt den neuesten Bericht als Karte', async () => {
     assert.match(html, /Rückstau: 4 Einträge/);
     assert.match(html, /href="\/notiz\?pfad=wiki%2Fconcepts%2Floops\.md"[^>]*>Loops</);
     assert.match(html, /Beleg aus dem Journal/);
+    assert.match(html, /<span class="pill">ergänzt<\/span>/, 'Art lesbar, ohne Ersatzschreibung');
     assert.match(html, /<summary>Verworfen \(3\)<\/summary>/);
     assert.match(html, /<summary>Technisches<\/summary>/);
     assert.match(html, /Liest „loops“/, 'Worklog unter Technisches');

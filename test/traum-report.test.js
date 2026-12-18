@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { renderReport, renderLegacy, unseenReports, markSeen, parseReport, countUnseen } from '../src/traum/report.js';
+import { renderReport, renderLegacy, unseenReports, markSeen, parseReport, countUnseen, listReports } from '../src/traum/report.js';
 
 const ch = (art, n = 1) => Array.from({ length: n }, (_, i) => ({ path: `wiki/concepts/${art}-${i}.md`, art, grund: `Grund ${art}` }));
 const base = { runId: '2026-12-18-0300', day: '2026-12-18' };
@@ -259,4 +259,14 @@ test('countUnseen zählt und merkt neue Berichte', () => {
   writeFileSync(join(dir, '2026-12-16.md'), rep('2026-12-18'));
   utimesSync(join(dir, '2026-12-16.md'), later, later);
   assert.equal(countUnseen(vault), 2);
+});
+
+test('listReports: Nummer nur aus dem Zusatz -N, nicht aus dem Tag', () => {
+  const vault = mkdtempSync(join(tmpdir(), 'traum-list-'));
+  const dir = join(vault, '_System/traeume');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, '2026-12-18.md'), '---\ntype: traum\n---\n');
+  writeFileSync(join(dir, '2026-12-18-2.md'), '---\ntype: traum\n---\n');
+  const byName = Object.fromEntries(listReports(null, { vaultPath: vault }).map((r) => [r.name, r.n]));
+  assert.deepEqual(byName, { '2026-12-18': 1, '2026-12-18-2': 2 });
 });
