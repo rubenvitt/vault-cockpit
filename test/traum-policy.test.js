@@ -69,3 +69,13 @@ test('matches multi-word term across newline or double space', () => {
   assert.equal(deniedTerm('Musterkunde\nGmbH', r), 'Musterkunde GmbH');
   assert.equal(deniedTerm('musterkunde  gmbh', r), 'Musterkunde GmbH');
 });
+
+test('deny term with umlaut matches ascii spelling', () => {
+  assert.equal(deniedTerm('Termin bei Mueller', { terms: ['Müller'], patterns: [] }), 'Müller');
+  assert.equal(deniedTerm('GROESSE und SCHOEN', { terms: ['Größe'], patterns: [] }), 'Größe');
+});
+
+test('deny term in ascii spelling matches umlaut text', () => {
+  assert.equal(deniedTerm('Termin bei MÜLLER', { terms: ['Mueller'], patterns: [] }), 'Mueller');
+  assert.equal(deniedTerm('Ku\u0308hlhaus', { terms: ['kuehlhaus'], patterns: [] }), 'kuehlhaus');
+});

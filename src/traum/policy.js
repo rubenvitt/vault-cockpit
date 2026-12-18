@@ -15,8 +15,9 @@ export function parsePolicy(markdown) {
   return { terms, patterns: section(markdown, 'Deny-Quellmuster') };
 }
 
-// Vergleichsform: NFC, klein, ß=ss, Leerraum gefaltet.
-export const fold = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
+// Vergleichsform: NFC, klein, ß=ss, ä/ö/ü=ae/oe/ue, Leerraum gefaltet.
+const UMLAUT = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' };
+export const fold = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/[äöüß]/g, (c) => UMLAUT[c]).replace(/\s+/g, ' ');
 
 // Groß/klein egal, auch Teilwort-Treffer; liefert den Regel-Begriff.
 export function deniedTerm(text, rules) {
