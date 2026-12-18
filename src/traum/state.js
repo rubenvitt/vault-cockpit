@@ -19,9 +19,10 @@ export function createTraumState({ file }) {
     renameSync(tmp, file);
   };
   const setStatus = (id, status, by = null) => {
-    if (!s.open[id]) return;
+    if (!s.open[id]) return false;
     Object.assign(s.open[id], { status, by });
     save();
+    return true;
   };
   return {
     done: (id) => s.done[id] ?? null,
