@@ -16,7 +16,7 @@ export function parsePolicy(markdown) {
 }
 
 // Vergleichsform: NFC, klein, ß=ss, Leerraum gefaltet.
-const fold = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
+export const fold = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
 
 // Groß/klein egal, auch Teilwort-Treffer; liefert den Regel-Begriff.
 export function deniedTerm(text, rules) {
