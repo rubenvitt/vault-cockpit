@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTraumState } from '../src/traum/state.js';
@@ -78,12 +78,12 @@ test('runMycel rejects with German error incl. stderr on non-zero exit', async (
   );
 });
 
-test('mycel.py is found next to the sources, not under /app', () => {
+test('mycel.py path is resolved next to the sources', () => {
   assert.equal(MYCEL_SCRIPT, fileURLToPath(new URL('../vendor/mycel.py', import.meta.url)));
   assert.ok(existsSync(MYCEL_SCRIPT));
 });
 
-/** Fake-mycel: ein Node-Skript statt mycel.py, mit fester Ausgabe und festem Exit-Code. */
+/** Fake-mycel: ein Node-Skript mit fester Ausgabe und festem Exit-Code. */
 const fakeMycel = (body) => {
   const file = join(tmp(), 'fake-mycel.mjs');
   writeFileSync(file, body);
@@ -134,4 +134,15 @@ test('unmarkDone drops watermarks; reopenOpen only reopens resolved points', () 
   const byId = Object.fromEntries(s.openItems().map((o) => [o.id, o]));
   assert.deepEqual([byId['a#o0'].status, byId['a#o0'].by], ['offen', null]);
   assert.equal(byId['b#o0'].status, 'gemeldet', 'nur erledigte Punkte');
+});
+
+test('runMycelScan reads the output of the real vendor/mycel.py', async (t) => {
+  const { spawnSync } = await import('node:child_process');
+  if (spawnSync('python3', ['--version']).status !== 0) return t.skip('python3 fehlt');
+  const vaultPath = tmp();
+  mkdirSync(join(vaultPath, 'wiki'));
+  writeFileSync(join(vaultPath, 'wiki', 'Größe test.md'), 'Key: sk-ant-abcdefghijklmnopqrstuvwxyz0123\n');
+  writeFileSync(join(vaultPath, 'wiki', 'sauber.md'), 'Nichts Geheimes.\n');
+  assert.deepEqual(await runMycelScan(['wiki/Größe test.md', 'wiki/sauber.md'], { vaultPath }), ['wiki/Größe test.md']);
+  assert.deepEqual(await runMycelScan(['wiki/sauber.md'], { vaultPath }), []);
 });
