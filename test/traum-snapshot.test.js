@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSnapshots } from '../src/traum/snapshot.js';
@@ -128,5 +128,118 @@ test('second restore is a no-op', () => {
   assert.ok(run.restoredAt && run.sealedAt);
 });
 
-import { rmSync } from 'node:fs';
 function rmSyncSafe(p) { rmSync(p, { force: true }); }
+
+test('second seal throws and keeps after hashes', () => {
+  const { snaps, put, get } = setup();
+  put('wiki/a.md', 'alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  put('wiki/a.md', 'neu');
+  snaps.seal(RUN);
+  put('wiki/a.md', 'ruben');
+  assert.throws(() => snaps.seal(RUN), /abgeschlossen/);
+  assert.equal(snaps.restore(RUN).skipped[0].reason, 'seitdem geändert');
+  assert.equal(get('wiki/a.md'), 'ruben');
+});
+
+test('restore continues past a broken entry', () => {
+  const { snaps, put, get, vault } = setup();
+  put('wiki/a.md', 'a-alt');
+  put('wiki/b.md', 'b-alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  snaps.before(RUN, 'wiki/b.md');
+  put('wiki/a.md', 'a-neu');
+  put('wiki/b.md', 'b-neu');
+  snaps.seal(RUN);
+  // a.md wird nach dem Lauf zu einem Ordner
+  rmSync(join(vault, 'wiki/a.md'));
+  mkdirSync(join(vault, 'wiki/a.md'));
+  const r = snaps.restore(RUN);
+  assert.deepEqual(r.restored, ['wiki/b.md']);
+  assert.equal(r.skipped.length, 1);
+  assert.match(r.skipped[0].reason, /^seitdem geändert$|^Fehler: /);
+  assert.equal(get('wiki/b.md'), 'b-alt');
+  assert.ok(snaps.list()[0].restoredAt);
+});
+
+test('restore reports thrown errors as skipped', () => {
+  const { snaps, put, vault } = setup();
+  put('wiki/a.md', 'alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  put('wiki/a.md', 'neu');
+  snaps.seal(RUN);
+  rmSync(join(vault, 'wiki/a.md'));
+  mkdirSync(join(vault, 'wiki/a.md'));
+  // Ordner statt Datei: Hash 'null'-Pfad existiert, readFileSync wirft EISDIR
+  const r = snaps.restore(RUN);
+  assert.match(r.skipped[0].reason, /^Fehler: /);
+});
+
+test('purge ignores manifest runId and corrupt manifests', () => {
+  let t = new Date('2026-01-01T00:00:00Z');
+  const { snaps, dir } = setup({ now: () => t });
+  snaps.begin('2026-01-01-0300');
+  mkdirSync(join(dir, '2026-02-02-0300'));
+  writeFileSync(join(dir, '2026-02-02-0300/manifest.json'), '{kaputt');
+  const m = join(dir, '2026-01-01-0300/manifest.json');
+  writeFileSync(m, readFileSync(m, 'utf8').replace('"runId": "2026-01-01-0300"', '"runId": "../../x"'));
+  t = new Date('2026-06-01T00:00:00Z');
+  snaps.purge();
+  assert.equal(existsSync(join(dir, '2026-01-01-0300')), false);
+  assert.equal(existsSync(join(dir, '2026-02-02-0300')), true);
+  assert.deepEqual(snaps.list(), []);
+});
+
+test('before rejects symlinks and directories', () => {
+  const { snaps, vault, root } = setup();
+  snaps.begin(RUN);
+  symlinkSync(join(root, 'nirgendwo'), join(vault, 'wiki/dangling.md'));
+  writeFileSync(join(root, 'ziel.md'), 'x');
+  symlinkSync(join(root, 'ziel.md'), join(vault, 'wiki/link.md'));
+  mkdirSync(join(vault, 'wiki/ordner'));
+  for (const p of ['wiki/dangling.md', 'wiki/link.md', 'wiki/ordner']) {
+    assert.throws(() => snaps.before(RUN, p), /Symlink|Ordner|Pfad/, p);
+  }
+});
+
+test('path aliases share one key', () => {
+  const { snaps, put, get } = setup();
+  put('wiki/a.md', 'erste');
+  snaps.begin(RUN);
+  snaps.before(RUN, './wiki/a.md');
+  put('wiki/a.md', 'zweite');
+  snaps.before(RUN, 'wiki//./a.md');
+  snaps.seal(RUN);
+  assert.equal(snaps.list()[0].files, 1);
+  snaps.restore(RUN);
+  assert.equal(get('wiki/a.md'), 'erste');
+});
+
+test('revertFile restores one file before seal', () => {
+  const { snaps, put, get, vault, restored } = setup();
+  put('wiki/a.md', 'alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  snaps.before(RUN, 'wiki/neu.md');
+  put('wiki/a.md', 'neu');
+  put('wiki/neu.md', 'x');
+  assert.equal(snaps.revertFile(RUN, 'wiki/a.md'), 'restored');
+  assert.equal(snaps.revertFile(RUN, 'wiki/neu.md'), 'removed');
+  assert.equal(snaps.revertFile(RUN, 'wiki/a.md'), 'unchanged');
+  assert.equal(get('wiki/a.md'), 'alt');
+  assert.equal(existsSync(join(vault, 'wiki/neu.md')), false);
+  assert.deepEqual(restored, ['wiki/a.md', 'wiki/neu.md']);
+  assert.equal(snaps.list()[0].files, 0);
+});
+
+test('revertFile after seal throws', () => {
+  const { snaps, put } = setup();
+  put('wiki/a.md', 'alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  snaps.seal(RUN);
+  assert.throws(() => snaps.revertFile(RUN, 'wiki/a.md'), /abgeschlossen/);
+});
