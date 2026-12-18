@@ -1375,8 +1375,8 @@ teilt die Agenten-Sperre mit dem Einpflanzen. Manuell startbar auf der Seite
 4. **Bericht** `_System/traeume/JJJJ-MM-TT.md` (Frontmatter `gesehen: null`; das
    Cockpit schreibt ihn) mit Zahlen, Ideen, offenen Punkten und
    der Liste der Änderungen. Offene Punkte, die schon beim ersten Lauf älter als
-   14 Tage waren (Altbestand), stehen in `_System/traeume/altbestand-offen.md`,
-   nicht im Bericht. Im Cockpit setzt das Öffnen eines Berichts auf der Seite
+   14 Tage waren (Altbestand), stehen allein in `_System/traeume/altbestand-offen.md`;
+   der Bericht führt sie nicht auf. Im Cockpit setzt das Öffnen eines Berichts auf der Seite
    „Träume“ `gesehen`. Geplant, nach dem Merge im Vault: `/tages-planung` zeigt
    ungesehene Berichte und setzt `gesehen` ebenfalls.
 
