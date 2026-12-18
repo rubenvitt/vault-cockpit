@@ -66,6 +66,14 @@ ein Pilot: nur mit Key in den Einstellungen, nur Vorschlag und Reihenfolge, nur 
 Feed-Auszüge, Version gepinnt. Die Folgequote unter Zustand entscheidet nach 2 bis 4
 Wochen, ob es bleibt.
 
+Ausnahme (VCP-156, 18.12.2026 von Ruben freigegeben): Der Traum (`src/traum/`) konsolidiert
+nachts das Mycel aus dem Session-Journal. Ein `claude -p`-Agent läuft mit dem Abo-Token
+(`CLAUDE_CODE_OAUTH_TOKEN`, kein API-Key) und ist standardmäßig aus. Seine Grenzen gelten im
+Code, nicht im Prompt: ein Wächter-Editor erlaubt nur Änderungen an `wiki/` und Ideen-
+Verbindungen, kein Löschen, Verschieben oder Journal-Lesen, höchstens `maxPages` Dateien je
+Lauf. Vor jeder Änderung sichert das Cockpit den Vorher-Stand, jede Änderung steht im
+Bericht und ist auf der Seite „Träume“ rückgängig zu machen.
+
 ## Features
 
 - **Capture von überall:** Mail-Adresse, iOS-Kurzbefehl, Sprachmemo (transkribiert) → Inbox.

@@ -1334,6 +1334,93 @@ Wikilinks. Zitat und Notiz sind entschärft wie Claudes Text im Wiki (siehe
 verschwinden, Bilder von fremden Servern werden Links, Abfrage-Blöcke laufen nicht.
 
 ```markdown
+### Traum
+
+Ein nächtlicher Lauf (VCP-156, `src/traum/`) konsolidiert das Mycel aus dem
+Session-Journal (`_System/journal/{privat,arbeit}/`): Erkenntnisse bestätigen,
+ergänzen oder als neue Seite anlegen, Entwürfe befördern, zusammenlegen oder
+verblassen lassen, offene Punkte abgleichen, höchstens zwei liegende Ideen wieder
+ins Spiel bringen. Der Agent entscheidet ohne Rückfrage; Ruben sieht morgens den
+Bericht. Der Auftrag ist der Skill `wiki-traum`
+([`src/traum/skills/wiki-traum/SKILL.md`](src/traum/skills/wiki-traum/SKILL.md)).
+Die Roadmap-Ausnahme zu „Kein eigenes LLM im Service“ steht in
+[`docs/roadmap.md`](docs/roadmap.md), der Entwurf in
+[`docs/superpowers/specs/2026-12-18-traum-design.md`](docs/superpowers/specs/2026-12-18-traum-design.md).
+
+**Einstellungen** (Einstellungen → Traum, Standard in Klammern): nachts laufen
+(**aus**), Uhrzeit (5), Modell (`sonnet`), Rückstau je Nacht (40 alte Journal-
+Einträge zusätzlich zu den neuen Tagen), höchstens so viele Seiten je Lauf
+(`maxPages`, 30) und Widersprüche bearbeiten (**aus**). Widersprüche bleiben aus,
+bis der vault-skills-PR gemergt, die Migration gelaufen ist und das Image das neue
+`mycel.py` enthält; vorher kennt der Lint „bewusst gelöst“ nicht. Die Uhr prüft
+alle 10 Minuten wie beim Ingest-Nachtlauf (Tag in `/data/traum-nacht.txt`) und
+teilt die Agenten-Sperre mit dem Einpflanzen. Manuell startbar auf der Seite
+„Träume“.
+
+**Ablauf**:
+
+1. **Sammeln** (deterministisch): neue Journal-Einträge vor heute (Wasserstand je
+   Eintrag, geänderte werden erneut verarbeitet) plus Rückstau-Kontingent, älteste
+   zuerst. `arbeit/`-Einträge verlieren das Feld Projekt und werden gegen die
+   Deny-Begriffe in `_System/traum-policy.md` gefiltert. Dazu die nächsten
+   Wiki-Seiten je Erkenntnis (Hybrid-Suche), Entwürfe über 30 Tage, auf Wunsch
+   Widersprüche aus `mycel.py lint`, offene Punkte über 14 Tage und liegende Ideen.
+2. **Agent** (`claude -p` über einen eigenen MCP-Loopback nur für diesen Lauf, mit
+   dem Wächter-Editor dazwischen) entscheidet je Kandidat und schreibt direkt ins
+   Wiki.
+3. **Nacharbeit** (Cockpit): Deny-Scan über alle geschriebenen Dateien (ein Treffer
+   setzt nur diese Datei auf den Vorher-Stand zurück), `updated` der geänderten
+   Seiten, Eintrag `## [JJJJ-MM-TT] traum (cockpit) | …` in `wiki/log.md`,
+   `mycel.py index --write`, danach Versiegeln des Laufs.
+4. **Bericht** `_System/traeume/JJJJ-MM-TT.md` (Frontmatter `gesehen: null`; das
+   Cockpit schreibt ihn, der Agent nicht) mit Zahlen, Ideen, offenen Punkten und
+   der Liste der Änderungen. Offene Punkte, die schon beim ersten Lauf älter als
+   14 Tage waren (Altbestand), stehen in `_System/traeume/altbestand-offen.md`,
+   nicht im Bericht. `/tages-planung` zeigt ungesehene Berichte und setzt
+   `gesehen`; das Öffnen auf der Seite „Träume“ setzt es ebenfalls.
+
+Bricht ein Lauf ab (Zeitlimit, CLI-Fehler, Neustart), bleiben die bisherigen
+Änderungen samt Vorher-Ständen stehen, der Bericht nennt den Abbruch, und der
+Wasserstand rückt nur für fertig verarbeitete Einträge vor.
+
+**Grenzen** (im Wächter-Editor `src/traum/guard.js` geprüft, der Prompt wiederholt
+sie nur):
+
+- Ändern darf der Agent bestehende Seiten unter
+  `wiki/{concepts,entities,synthesis,sources,questions,procedures}/`, anlegen nur
+  unter `wiki/{concepts,synthesis,procedures}/` mit Pflicht-Frontmatter. Im
+  Frontmatter geht `status` (`active`, `draft`, `faded`, `stale`), `confirmed`,
+  `supersedes`, `superseded_by`, `decay` und Ergänzen in `sources` und
+  `relations`; `type`, `created`, `title` und `updated` bleiben tabu. In Ideen
+  unter `00-inbox/Ideen/` hängt er nur unter `## Verbindungen` an.
+- Kein Löschen, Verschieben oder Umbenennen; weder `wiki/log.md`, `wiki/index.md`
+  und `wiki/.mycel/` noch sonst etwas außerhalb von `wiki/` (Ideen ausgenommen).
+- Kein Journal und nichts aus `_System/`: `vault_read`, `vault_search` und
+  `vault_list` lehnen den Ordner ab. Das Journal kennt der Agent nur über das
+  gefilterte Paket.
+- Höchstens `maxPages` Dateien je Lauf. Im Bericht stehen nur Seiten, die sich
+  tatsächlich geändert haben, und höchstens zwei Ideen.
+
+**Rückgängig** auf der Seite **Träume** (`/traeume`): Verlauf der Berichte (ungesehene
+markiert), Stand und Worklog des Laufs, je Lauf **Lauf rückgängig machen**. Das
+Cockpit stellt alle Dateien des Laufs aus den Vorher-Ständen her und entfernt neu
+angelegte. Hat sich eine Datei seitdem geändert, lässt es sie stehen und meldet
+sie als „seitdem geändert“. Blieb ein Lauf nach Abbruch oder Neustart nicht
+vollständig zurückgesetzt, sperrt eine Markierung neue Läufe; **Sperre lösen**
+löscht nur diese Markierung, Vorher-Stände und Rückgängig bleiben.
+
+**Daten**: `/data/traum/` (`runs/<lauf>/vorher/…` mit den Vorher-Ständen,
+`state.json` mit den Wasserständen). Vorher-Stände bleiben 90 Tage.
+
+**Voraussetzung**: `CLAUDE_CODE_OAUTH_TOKEN` (Abo-Token wie bei den Folgen, kein
+API-Key). Ohne Token läuft nichts und die Einträge bleiben offen; der Start meldet
+„Traum: aus (braucht CLAUDE_CODE_OAUTH_TOKEN)“.
+
+**`vendor/mycel.py`** ist eine gepinnte Kopie aus `vault-skills/tools/mycel.py` (nur
+Standardbibliothek, im Image unter `/app/vendor/`). Der Server ruft nur `lint --json`
+und `index --write` auf; `heal` bleibt beim SessionStart-Hook auf dem Mac. Nach
+dem Merge des vault-skills-PRs die Datei neu kopieren und das Image neu bauen.
+
 ### Fragen an den Vault
 
 **Fragen** (`/fragen`, unter „Suche“ neben Vault und Wissen): ein Gespräch
