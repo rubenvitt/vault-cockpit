@@ -26,6 +26,7 @@ import { wissenPage, wissenView, wissenQuery } from './wissen-page.js';
 import { openPoints, SYNTHESIS } from './synthesis-render.js';
 import { evidenceRoutes } from '../lesen/synthesis-evidence.js';
 import { DOKUMENTE_CSS } from '../dokumente/http.js';
+import { TRAUM_CSS } from '../traum/http.js';
 
 const staticFile = (name, enc) => readFileSync(new URL(`./static/${name}`, import.meta.url), enc);
 const UI_JS = staticFile('ui.js', 'utf8');
@@ -48,7 +49,7 @@ const DOKUMENTE_JS = staticFile('dokumente.js', 'utf8');
 // sigma + graphology + ForceAtlas2, gebündelt mit `npm run vendor` und eingecheckt.
 const GRAPH_LIB = staticFile('vendor/graph-lib.js', 'utf8');
 // Design-System (Tokens, Bausteine, Wochenansicht) plus die Teile der übrigen Seiten.
-const CSS = staticFile('cockpit.css', 'utf8') + GRAPH_CSS + NOTE_CSS + REVIEW_CSS + PLAN_CSS + HEALTH_CSS + OFFLINE_CSS + DOKUMENTE_CSS;
+const CSS = staticFile('cockpit.css', 'utf8') + GRAPH_CSS + NOTE_CSS + REVIEW_CSS + PLAN_CSS + HEALTH_CSS + OFFLINE_CSS + DOKUMENTE_CSS + TRAUM_CSS;
 /** So lange wartet die Einstellungsseite auf die Bereiche aus Zunder, dann bleibt es beim Textfeld. */
 const AREAS_WAIT_MS = 3000;
 
@@ -256,12 +257,12 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  * Die Sitzung ist ein signiertes Cookie und nur für diese Routen gültig; die
  * MCP-Schnittstelle prüft weiter ausschließlich Bearer-Tokens.
  */
-export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
+export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, traum = null, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
   const signer = createCookieSigner(sessionSecret);
   const secure = publicUrl.startsWith('https://');
   const sessions = createSessions({ signer, settings, allowedSubjects, secure, now });
   // Seiten aus Lesen und Dokumenten: gleiches `ctx`, Meldungen per Cookie (siehe `backPage`).
-  const READING_PAGES = { ...reading?.pages, ...documents?.pages };
+  const READING_PAGES = { ...reading?.pages, ...documents?.pages, ...traum?.pages };
   // Aktionen mit Datei: Aktion → Größenlimit (`multipart/form-data`).
   const UPLOADS = { ...reading?.uploads, ...documents?.uploads };
   // iOS-App: Login über das System-Blatt, Geräte-Token, JSON-API (VCP-91).
@@ -701,7 +702,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
         },
       }
     : {};
-  Object.assign(ACTIONS, reading?.actions, documents?.actions);
+  Object.assign(ACTIONS, reading?.actions, documents?.actions, traum?.actions);
 
   /**
    * Alle Aktionen. Mit JavaScript als JSON, ohne als Formular mit
@@ -1266,8 +1267,8 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
 
   const OFFLINE_LISTS = new Set(['/lesen/stapel', '/lesen/eingang']);
   /** Seite aus dem Bereich Lesen (src/lesen/http.js). */
-  async function readingPage(req, res, url, session) {
-    const r = await READING_PAGES[url.pathname]({ url, range: req.headers.range ?? null, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading?.nav ?? null });
+  async function readingPage(req, res, url, session, handler = READING_PAGES[url.pathname]) {
+    const r = await handler({ url, range: req.headers.range ?? null, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading?.nav ?? null });
     if (r.redirect) return redirect(res, r.redirect);
     // Leseansicht, Stapel (VCP-80) und Eingang (VCP-144) darf der Service Worker für offline behalten; welche Artikel, sagt `/api/lesen/offline`.
     const offline = r.html && (r.status ?? 200) === 200 && (url.pathname === '/lesen/doc' || (OFFLINE_LISTS.has(url.pathname) && !url.search)) ? { [OFFLINE_MARK]: 'lesen' } : {};
@@ -1316,11 +1317,11 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
    * steht nur, welche davon es in dieser Installation gibt. Planen (ohne Zunder), Folgen,
    * Ingest, Fragen und Zustand sind eigene Routen und fehlen sonst.
    */
-  const PALETTE_PAGES = ['/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/folgen', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/einstellungen', '/zustand'];
+  const PALETTE_PAGES = ['/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/folgen', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/einstellungen', '/zustand'];
   ROUTES.add('/api/palette');
 
   return {
-    matches: (path) => ROUTES.has(path) || Boolean(documents?.api.matches(path)),
+    matches: (path) => ROUTES.has(path) || Boolean(documents?.api.matches(path)) || Boolean(traum && path.startsWith(traum.prefix)),
 
     async handle(req, res, url) {
       const path = url.pathname;
@@ -1472,6 +1473,8 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       if (path === '/graph') return graphPage(req, res, url, session);
       if (path === '/graph/alles' && wholeGraph) return send(res, 200, renderWholeGraph({ user: session.name ?? session.sub, notes: Boolean(notes), focus: url.searchParams.get('pfad') || null }));
       if (READING_PAGES[path]) return readingPage(req, res, url, session);
+      // Einzelner Traum-Bericht (`/traeume/<Name>`): der Name wird in src/traum/http.js streng geprüft.
+      if (traum && method === 'GET' && path.startsWith(traum.prefix)) return readingPage(req, res, url, session, (ctx) => traum.detail(ctx, path.slice(traum.prefix.length)));
       if (path === '/notiz') return notePage(req, res, url, session);
       if (path === '/wissen') return send(res, 200, await wissenPage({ notes, search, evidence, url, user: session.name ?? session.sub, nav: reading?.nav ?? null }), url.search ? {} : { [OFFLINE_MARK]: 'lesen' });
       if (path === '/rueckblick') return reviewPage(req, res, url, session);

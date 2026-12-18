@@ -49,6 +49,7 @@ import { createVaultChat } from './fragen/chat.js';
 import { createIngest, createNightlyClock } from './lesen/ingest.js';
 import { createPlanter } from './lesen/einpflanzen.js';
 import { createAgentLock } from './lesen/agent-lock.js';
+import { traumRoutes } from './traum/http.js';
 import { createTraum } from './traum/run.js';
 import { createSnapshots } from './traum/snapshot.js';
 import { createTraumState } from './traum/state.js';
@@ -652,6 +653,8 @@ const webHttp = process.env.WEB_CLIENT_ID
       }),
       // Dokumente (VCP-154): Seite /dokumente, Upload, Schlüsselbund, Chiffrat zum Öffnen im Browser.
       documents: documentRoutes({ documents, store: documentStore, keyring: documentKeyring }),
+      // Träume (VCP-156): Berichte, Lauf starten, Rückgängig, Sperre lösen.
+      traum: traum ? traumRoutes({ traum, index, editor }) : null,
       oidc: createOidcLogin({
         issuer: ISSUER,
         clientId: process.env.WEB_CLIENT_ID,

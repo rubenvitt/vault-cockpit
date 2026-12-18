@@ -821,3 +821,54 @@ test('report write failure message with a deny term is masked', async () => {
   const r = await make({ editor: { ...editor, create: () => { throw new Error('ACME kaputt'); } } }).runNow();
   assert.equal(r.failed, `Bericht nicht geschrieben: ${MASKED}`);
 });
+
+// ---------------------------------------------------------------------------
+// Seite „Träume“ (B9): Sperre lösen, maskierter Worklog.
+
+test('clearBlock removes only the marker and keeps the before-states', async () => {
+  journal();
+  snapshots.begin(RUN);
+  snapshots.before(RUN, LOOPS);
+  put(LOOPS, `${PAGE}- halb\n`);
+  writeMarker({});
+  rmSync(join(root, '_System/traum-policy.md'));
+  const traum = make({ snapshots: { ...snapshots, revertFile: () => { throw new Error('Platte voll'); } } });
+  assert.ok(traum.status().blocked);
+  assert.deepEqual(traum.clearBlock(), { cleared: true, runId: RUN });
+  assert.equal(existsSync(markerFile()), false);
+  assert.equal(traum.status().blocked, null);
+  assert.equal(snapshots.list().length, 1, 'Vorher-Stände bleiben');
+  assert.equal(existsSync(join(dataDir, 'runs', RUN, 'vorher', LOOPS)), true);
+  assert.deepEqual(traum.clearBlock(), { cleared: false }, 'ohne Markierung nichts zu lösen');
+});
+
+test('clearBlock refuses while a run is active', async () => {
+  journal();
+  let release;
+  agentRun = () => new Promise((r) => (release = () => r(result({ verarbeitet: [ID] }))));
+  const traum = make();
+  const run = traum.runNow();
+  await until(() => release);
+  assert.throws(() => traum.clearBlock(), /läuft gerade/);
+  release();
+  await run;
+});
+
+test('maskedWorklog hides deny terms and fails closed without policy', async () => {
+  journal();
+  agentRun = async (job) => {
+    job.onTool('vault_search', { query: 'Geheimkunde Workshop' });
+    job.onTool('vault_read', { path: LOOPS });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make();
+  const r = await traum.runNow();
+  const texts = traum.maskedWorklog(r.runId).map((e) => e.text);
+  assert.ok(texts.some((t) => t.includes('Liest „loops“')), texts.join('|'));
+  assert.ok(!texts.join('|').match(/geheimkunde/i));
+  assert.ok(texts.includes('(ausgeblendet: Datenschutz-Treffer)'));
+  assert.equal(traum.maskedWorklog('2020-01-01-0000'), null);
+  rmSync(join(root, '_System/traum-policy.md'));
+  assert.ok(traum.maskedWorklog(r.runId).every((e) => /ausgeblendet/.test(e.text)));
+  assert.equal(traum.maskName(LOOPS), 'Name ausgeblendet');
+});
