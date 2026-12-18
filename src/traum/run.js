@@ -34,6 +34,7 @@ const RUN_ID = /^\d{4}-\d{2}-\d{2}-\d{4}$/;
 const MAX_IDEAS = 2;
 const READ_TOOLS = ['vault_read', 'vault_search', 'vault_links', 'vault_list', 'vault_similar', 'vault_graph'];
 const EDIT_TOOLS = ['vault_edit', 'vault_append', 'vault_set_frontmatter', 'vault_create'];
+const HIDDEN = '(ausgeblendet: Datenschutz-Treffer)';
 const ARTEN = ['bestaetigt', 'ergaenzt', 'neu', 'befoerdert', 'zusammengelegt', 'verblasst', 'widerspruch_geloest', 'prozedur'];
 
 const SYSTEM = [
@@ -86,6 +87,10 @@ export function createTraum({
   let current = null;
   let currentId = null;
 
+  // Zurückgesetzte Datei, deren Name selbst einen Deny-Begriff trägt: im Bericht ohne Namen.
+  let lastRules = null;
+  const hideName = (p) => (lastRules && deniedTerm(p, lastRules) ? 'Name ausgeblendet' : p);
+
   const writeJson = (file, data) => {
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
@@ -100,7 +105,8 @@ export function createTraum({
     } catch {
       throw new Error(`Traum-Policy ${POLICY_PATH} fehlt oder ist nicht lesbar – Lauf abgebrochen`);
     }
-    return parsePolicy(text);
+    lastRules = parsePolicy(text);
+    return lastRules;
   }
 
   /** Lauf-ID JJJJ-MM-TT-HHMM in der Zeitzone; belegt (gleiche Minute) → nächste Minute. */
@@ -121,7 +127,8 @@ export function createTraum({
     for (const p of paths) {
       try {
         const abs = join(vaultPath, p);
-        if (!existsSync(abs) || !deniedTerm(readFileSync(abs, 'utf8'), rules)) continue;
+        // Pfad zählt mit: auch ein Dateiname kann einen Deny-Begriff tragen.
+        if (!existsSync(abs) || !deniedTerm(`${p}\n${readFileSync(abs, 'utf8')}`, rules)) continue;
         snapshots.revertFile(runId, p);
         reset.push(p);
         logStep(steps, `Datenschutz-Treffer, zurückgesetzt: ${p}`, now());
@@ -198,22 +205,28 @@ export function createTraum({
     }
   }
 
-  /** Agent-Ergebnis gegen Paket und tatsächlich geänderte Dateien filtern. */
-  function digest(out, pkg, kept, steps) {
+  /** Agent-Ergebnis gegen Paket und tatsächlich geänderte Dateien filtern; Freitext mit Deny-Begriff fällt weg. */
+  function digest(out, pkg, kept, steps, rules) {
+    const clean = (text) => (deniedTerm(text, rules) ? HIDDEN : oneLine(text, 600));
     const byId = new Map(pkg.entries.map((e) => [e.id, e]));
     const unknown = [];
     const known = (id) => byId.has(id) || (unknown.push(id), false);
     const processed = [...new Set(list(out?.verarbeitet).map(String))].filter(known);
     const rejected = list(out?.verworfen).filter((v) => known(String(v?.id)));
     if (unknown.length) logStep(steps, `Unbekannte Eintrags-IDs ignoriert: ${unknown.join(', ')}`, now());
-    const ideen = list(out?.ideen).filter((i) => IDEA.test(String(i?.path)) && kept.has(i.path)).slice(0, MAX_IDEAS);
+    const allIdeas = list(out?.ideen).filter((i) => IDEA.test(String(i?.path)) && kept.has(i.path));
+    const ideen = allIdeas.slice(0, MAX_IDEAS);
     const aenderungen = list(out?.aenderungen).filter((c) => kept.has(c?.path));
-    // Was geändert, aber nicht genannt wurde, steht trotzdem im Bericht.
+    // Was geändert, aber nicht (oder über der Höchstzahl) genannt wurde, steht trotzdem im Bericht.
     const named = new Set([...aenderungen, ...ideen].map((c) => c.path));
-    for (const p of kept) if (!named.has(p)) aenderungen.push({ path: p, art: 'geändert', grund: 'vom Agenten nicht genannt' });
+    const over = new Set(allIdeas.slice(MAX_IDEAS).map((i) => i.path));
+    for (const p of kept) {
+      if (!named.has(p)) aenderungen.push({ path: p, art: 'geändert', grund: over.has(p) ? `Idee über der Höchstzahl von ${MAX_IDEAS} je Nacht` : 'vom Agenten nicht genannt' });
+    }
+    const scrub = (items) => items.map((x) => ({ ...x, grund: clean(x.grund) }));
     return {
       done: [...processed, ...rejected.map((v) => String(v.id))].map((id) => byId.get(id)),
-      result: { zusammenfassung: oneLine(out?.zusammenfassung, 600), aenderungen, verworfen: rejected, offen_erledigt: [], ideen },
+      result: { zusammenfassung: clean(out?.zusammenfassung), aenderungen: scrub(aenderungen), verworfen: scrub(rejected), offen_erledigt: [], ideen: scrub(ideen) },
     };
   }
 
@@ -291,7 +304,7 @@ export function createTraum({
           snapshots.seal(runId);
         });
         const kept = new Set([...guarded.touched].filter((p) => !stats.zurueckgesetzt.includes(p)));
-        ({ done, result } = digest(out, pkg, kept, steps));
+        ({ done, result } = digest(out, pkg, kept, steps, rules));
         resolvable = list(out?.offen_erledigt);
       }
 
@@ -343,7 +356,7 @@ export function createTraum({
     }
 
     try {
-      report = writeReport(day, renderReport({ runId, day, result, stats, failed }));
+      report = writeReport(day, renderReport({ runId, day, result, stats: { ...stats, zurueckgesetzt: stats.zurueckgesetzt.map(hideName) }, failed }));
       logStep(steps, `Bericht ${report}`, now());
       if (!failed) {
         for (const o of openDue) state.reportedOpen(o.id);
@@ -386,7 +399,7 @@ export function createTraum({
       }
     }
     const kept = list(m.touched).filter((p) => !stats.zurueckgesetzt.includes(p));
-    writeReport(m.day, renderReport({ runId: m.runId, day: m.day, result: abortedResult(kept), stats, failed: reasons.join('; ') }));
+    writeReport(m.day, renderReport({ runId: m.runId, day: m.day, result: abortedResult(kept), stats: { zurueckgesetzt: stats.zurueckgesetzt.map(hideName) }, failed: reasons.join('; ') }));
     logger.warn?.(`Traum ${m.runId}: ${reasons.join('; ')}`);
     rmSync(markerFile, { force: true });
   }
