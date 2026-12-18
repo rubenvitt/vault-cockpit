@@ -8,7 +8,7 @@ import { logStep, logTool } from '../lesen/worklog.js';
 import { parseNote } from '../vault/markdown.js';
 import { collectInput, renderPackage } from './collect.js';
 import { guardTraumEditor } from './guard.js';
-import { lintConflictsAndDrafts, runMycel } from './mycel.js';
+import { lintConflictsAndDrafts, runMycel, runMycelScan } from './mycel.js';
 import { deniedTerm, fold, parsePolicy } from './policy.js';
 import { renderLegacy, renderReport } from './report.js';
 
@@ -16,8 +16,8 @@ import { renderLegacy, renderReport } from './report.js';
  * Der nächtliche Traum-Lauf (VCP-156): Eingang sammeln (src/traum/collect.js),
  * ein `claude -p`-Agent über einen eigenen MCP-Loopback mit dem Wächter-Editor
  * (src/traum/guard.js, Vorher-Stände über src/traum/snapshot.js), danach
- * deterministische Nacharbeit: Datenschutz-Scan mit Rücksetzen je Datei,
- * `updated`, Versiegeln, Wasserstände, Altbestand, Log, `mycel.py index`, Bericht.
+ * deterministische Nacharbeit: Datenschutz-Scan und Secret-Scan (`mycel.py scan`) mit
+ * Rücksetzen je Datei, `updated`, Versiegeln, Wasserstände, Altbestand, Log, `mycel.py index`, Bericht.
  *
  * Bricht der Lauf im Prozess ab (Zeitlimit, CLI-Fehler, Ausnahme), laufen
  * Datenschutz-Scan, `updated` und Versiegeln trotzdem, damit er rückgängig zu
@@ -111,18 +111,21 @@ function renderMasked({ result, stats, ...rest }, rules) {
  * - `editor`: der rohe Editor (Bericht, `updated`); der Agent bekommt nur den Wächter darum.
  * - `mcp(opts)` → MCP-Handler (createVaultMcpHandler); die Sperren für den Agenten setzt dieser Lauf in `opts`.
  * - `search(query, opts)` → `[{ path, title, score }]`; `log(entry)` hängt an `wiki/log.md` an.
- * - `lint(vaultPath)`, `mycel(args)`: mycel.py (src/traum/mycel.js), in Tests Fakes.
+ * - `lint(vaultPath)`, `mycel(args)`, `scan(paths)` (Pfade mit Secret-Treffer): mycel.py (src/traum/mycel.js), in Tests Fakes.
  * - `agentLock`: dieselbe Sperre wie beim Einpflanzen.
  * - `settings.get().traum`: `quota`, `maxPages`, `conflicts`, bei jedem Lauf frisch gelesen.
  */
 export function createTraum({
   vaultPath, dataDir, index, search, editor, claude, mcp, settings, log = () => {}, snapshots, state,
-  lint = lintConflictsAndDrafts, mycel = (args) => runMycel(args, { vaultPath }), agentLock = createAgentLock(),
+  lint = lintConflictsAndDrafts, mycel = (args) => runMycel(args, { vaultPath }), scan = (paths) => runMycelScan(paths, { vaultPath }),
+  agentLock = createAgentLock(),
   now = () => new Date(), logger = console,
 }) {
   const vaultReal = realpathSync(vaultPath);
   const markerFile = join(dataDir, 'laeuft.json');
   const worklogFile = (runId) => join(dataDir, 'worklog', `${runId}.json`);
+  // Was der Lauf festgeschrieben hat (Einträge mit Hash, erledigte Offen-Punkte): Rückgängig setzt es zurück.
+  const runStateFile = (runId) => join(dataDir, 'runs-state', `${runId}.json`);
   const live = new Map();
   let current = null;
   let currentId = null;
@@ -179,6 +182,36 @@ export function createTraum({
         snapshots.revertFile(runId, p);
         reset.push(p);
         logStep(steps, `Datenschutz-Treffer, zurückgesetzt: ${p}`, now());
+      } catch (err) {
+        errors.push(`Zurücksetzen von ${p} fehlgeschlagen: ${err.message}`);
+      }
+    }
+    return { reset, errors };
+  }
+
+  /**
+   * Secret-Scan (`mycel.py scan`) nach dem Deny-Scan: Treffer-Dateien zurück auf den Vorher-Stand.
+   * Läuft der Scan nicht, nur eine Warnung (`stats.secretScanFailed`); die harte Grenze bleibt der Deny-Scan.
+   * Der Treffertext kommt nie hierher, nur der Pfad.
+   */
+  async function secretScan(runId, paths, steps, stats) {
+    const reset = [];
+    const errors = [];
+    let hits;
+    try {
+      hits = new Set(await scan(paths));
+    } catch (err) {
+      stats.secretScanFailed = true;
+      logger.warn?.(`Traum: Secret-Scan nicht gelaufen: ${oneLine(err.message, 200)}`);
+      logStep(steps, `Secret-Scan nicht gelaufen, die Seiten sind nur auf Deny-Begriffe geprüft: ${oneLine(err.message, 200)}`, now());
+      return { reset, errors };
+    }
+    for (const p of paths) {
+      if (!hits.has(p)) continue;
+      try {
+        snapshots.revertFile(runId, p);
+        reset.push(p);
+        logStep(steps, `Secret-Treffer, zurückgesetzt: ${p}`, now());
       } catch (err) {
         errors.push(`Zurücksetzen von ${p} fehlgeschlagen: ${err.message}`);
       }
@@ -322,9 +355,19 @@ export function createTraum({
       writeJson(markerFile, marker);
       pkg = await collectInput({
         vaultPath, index, search, state, rules, today: day, quota: cfg.quota ?? 40, includeConflicts: cfg.conflicts === true,
-        // Nur Paare: Blockbefunde ohne Gegenseite kann der Agent nicht entscheiden.
         lint: async (vp) => {
-          const r = await lint(vp);
+          // Ohne Zugang arbeitet kein Agent: mycel.py lint (bis 120 s) wäre umsonst.
+          if (!claude.available?.()) return { conflicts: [], drafts: [] };
+          let r;
+          try {
+            r = await lint(vp);
+          } catch (err) {
+            const msg = maskError(err.message, rules);
+            logger.warn?.(`Traum: ${msg}`);
+            logStep(steps, `mycel.py lint fehlgeschlagen, heute ohne Entwürfe und Widersprüche: ${msg}`, now());
+            return { conflicts: [], drafts: [] };
+          }
+          // Nur Paare: Blockbefunde ohne Gegenseite kann der Agent nicht entscheiden.
           return { ...r, conflicts: list(r?.conflicts).filter((c) => c.other != null), drafts: list(r?.drafts) };
         },
       });
@@ -376,8 +419,12 @@ export function createTraum({
           // Zurücksetzen gescheitert: Markierung bleibt, der nächste Start (recover) versucht es erneut.
           if (errors.length) keepMarker = true;
           if (errors.length) throw new Error([agentError?.message, ...errors].filter(Boolean).join('; '));
+          const secret = await secretScan(runId, [...guarded.touched].filter((p) => !reset.includes(p)), steps, stats);
+          stats.zurueckgesetzt = [...reset, ...secret.reset];
+          if (secret.errors.length) keepMarker = true;
+          if (secret.errors.length) throw new Error([agentError?.message, ...secret.errors].filter(Boolean).join('; '));
           for (const p of guarded.touched) {
-            if (reset.includes(p) || !p.startsWith('wiki/')) continue; // Ideen bekommen kein Frontmatter
+            if (stats.zurueckgesetzt.includes(p) || !p.startsWith('wiki/')) continue; // Ideen bekommen kein Frontmatter
             try {
               editor.setFrontmatter({ path: p, set: { updated: day } });
             } catch (err) {
@@ -397,17 +444,26 @@ export function createTraum({
         ({ done, result, resolvable } = digest(out, pkg, kept, steps, rules));
       }
 
-      // Festschreiben, erst nach dem Versiegeln.
+      // Festschreiben, erst nach dem Versiegeln. Zuerst festhalten, was Rückgängig zurücksetzen soll:
+      // scheitert das, bleibt der Wasserstand stehen und die Einträge kommen wieder.
+      if (done.length || resolvable.length) {
+        writeJson(runStateFile(runId), { entries: done.map(({ id, hash }) => ({ id, hash })), open: resolvable.map((o) => o.id) });
+      }
       for (const o of resolvable) {
         if (state.resolveOpen(o.id, o.durch)) result.offen_erledigt.push(o);
         else logStep(steps, `Unbekannter offener Punkt ignoriert: ${o.id}`, now());
       }
       const resolved = new Set((result?.offen_erledigt ?? []).map((o) => String(o.id)));
       state.markDone([...done, ...pkg.denied]);
-      const legacy = pkg.legacyOpen.filter((o) => !resolved.has(o.id));
-      stats.legacyAdded = legacy.length ? appendLegacy(legacy.map((o) => openItem(o, rules))) : 0;
-      if (pkg.legacyOpen.length) state.markLegacyEmitted(pkg.legacyOpen.map((o) => o.id));
-      openDue = openDue.filter((o) => !resolved.has(o.id));
+      if (waiting) {
+        // Ohne Zugang kein Abgleich: Altbestand und fällige Punkte warten auf den Lauf mit Agent.
+        openDue = [];
+      } else {
+        const legacy = pkg.legacyOpen.filter((o) => !resolved.has(o.id));
+        stats.legacyAdded = legacy.length ? appendLegacy(legacy.map((o) => openItem(o, rules))) : 0;
+        if (pkg.legacyOpen.length) state.markLegacyEmitted(pkg.legacyOpen.map((o) => o.id));
+        openDue = openDue.filter((o) => !resolved.has(o.id));
+      }
       stats.openDue = openDue;
 
       if (result) {

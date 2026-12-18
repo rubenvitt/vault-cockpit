@@ -32,6 +32,7 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
   const s = stats ?? {};
   const out = ['---', 'type: traum', `lauf: ${oneLine(runId)}`, 'gesehen: null', '---', `# Traum vom ${germanDate(day)}`];
   if (failed) out.push(`⚠️ Abgebrochen: ${oneLine(failed)}`);
+  if (s.secretScanFailed) out.push('⚠️ Secret-Scan nicht gelaufen: geänderte Seiten sind nur auf Deny-Begriffe geprüft.');
   out.push('');
 
   if (result) {
@@ -47,6 +48,8 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
   }
   if (s.pendingBacklog) out.push(`Rückstau: ${s.pendingBacklog} Einträge${s.drafts ? ` · Entwürfe im Angebot: ${s.drafts}` : ''}`);
   else if (s.drafts) out.push(`Entwürfe im Angebot: ${s.drafts}`);
+  if (s.legacyAdded) out.push(`${s.legacyAdded} Punkte nach [[altbestand-offen]] übernommen`);
+  if (s.unparsed) out.push(`${s.unparsed} Einträge ohne erkennbares Format`);
   if (result?.zusammenfassung && oneLine(result.zusammenfassung)) out.push('', `> ${cap(oneLine(result.zusammenfassung), 300)}`);
 
   const ideas = (result?.ideen ?? []).slice(0, MAX_IDEAS);
