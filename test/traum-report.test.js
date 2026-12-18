@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { renderReport, renderLegacy, unseenReports, markSeen } from '../src/traum/report.js';
+import { renderReport, renderLegacy, unseenReports, markSeen, parseReport, countUnseen } from '../src/traum/report.js';
 
 const ch = (art, n = 1) => Array.from({ length: n }, (_, i) => ({ path: `wiki/concepts/${art}-${i}.md`, art, grund: `Grund ${art}` }));
 const base = { runId: '2026-12-18-0300', day: '2026-12-18' };
@@ -198,4 +198,65 @@ test('report warns when the secret scan did not run', () => {
   const r = renderReport({ ...base, result: res(), stats: { secretScanFailed: true } });
   assert.ok(r.includes('⚠️ Secret-Scan nicht gelaufen'));
   assert.ok(!renderReport({ ...base, result: res(), stats: {} }).includes('Secret-Scan'));
+});
+
+const bodyOf = (text) => text.replace(/^---\n[^]*?\n---\n/, '');
+
+test('parseReport liest, was renderReport schreibt', () => {
+  const r = renderReport({
+    ...base,
+    result: res({
+      zusammenfassung: 'Zwei Seiten gepflegt.',
+      aenderungen: [
+        { path: 'wiki/concepts/loops.md', art: 'ergaenzt', grund: 'Beleg aus dem Journal' },
+        { path: 'wiki/procedures/tests.md', art: 'prozedur', grund: 'wiederholtes Vorgehen' },
+      ],
+      ideen: [{ path: '00-inbox/Ideen/Idee 1.md', grund: 'passt' }],
+      verworfen: [{ grund: 'zu dünn' }, { grund: 'privat' }],
+    }),
+    stats: { openDue: [{ day: '2026-11-01', text: 'Dach prüfen' }], zurueckgesetzt: ['wiki/x.md'], secretScanFailed: true, pendingBacklog: 12, legacyAdded: 3 },
+  });
+  const p = parseReport(bodyOf(r));
+  assert.deepEqual(p.changes, [
+    { art: 'ergaenzt', slug: 'loops', reason: 'Beleg aus dem Journal' },
+    { art: 'prozedur', slug: 'tests', reason: 'wiederholtes Vorgehen' },
+  ]);
+  assert.equal(p.summary, 'Zwei Seiten gepflegt.');
+  assert.ok(p.warnings.some((w) => w.startsWith('⚠️ Secret-Scan nicht gelaufen')));
+  assert.deepEqual(p.sections['💭 Ideen, die wieder passen'], ['- [[Idee 1]]: passt']);
+  assert.deepEqual(p.counts, ['1 ergänzt', '1 Prozeduren']);
+  assert.ok(p.meta.includes('Rückstau: 12 Einträge'));
+  assert.ok(p.meta.includes('3 Punkte nach [[altbestand-offen]] übernommen'));
+  assert.equal(p.sections['⏳ Seit über 14 Tagen offen'].length, 1);
+  assert.equal(p.sections.Verworfen[0], '2 Erkenntnisse verworfen');
+  assert.ok(!Object.values(p.sections).flat().some((l) => l.startsWith('↩️')), 'Rückgängig-Zeile gehört zu keinem Abschnitt');
+});
+
+test('parseReport: ruhige Nacht', () => {
+  const p = parseReport(bodyOf(renderReport({ ...base, result: null, stats: {}, undo: false })));
+  assert.deepEqual(p.changes, []);
+  assert.deepEqual(p.counts, []);
+  assert.equal(p.summary, null);
+  assert.deepEqual(p.meta, ['Ruhige Nacht – nichts Neues im Journal.']);
+});
+
+test('countUnseen zählt und merkt neue Berichte', () => {
+  const vault = mkdtempSync(join(tmpdir(), 'traum-count-'));
+  const dir = join(vault, '_System/traeume');
+  assert.equal(countUnseen(vault), 0, 'ohne Ordner');
+  mkdirSync(dir, { recursive: true });
+  const rep = (gesehen) => `---\ntype: traum\nlauf: x\ngesehen: ${gesehen}\n---\n# Traum\n`;
+  writeFileSync(join(dir, '2026-12-16.md'), rep('null'));
+  writeFileSync(join(dir, '2026-12-17.md'), rep('null'));
+  writeFileSync(join(dir, '2026-12-15.md'), rep('2026-12-15'));
+  writeFileSync(join(dir, 'altbestand-offen.md'), '---\ntype: traum-altbestand\n---\n');
+  assert.equal(countUnseen(vault), 2);
+  writeFileSync(join(dir, '2026-12-18.md'), rep('null'));
+  const later = new Date(Date.now() + 60_000);
+  utimesSync(dir, later, later);
+  assert.equal(countUnseen(vault), 3);
+  // Obsidian schreibt an Ort und Stelle: der Ordner ändert sich dabei nicht.
+  writeFileSync(join(dir, '2026-12-16.md'), rep('2026-12-18'));
+  utimesSync(join(dir, '2026-12-16.md'), later, later);
+  assert.equal(countUnseen(vault), 2);
 });
