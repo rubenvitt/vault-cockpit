@@ -60,20 +60,29 @@ export const ICONS = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/>',
   logout: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
 };
 export const icon = (name, cls) => svg(ICONS[name], cls);
 
 /**
- * Hauptnavigation, oben und als Leiste unten (vier Plätze). Rückblick und
+ * Hauptnavigation, oben und als Leiste unten (fünf Plätze). Rückblick und
  * Planen sind Ansichten der Woche und stehen als Umschalter im Seitenkopf
  * (`weekSwitch`), Wissen und Fragen unter „Suche“ (`searchNav`).
  */
 const NAV = [
   ['woche', '/', 'Woche', 'week'],
   ['lesen', '/lesen', 'Lesen', 'book'],
+  ['traeume', '/traeume', 'Träume', 'moon'],
   ['graph', '/graph', 'Suche', 'search'],
   ['einstellungen', '/einstellungen', 'Einstellungen', 'settings'],
 ];
+
+let navBadges = () => ({});
+
+/** Zahlen an Navigationseinträgen (`{ traeume: 2 }`), z. B. ungesehene Träume; `main.js` meldet den Zähler an. */
+export function setNavBadges(provider) {
+  navBadges = provider;
+}
 
 /**
  * Umschalter im Seitenkopf der Woche: Planen · Woche · Rückblick, alle für
@@ -106,9 +115,16 @@ export function searchNav(current, { fragen = false } = {}) {
  * Strg+K und zeigt das Kürzel im `<kbd>`, ohne ist er ein Link zur Suche.
  */
 export function appHeader({ current = null, user = null, links = {}, alert = '' } = {}) {
-  const items = NAV.map(([key, href, label, ic]) => ({ key, href: links[key] ?? href, label, ic }));
+  let badges = {};
+  try {
+    badges = navBadges() ?? {};
+  } catch {
+    /* ohne Zahl: die Kopfzeile darf nie an einem Zähler scheitern */
+  }
+  const items = NAV.map(([key, href, label, ic]) => ({ key, href: links[key] ?? href, label, ic, n: Number(badges[key]) || 0 }));
+  const badge = (n) => (n > 0 ? `<span class="nav-badge" aria-label="${n} ungesehen">${n}</span>` : '');
   const link = (i, cls) =>
-    `<a href="${esc(i.href)}" class="${cls}"${i.key === current ? ' aria-current="page"' : ''}>${icon(i.ic)}<span>${i.label}</span></a>`;
+    `<a href="${esc(i.href)}" class="${cls}"${i.key === current ? ' aria-current="page"' : ''}>${icon(i.ic)}<span>${i.label}</span>${badge(i.n)}</a>`;
   return `<header class="app-header">
   <a href="/" class="brand" aria-label="Cockpit, zur Woche">${icon('flame', 'brand-mark')}<span class="brand-name">Cockpit</span></a>
   <a href="/graph" class="palette-open" data-palette>${icon('search')}<span>Suchen</span><kbd hidden></kbd></a>

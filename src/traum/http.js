@@ -49,7 +49,7 @@ export function traumRoutes({ traum, index, editor, vaultPath, logger = console,
 <html lang="de">
 ${head(title)}
 <body class="page-traeume">
-${appHeader({ current: null, user: ctx.user })}
+${appHeader({ current: 'traeume', user: ctx.user })}
 ${inner}
 <div class="toasts" aria-live="polite">${flashToast(ctx.flash, { write: ctx.write, back: ctx.write.back })}</div>
 </body>
