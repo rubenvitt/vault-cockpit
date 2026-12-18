@@ -205,3 +205,68 @@ export function markSeen(editor, path, day, { vaultPath } = {}) {
     return { path, changed: true };
   }
 }
+
+const COUNT_PART = new RegExp(`^\\d+ (?:${[...LABELS.map(([, l]) => l), 'Offen-Punkte erledigt'].join('|')})$`);
+const CHANGE = /^- (\S+) \[\[([^\]]+)\]\] — (.*)$/;
+
+/**
+ * Bericht (ohne Frontmatter) in Teile für die Karte. Gegenstück zu `renderReport`:
+ * Kopfzeilen bis zum ersten `##`, dann Abschnitte; die Rückgängig-Zeile gehört zu keinem.
+ */
+export function parseReport(body) {
+  const out = { warnings: [], counts: [], meta: [], summary: null, sections: {}, changes: [] };
+  let section = null;
+  for (const raw of String(body ?? '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('# ') || line.startsWith('↩️')) continue;
+    if (line.startsWith('## ')) {
+      section = line.slice(3).trim();
+      out.sections[section] ??= [];
+      continue;
+    }
+    if (section) {
+      out.sections[section].push(line);
+      const m = section === 'Was sich geändert hat' && CHANGE.exec(line);
+      if (m) out.changes.push({ art: m[1], slug: m[2], reason: m[3] });
+    } else if (line.startsWith('⚠️')) out.warnings.push(line);
+    else if (line.startsWith('> ')) out.summary = line.slice(2);
+    else if (!out.counts.length && line.split(' · ').every((p) => COUNT_PART.test(p))) out.counts = line.split(' · ');
+    else out.meta.push(line);
+  }
+  return out;
+}
+
+const unseenCache = new Map(); // abs → { mtimeMs, unseen }
+
+/**
+ * Zahl der ungesehenen Berichte für die Kopfzeile, ohne `unseenReports` je Seitenaufruf.
+ * Merkt sich je Datei die mtime: Obsidian ändert `gesehen` an Ort und Stelle, der Ordner bleibt dabei gleich.
+ */
+export function countUnseen(vaultPath) {
+  let names = [];
+  try {
+    names = readdirSync(join(vaultPath, DIR));
+  } catch {
+    return 0;
+  }
+  let n = 0;
+  for (const f of names) {
+    const path = `${DIR}/${f}`;
+    if (!REPORT.test(path)) continue;
+    const abs = join(vaultPath, path);
+    let mtimeMs;
+    try {
+      mtimeMs = lstatSync(abs).mtimeMs;
+    } catch {
+      continue;
+    }
+    let hit = unseenCache.get(abs);
+    if (hit?.mtimeMs !== mtimeMs) {
+      const text = readReport(vaultPath, path);
+      hit = { mtimeMs, unseen: text != null && isUnseen(parseNote(text).frontmatter ?? {}) };
+      unseenCache.set(abs, hit);
+    }
+    if (hit.unseen) n++;
+  }
+  return n;
+}
