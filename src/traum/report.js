@@ -17,8 +17,12 @@ const MAX_REASONS = 10;
 /** Fremdtext in eine Zeile zwingen: so kann er keine Überschrift oder Frontmatter einschleusen. */
 const oneLine = (s) => String(s ?? '').replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim();
 const link = (path) => `[[${oneLine(String(path).split('/').pop().replace(/\.md$/, '')).replace(/[[\]|#]/g, '')}]]`;
-const germanDate = (iso) => iso.split('-').reverse().join('.');
-const shortDate = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const NO_DATE = 'ohne Datum';
+const germanDate = (iso) => (ISO.test(iso) ? iso.split('-').reverse().join('.') : NO_DATE);
+const shortDate = (iso) => (ISO.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.` : NO_DATE);
+const reason = (g) => oneLine(g) || 'ohne Begründung';
+const cap = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function renderReport({ runId, day, result, stats = {}, failed = null }) {
   const s = stats ?? {};
@@ -34,21 +38,21 @@ export function renderReport({ runId, day, result, stats = {}, failed = null }) 
     const erledigt = (result.offen_erledigt ?? []).length;
     if (erledigt) parts.push(`${erledigt} Offen-Punkte erledigt`);
     if (parts.length) out.push(parts.join(' · '));
-  } else {
+  } else if (!failed) {
     out.push('Ruhige Nacht – nichts Neues im Journal.');
   }
   if (s.pendingBacklog) out.push(`Rückstau: ${s.pendingBacklog} Einträge${s.drafts ? ` · Entwürfe im Angebot: ${s.drafts}` : ''}`);
   else if (s.drafts) out.push(`Entwürfe im Angebot: ${s.drafts}`);
-  if (result?.zusammenfassung && oneLine(result.zusammenfassung)) out.push('', `> ${oneLine(result.zusammenfassung)}`);
+  if (result?.zusammenfassung && oneLine(result.zusammenfassung)) out.push('', `> ${cap(oneLine(result.zusammenfassung), 300)}`);
 
   const ideas = (result?.ideen ?? []).slice(0, MAX_IDEAS);
-  if (ideas.length) out.push('', '## 💭 Ideen, die wieder passen', ...ideas.map((i) => `- ${link(i.path)}: ${oneLine(i.grund)}`));
+  if (ideas.length) out.push('', '## 💭 Ideen, die wieder passen', ...ideas.map((i) => `- ${link(i.path)}: ${reason(i.grund)}`));
 
   const due = s.openDue ?? [];
   if (due.length) out.push('', '## ⏳ Seit über 14 Tagen offen', ...due.map((o) => `- ${shortDate(o.day)} · ${oneLine(o.text)}`));
 
   const changes = result?.aenderungen ?? [];
-  if (changes.length) out.push('', '## Was sich geändert hat', ...changes.map((c) => `- ${oneLine(c.art)} ${link(c.path)} — ${oneLine(c.grund)}`));
+  if (changes.length) out.push('', '## Was sich geändert hat', ...changes.map((c) => `- ${oneLine(c.art)} ${link(c.path)} — ${reason(c.grund)}`));
 
   const rejected = result?.verworfen ?? [];
   const reset = s.zurueckgesetzt ?? [];
@@ -57,7 +61,7 @@ export function renderReport({ runId, day, result, stats = {}, failed = null }) 
     out.push('', '## Verworfen');
     if (rejected.length) {
       out.push(`${rejected.length} Erkenntnisse verworfen`);
-      out.push(...rejected.slice(0, MAX_REASONS).map((v) => `- ${oneLine(v.grund)}`));
+      out.push(...rejected.slice(0, MAX_REASONS).map((v) => `- ${reason(v.grund)}`));
       if (rejected.length > MAX_REASONS) out.push(`- … und ${rejected.length - MAX_REASONS} weitere`);
     }
     if (reset.length) out.push(`${reset.length} Seiten wegen Datenschutz-Treffer zurückgesetzt: ${reset.map(link).join(', ')}`);
@@ -70,12 +74,14 @@ export function renderReport({ runId, day, result, stats = {}, failed = null }) 
 
 /** Altbestand-Liste. `existing` bleibt unverändert (Ruben hakt von Hand ab); neue Punkte kommen nur hinten dran. */
 export function renderLegacy(items, existing = '') {
-  const known = new Set(existing.split('\n'));
+  // Abgehakte Punkte zählen als bekannt: der Haken wird beim Vergleich ignoriert.
+  const key = (l) => l.replace(/^- \[[ xX]\] /, '');
+  const known = new Set(existing.split('\n').map(key));
   const byDay = new Map();
-  for (const it of [...items].sort((a, b) => a.day.localeCompare(b.day))) {
+  for (const it of items.map((i) => ({ ...i, day: ISO.test(i.day) ? i.day : NO_DATE })).sort((a, b) => a.day.localeCompare(b.day))) {
     const line = `- [ ] ${it.day} · ${oneLine(it.text)}`;
-    if (known.has(line)) continue;
-    known.add(line);
+    if (known.has(key(line))) continue;
+    known.add(key(line));
     byDay.set(it.day, [...(byDay.get(it.day) ?? []), line]);
   }
   let base = existing;
@@ -94,7 +100,7 @@ export function renderLegacy(items, existing = '') {
   return base + add;
 }
 
-const REPORT = new RegExp(`^${DIR}/(\\d{4}-\\d{2}-\\d{2})\\.md$`);
+const REPORT = new RegExp(`^${DIR}/(\\d{4}-\\d{2}-\\d{2})(?:-\\d+)?\\.md$`);
 
 /** Berichte mit `type: traum` und leerem `gesehen`, älteste zuerst. */
 export function unseenReports(index) {
@@ -107,7 +113,7 @@ export function unseenReports(index) {
       return fm.type === 'traum' && (fm.gesehen == null || String(fm.gesehen).trim() === '');
     })
     .map(({ path, m }) => ({ path, day: m[1] }))
-    .sort((a, b) => a.day.localeCompare(b.day));
+    .sort((a, b) => a.day.localeCompare(b.day) || a.path.length - b.path.length || a.path.localeCompare(b.path));
 }
 
 export function markSeen(editor, path, day) {
