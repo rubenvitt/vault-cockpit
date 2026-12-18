@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, realpathSync, rmSync, readdirSync, unlinkSync } from 'node:fs';
-import { join, dirname, resolve, isAbsolute, sep } from 'node:path';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, realpathSync, rmSync, readdirSync, unlinkSync, lstatSync } from 'node:fs';
+import { join, dirname, resolve, isAbsolute, sep, posix } from 'node:path';
 
 const RUN_ID = /^\d{4}-\d{2}-\d{2}-\d{4}$/;
 const DAY_MS = 86_400_000;
@@ -37,6 +37,9 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
     return abs;
   }
 
+  // Nach der `..`-Prüfung: `./a`, `a//b` und `a/./b` sind derselbe Schlüssel.
+  const normalizeKey = (rel) => posix.normalize(rel.replace(/\\/g, '/'));
+
   const readManifest = (runId) => {
     const file = join(runDir(runId), 'manifest.json');
     if (!existsSync(file)) throw new Error(`Lauf "${runId}" nicht gefunden`);
@@ -44,6 +47,17 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
   };
   const writeManifest = (runId, m) => atomicWrite(join(runDir(runId), 'manifest.json'), JSON.stringify(m, null, 2));
   const currentHash = (abs) => (existsSync(abs) ? sha(readFileSync(abs)) : null);
+
+  /** Alle lesbaren Läufe; ein kaputtes Manifest wird übersprungen. */
+  function listManifests() {
+    if (!existsSync(dir)) return [];
+    const out = [];
+    for (const name of readdirSync(dir)) {
+      if (!RUN_ID.test(name)) continue;
+      try { out.push({ name, m: readManifest(name) }); } catch { /* kaputt oder unlesbar */ }
+    }
+    return out;
+  }
 
   return {
     begin(runId) {
@@ -54,18 +68,45 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
 
     before(runId, relPath) {
       const abs = resolveInVault(relPath);
+      const key = normalizeKey(relPath);
       const m = readManifest(runId);
       if (m.sealed) throw new Error(`Lauf "${runId}" ist abgeschlossen`);
-      if (m.files[relPath]) return;
-      const existed = existsSync(abs);
+      if (m.files[key]) return;
+      let st = null;
+      try { st = lstatSync(abs); } catch { /* neue Datei */ }
+      if (st?.isSymbolicLink()) throw new Error(`"${key}" ist ein Symlink und wird nicht gesichert`);
+      if (st?.isDirectory()) throw new Error(`"${key}" ist ein Ordner und wird nicht gesichert`);
       // Erst der Inhalt, dann der Manifest-Eintrag: bricht es dazwischen ab, fehlt nur der Eintrag.
-      if (existed) atomicWrite(join(runDir(runId), 'vorher', relPath), readFileSync(abs));
-      m.files[relPath] = { existed };
+      if (st) atomicWrite(join(runDir(runId), 'vorher', key), readFileSync(abs));
+      m.files[key] = { existed: !!st };
       writeManifest(runId, m);
+    },
+
+    /** Einzelne Datei vor dem Versiegeln zurücksetzen (z. B. nach Leck-Scan). */
+    revertFile(runId, relPath) {
+      const key = normalizeKey(relPath);
+      const abs = resolveInVault(key);
+      const m = readManifest(runId);
+      if (m.sealed) throw new Error(`Lauf "${runId}" ist abgeschlossen, Einzel-Rückgängig nicht mehr möglich`);
+      const f = m.files[key];
+      if (!f) return 'unchanged';
+      let result = 'unchanged';
+      if (f.existed) {
+        atomicWrite(abs, readFileSync(join(runDir(runId), 'vorher', key)));
+        result = 'restored';
+      } else if (existsSync(abs)) {
+        unlinkSync(abs);
+        result = 'removed';
+      }
+      delete m.files[key];
+      writeManifest(runId, m);
+      onRestore(key);
+      return result;
     },
 
     seal(runId) {
       const m = readManifest(runId);
+      if (m.sealed) throw new Error(`Lauf "${runId}" ist bereits abgeschlossen`);
       for (const [rel, f] of Object.entries(m.files)) f.after = currentHash(resolveInVault(rel));
       m.sealed = true;
       m.sealedAt = now().toISOString();
@@ -73,11 +114,7 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
     },
 
     list() {
-      if (!existsSync(dir)) return [];
-      return readdirSync(dir)
-        .filter((n) => RUN_ID.test(n) && existsSync(join(dir, n, 'manifest.json')))
-        .map((n) => readManifest(n))
-        .map((m) => ({ runId: m.runId, startedAt: m.startedAt, sealedAt: m.sealedAt, restoredAt: m.restoredAt, files: Object.keys(m.files).length }))
+      return listManifests().map(({ m }) => ({ runId: m.runId, startedAt: m.startedAt, sealedAt: m.sealedAt, restoredAt: m.restoredAt, files: Object.keys(m.files).length }))
         .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1));
     },
 
@@ -87,19 +124,23 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
       const skip = (path, reason) => out.skipped.push({ path, reason });
       for (const [rel, f] of Object.entries(m.files)) {
         if (m.restoredAt) { skip(rel, 'bereits rückgängig gemacht'); continue; }
-        const abs = resolveInVault(rel);
-        const cur = currentHash(abs);
-        if (!f.existed && cur === null) continue; // schon weg, nichts zu tun
-        if (f.after === undefined) { skip(rel, 'Lauf nicht abgeschlossen, Stand unklar'); continue; }
-        if (cur !== f.after) { skip(rel, 'seitdem geändert'); continue; }
-        if (!f.existed) {
-          unlinkSync(abs);
-          out.removed.push(rel);
-        } else {
-          atomicWrite(abs, readFileSync(join(runDir(runId), 'vorher', rel)));
-          out.restored.push(rel);
+        try {
+          const abs = resolveInVault(rel);
+          const cur = currentHash(abs);
+          if (!f.existed && cur === null) continue; // schon weg, nichts zu tun
+          if (f.after === undefined) { skip(rel, 'Lauf nicht abgeschlossen, Stand unklar'); continue; }
+          if (cur !== f.after) { skip(rel, 'seitdem geändert'); continue; }
+          if (!f.existed) {
+            unlinkSync(abs);
+            out.removed.push(rel);
+          } else {
+            atomicWrite(abs, readFileSync(join(runDir(runId), 'vorher', rel)));
+            out.restored.push(rel);
+          }
+          onRestore(rel);
+        } catch (e) {
+          skip(rel, `Fehler: ${e.message}`);
         }
-        onRestore(rel);
       }
       if (!m.restoredAt) {
         m.restoredAt = now().toISOString();
@@ -110,8 +151,8 @@ export function createSnapshots({ dir, vaultPath, now = () => new Date(), onRest
 
     purge(days = 90) {
       const cutoff = now().getTime() - days * DAY_MS;
-      for (const r of this.list()) {
-        if (new Date(r.startedAt).getTime() < cutoff) rmSync(join(dir, r.runId), { recursive: true, force: true });
+      for (const { name, m } of listManifests()) {
+        if (new Date(m.startedAt).getTime() < cutoff) rmSync(join(dir, name), { recursive: true, force: true });
       }
     },
   };
