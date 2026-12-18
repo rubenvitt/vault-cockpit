@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { createSnapshots } from '../src/traum/snapshot.js';
 
 const RUN = '2026-12-18-0300';
@@ -282,4 +283,59 @@ test('restore with only changed-since skips counts as decided', () => {
   put('wiki/a.md', 'von Hand');
   assert.equal(snaps.restore(RUN).skipped[0].reason, 'seitdem geändert');
   assert.ok(snaps.list()[0].restoredAt);
+});
+
+const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+
+test('fileOf liefert Vorher-Text und after-Hash', () => {
+  const { snaps, put } = setup();
+  put('wiki/a.md', 'alt\n');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  put('wiki/a.md', 'neu\n');
+  snaps.seal(RUN);
+  const f = snaps.fileOf(RUN, 'wiki/a.md');
+  assert.equal(f.existed, true);
+  assert.equal(f.before, 'alt\n');
+  assert.equal(f.after, sha256('neu\n'));
+  assert.equal(f.now, 'neu\n');
+  assert.equal(f.restored, false);
+});
+
+test('fileOf: neue Datei hat before null', () => {
+  const { snaps, put } = setup();
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/neu.md');
+  put('wiki/neu.md', 'x');
+  snaps.seal(RUN);
+  const f = snaps.fileOf(RUN, './wiki/neu.md');
+  assert.equal(f.existed, false);
+  assert.equal(f.before, null);
+  assert.equal(f.now, 'x');
+});
+
+test('fileOf: unbekannte Datei oder unbekannter Lauf → null', () => {
+  const { snaps, put } = setup();
+  put('wiki/a.md', 'alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  snaps.seal(RUN);
+  assert.equal(snaps.fileOf(RUN, 'wiki/b.md'), null);
+  assert.equal(snaps.fileOf('2026-12-17-0300', 'wiki/a.md'), null);
+  assert.equal(snaps.fileOf('kaputt', 'wiki/a.md'), null);
+  assert.equal(snaps.fileOf(RUN, '../draussen.md'), null);
+});
+
+test('fileOf: rückgängig gemacht → restored, gelöschte Datei → now null', () => {
+  const { snaps, put, vault } = setup();
+  put('wiki/a.md', 'alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  put('wiki/a.md', 'neu');
+  snaps.seal(RUN);
+  rmSyncSafe(join(vault, 'wiki/a.md'));
+  assert.equal(snaps.fileOf(RUN, 'wiki/a.md').now, null);
+  put('wiki/a.md', 'neu');
+  snaps.restore(RUN);
+  assert.equal(snaps.fileOf(RUN, 'wiki/a.md').restored, true);
 });
