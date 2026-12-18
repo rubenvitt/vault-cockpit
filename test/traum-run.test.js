@@ -92,6 +92,8 @@ const claude = {
     return agentRun(job);
   },
 };
+// Graph mit Termin-Knoten ohne Pfad: die passieren den denyPaths-Filter, darum bekommt der Traum keinen Graphen.
+const fakeGraph = { around: async () => ({ nodes: [{ id: 'termin:1', title: 'Termin bei Geheimkunde' }], edges: [] }) };
 const result = (o = {}) => ({ zusammenfassung: 'Nichts.', aenderungen: [], verarbeitet: [], verworfen: [], offen_erledigt: [], ideen: [], ...o });
 
 function reindex() {
@@ -108,7 +110,7 @@ function make(o = {}) {
     search: async () => [],
     editor,
     claude,
-    mcp: (opts) => createVaultMcpHandler({ index: idx, policy, ...opts }),
+    mcp: (opts) => createVaultMcpHandler({ index: idx, policy, graph: fakeGraph, ...opts }),
     settings: { get: () => ({ tz: 'Europe/Berlin', traum: { quota: 40, maxPages: 30, conflicts: false } }) },
     log: (e) => logs.push(e),
     snapshots,
@@ -901,4 +903,22 @@ test('maskedWorklog hides deny terms and fails closed without policy', async () 
   rmSync(join(root, '_System/traum-policy.md'));
   assert.ok(traum.maskedWorklog(r.runId).every((e) => /ausgeblendet/.test(e.text)));
   assert.equal(traum.maskName(LOOPS), 'Name ausgeblendet');
+});
+
+// ---------------------------------------------------------------------------
+// Final-Fix-Welle (I1–I6, M1–M12).
+
+test('traum tools exclude vault_graph', async () => {
+  journal();
+  let graphCall;
+  agentRun = async (job) => {
+    graphCall = await mcpCall(job.mcp, 'vault_graph', { path: LOOPS });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make();
+  await traum.runNow();
+  assert.ok(!agentCalls[0].tools.includes('vault_graph'));
+  assert.doesNotMatch(traum.SYSTEM, /vault_graph/);
+  assert.equal(graphCall.isError, true);
+  assert.doesNotMatch(JSON.stringify(graphCall), /Geheimkunde/);
 });
