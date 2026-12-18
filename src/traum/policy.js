@@ -9,17 +9,23 @@ function section(markdown, prefix) {
 }
 
 export function parsePolicy(markdown) {
-  return { terms: section(markdown, 'Deny-Begriffe'), patterns: section(markdown, 'Deny-Quellmuster') };
+  const terms = section(markdown, 'Deny-Begriffe');
+  // Fail-closed: ohne Begriffe würde der Filter alles durchlassen.
+  if (!terms.length) throw new Error('Traum-Policy: keine Deny-Begriffe gefunden – Lauf abgebrochen');
+  return { terms, patterns: section(markdown, 'Deny-Quellmuster') };
 }
+
+// Vergleichsform: NFC, klein, ß=ss, Leerraum gefaltet.
+const fold = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
 
 // Groß/klein egal, auch Teilwort-Treffer; liefert den Regel-Begriff.
 export function deniedTerm(text, rules) {
-  const hay = String(text).toLowerCase();
-  return rules.terms.find((t) => hay.includes(t.toLowerCase())) ?? null;
+  const hay = fold(text);
+  return rules.terms.find((t) => hay.includes(fold(t))) ?? null;
 }
 
 export function filterWorkEntry(entry, rules) {
-  const text = [entry.title, entry.context, ...entry.bullets, ...entry.insights, ...entry.open].join('\n');
+  const text = [entry.title, entry.context, ...(entry.bullets ?? []), ...(entry.insights ?? []), ...(entry.open ?? [])].join('\n');
   if (deniedTerm(text, rules)) return null;
   return { ...entry, project: null };
 }
