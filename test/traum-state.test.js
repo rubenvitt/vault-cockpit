@@ -50,9 +50,23 @@ test('lintConflictsAndDrafts splits relation pairs and draft findings', async ()
   } });
   const calls = [];
   const r = await lintConflictsAndDrafts('/v', { run: async (args, o) => { calls.push([args, o]); return json; } });
-  assert.deepEqual(r.conflicts.map((c) => c.other), ['wiki/b.md']);
+  assert.deepEqual(r.conflicts.map((c) => c.other), [null, 'wiki/b.md']); // Blockbefunde tragen other: null
   assert.deepEqual(r.drafts.map((d) => d.page), ['wiki/d.md']);
   assert.deepEqual(calls[0][0], ['lint', '/v', '--json']);
+});
+
+test('resolveOpen and reportedOpen report whether the id exists', () => {
+  const s = createTraumState({ file: join(tmp(), 's.json') });
+  s.upsertOpen([item('a#o0')]);
+  assert.equal(s.reportedOpen('a#o0'), true);
+  assert.equal(s.resolveOpen('nope', 'x'), false);
+});
+
+test('runMycel includes stderr in the message', async () => {
+  await assert.rejects(
+    runMycel(['console.error("kaputt-detail"); process.exit(3)'], { vaultPath: tmp(), python: process.execPath, script: '-e' }),
+    (e) => /kaputt-detail/.test(e.message),
+  );
 });
 
 test('runMycel rejects with German error incl. stderr on non-zero exit', async () => {

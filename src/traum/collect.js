@@ -4,7 +4,6 @@ import { filterWorkEntry } from './policy.js';
 import { lintConflictsAndDrafts } from './mycel.js';
 
 const OPEN_AFTER_DAYS = 14;
-const DRAFT_AFTER_DAYS = 30;
 const MAX_DRAFTS = 10;
 const MAX_CONFLICTS = 10;
 const IDEA_DIR = '00-inbox/Ideen';
@@ -31,7 +30,7 @@ async function collectIdeas({ index, search, entries, lastRun }) {
     const note = index.getNote(row.path);
     if (note?.frontmatter?.status === 'befoerdert') continue;
     const title = row.title || row.path;
-    const near = (await search(title, { limit: 10 })).filter((h) => changed.has(h.path)).slice(0, 2)
+    const near = (await search(title, { limit: 10 })).filter((h) => changed.has(h.path) && overlaps(title, h.title)).slice(0, 2)
       .map((h) => ({ path: h.path, why: 'Seite neu oder geändert seit dem letzten Lauf' }));
     for (const e of entries) {
       if (e.insights.some((i) => overlaps(title, i))) near.push({ path: e.id, why: 'Erkenntnis von heute Nacht' });
@@ -48,8 +47,10 @@ export async function collectInput({
   if (!state.firstRunDay()) state.setFirstRunDay(today);
   const firstRunDay = state.firstRunDay();
   const lastRun = state.lastRun();
-  const lastDay = lastRun ? lastRun.slice(0, 10) : null;
+  // Erster Lauf (lastRun null): nur gestern vollständig, die Historie läuft über die Quote.
+  const freshFrom = lastRun ? lastRun.slice(0, 10) : dayMinus(today, 1);
   const stats = { pendingBacklog: 0, deniedWork: 0, unparsed: 0 };
+  const denied = [];
 
   const fresh = [];
   const backlog = [];
@@ -60,31 +61,31 @@ export async function collectInput({
       let entry = raw;
       if (sphere === 'arbeit') {
         entry = filterWorkEntry(raw, rules);
-        if (!entry) { // entschieden, nicht verloren: mit Hash als erledigt vermerken und zählen
-          stats.deniedWork++;
-          state.markDone([raw]);
+        if (!entry) { // entschieden, nicht verloren: der Lauf vermerkt es (mit den verarbeiteten) als erledigt
+          denied.push({ id: raw.id, hash: raw.hash });
           continue;
         }
       }
       // `>=`: der Tag des letzten Laufs ist beim Lauf nie fertig gewesen, Erledigtes ist oben schon ausgesiebt.
-      (lastDay === null || day >= lastDay ? fresh : backlog).push(entry);
+      (day >= freshFrom ? fresh : backlog).push(entry);
     }
   }
+  stats.deniedWork = denied.length;
   const taken = backlog.slice(0, quota);
   stats.pendingBacklog = backlog.length - taken.length;
   const entries = [...taken, ...fresh];
   stats.unparsed = entries.filter((e) => e.kind === 'unparsed').length;
 
   // Offene Punkte
+  const legacyBefore = dayMinus(firstRunDay, OPEN_AFTER_DAYS); // schon beim ersten Lauf über 14 Tage alt
   state.upsertOpen(entries.flatMap((e) => e.open.map((text, i) => ({
     id: `${e.id}#o${i}`, entryId: e.id, sphere: e.sphere, day: e.day, text,
-    status: e.day < firstRunDay ? 'altbestand' : 'offen', by: null,
+    status: e.day < legacyBefore ? 'altbestand' : 'offen', by: null,
   }))));
   const all = state.openItems();
   const dueBefore = dayMinus(today, OPEN_AFTER_DAYS);
-  const openDue = all.filter((o) => o.status === 'offen' && o.day <= dueBefore && o.day >= firstRunDay);
+  const openDue = all.filter((o) => o.status === 'offen' && o.day <= dueBefore);
   const legacyOpen = all.filter((o) => o.status === 'altbestand' && !o.legacyEmitted).slice(0, quota);
-  state.markLegacyEmitted(legacyOpen.map((o) => o.id));
 
   // Nachbarn und Cluster
   const neighbours = {};
@@ -105,10 +106,11 @@ export async function collectInput({
     entries,
     neighbours,
     clusters,
-    drafts: drafts.filter((d) => (d.tage ?? DRAFT_AFTER_DAYS) >= DRAFT_AFTER_DAYS).slice(0, MAX_DRAFTS),
+    drafts: [...drafts].sort((a, b) => (b.tage ?? 0) - (a.tage ?? 0)).slice(0, MAX_DRAFTS), // Schwelle prüft mycel
     conflicts: includeConflicts ? conflicts.slice(0, MAX_CONFLICTS) : [],
     openDue,
     legacyOpen,
+    denied,
     ideas: await collectIdeas({ index, search, entries, lastRun }),
     stats,
   };
@@ -127,7 +129,7 @@ export function renderPackage(pkg) {
   }
   if (pkg.clusters.length) out.push('', '## Cluster (gleiche Wiki-Seite als nächster Nachbar)', ...pkg.clusters.map((c) => bullet(c.join(', '))));
   if (pkg.drafts.length) out.push('', '## Entwürfe ohne Entscheidung', ...pkg.drafts.map((d) => bullet(`${d.page} (${d.tage ?? '?'} Tage)`)));
-  if (pkg.conflicts.length) out.push('', '## Widersprüche', ...pkg.conflicts.map((c) => bullet(`${c.page} ↔ ${c.other}${c.vorschlag ? ` – ${c.vorschlag}` : ''}`)));
+  if (pkg.conflicts.length) out.push('', '## Widersprüche', ...pkg.conflicts.map((c) => bullet(`${c.page}${c.other ? ` ↔ ${c.other}` : ''}${c.vorschlag ? ` – ${c.vorschlag}` : ''}`)));
   if (pkg.openDue.length) out.push('', '## Fällige offene Punkte', ...pkg.openDue.map((o) => bullet(`${o.id}: ${o.text} (${o.day})`)));
   if (pkg.legacyOpen.length) out.push('', '## Altbestand offener Punkte', ...pkg.legacyOpen.map((o) => bullet(`${o.id}: ${o.text} (${o.day})`)));
   if (pkg.ideas.length) {

@@ -67,10 +67,45 @@ test('work entry denied is counted not passed', async () => {
 test('denied work entry is marked done and counted', async () => {
   day('arbeit', '2026-12-10', block('09:00', 'Projektx Kickoff'));
   build();
-  assert.equal((await run()).stats.deniedWork, 1);
+  const pkg = await run();
+  assert.equal(pkg.stats.deniedWork, 1);
+  assert.equal(pkg.denied.length, 1);
+  assert.deepEqual(Object.keys(pkg.denied[0]).sort(), ['hash', 'id']); // kein Inhalt
+  state.markDone(pkg.denied); // wie B8 nach dem Lauf
   const again = await run();
   assert.equal(again.stats.deniedWork, 0);
   assert.equal(again.entries.length, 0);
+});
+
+test('aborted run loses nothing', async () => {
+  state.setFirstRunDay('2026-12-01');
+  day('arbeit', '2026-12-10', block('09:00', 'Projektx Kickoff'));
+  for (let i = 1; i <= 3; i++) day('privat', `2026-11-0${i}`, block('09:00', `t${i}`, { open: `o${i}` }));
+  build();
+  const a = await run({ quota: 2 });
+  const b = await run({ quota: 2 }); // nichts committet
+  assert.deepEqual(b.denied, a.denied);
+  assert.equal(a.denied.length, 1);
+  assert.deepEqual(b.legacyOpen.map((o) => o.text), a.legacyOpen.map((o) => o.text));
+  assert.deepEqual(b.entries.map((e) => e.id), a.entries.map((e) => e.id));
+  assert.equal(a.legacyOpen.length, 2);
+});
+
+test('first run takes yesterday fully and older history only up to quota', async () => {
+  for (let i = 1; i <= 5; i++) day('privat', `2026-12-0${i}`, block('09:00', `t${i}`));
+  day('privat', '2026-12-17', block('09:00', 'g1'), block('10:00', 'g2', { session: 's2' }), block('11:00', 'g3', { session: 's3' }));
+  build();
+  const pkg = await run({ quota: 2 });
+  assert.deepEqual(pkg.entries.map((e) => e.day), ['2026-12-01', '2026-12-02', '2026-12-17', '2026-12-17', '2026-12-17']);
+  assert.equal(pkg.stats.pendingBacklog, 3);
+});
+
+test('drafts are offered oldest first', async () => {
+  build();
+  const drafts = Array.from({ length: 12 }, (_, i) => ({ page: `d${i}`, tage: 31 + i }));
+  const pkg = await run({ lint: async () => ({ conflicts: [], drafts }) });
+  assert.equal(pkg.drafts.length, 10);
+  assert.deepEqual(pkg.drafts.map((d) => d.tage), [42, 41, 40, 39, 38, 37, 36, 35, 34, 33]);
 });
 
 test('unparsed entries are passed through and counted', async () => {
@@ -82,17 +117,18 @@ test('unparsed entries are passed through and counted', async () => {
   assert.equal(pkg.stats.unparsed, 1);
 });
 
-test('open item due after 14 days, legacy before first run', async () => {
-  state.setFirstRunDay('2026-12-02');
-  day('privat', '2026-12-01', block('09:00', 'alt', { open: 'Altlast' }));
-  day('privat', '2026-12-03', block('09:00', 'fällig', { open: 'Fällig' }));
+test('open item due after 14 days, legacy only if already old on first run', async () => {
+  state.setFirstRunDay('2026-12-10');
+  day('privat', '2026-11-20', block('09:00', 'alt', { open: 'Altlast' }));
+  day('privat', '2026-12-03', block('09:00', 'fällig', { open: 'Fällig' })); // vor firstRunDay, aber jünger als 14 Tage dort
   day('privat', '2026-12-16', block('09:00', 'frisch', { open: 'Frisch' }));
   build();
   const pkg = await run({ quota: 5 });
-  assert.deepEqual(pkg.openDue.map((o) => o.text), ['Fällig']); // 12-03 ist ≥ 14 Tage alt, 12-16 nicht
+  assert.deepEqual(pkg.openDue.map((o) => o.text), ['Altlast', 'Fällig'].filter((t) => t === 'Fällig'));
   assert.deepEqual(pkg.legacyOpen.map((o) => o.text), ['Altlast']);
   assert.equal(pkg.openDue[0].id, 'privat/2026-12-03/s1/09:00#o0');
   assert.equal(state.openItems().find((o) => o.text === 'Altlast').status, 'altbestand');
+  assert.equal(state.openItems().find((o) => o.text === 'Fällig').status, 'offen');
 });
 
 test('legacy open items are emitted once in quota batches', async () => {
@@ -100,7 +136,12 @@ test('legacy open items are emitted once in quota batches', async () => {
   for (let i = 1; i <= 5; i++) day('privat', `2026-11-0${i}`, block('09:00', `t${i}`, { open: `o${i}` }));
   build();
   const seen = [];
-  for (let n = 0; n < 4; n++) seen.push((await run({ quota: 2 })).legacyOpen.map((o) => o.text));
+  for (let n = 0; n < 4; n++) {
+    const pkg = await run({ quota: 2 });
+    seen.push(pkg.legacyOpen.map((o) => o.text));
+    state.markDone(pkg.entries); // wie B8 nach erfolgreichem Lauf
+    state.markLegacyEmitted(pkg.legacyOpen.map((o) => o.id));
+  }
   assert.deepEqual(seen, [['o1', 'o2'], ['o3', 'o4'], ['o5'], []]);
 });
 
@@ -124,22 +165,25 @@ test('neighbours, clusters and ideas', async () => {
   day('privat', '2026-12-17',
     block('09:00', 'a', { insight: 'Backpressure Warteschlangen begrenzen' }),
     block('10:00', 'b', { session: 's2', insight: 'Backpressure Signalisierung Konsumenten' }));
-  put('00-inbox/Ideen/Stau.md', '---\nstatus: liegt\n---\n\n# Stau\n');
+  put('00-inbox/Ideen/Stau.md', '---\nstatus: liegt\n---\n\n# Backpressure Warteschlangen Stau\n');
   put('00-inbox/Ideen/Fertig.md', '---\nstatus: befoerdert\n---\n\n# Fertig\n');
   put('00-inbox/Ideen/Fern.md', '---\nstatus: neu\n---\n\n# Gärtnern\n');
+  put('wiki/concepts/fremd.md', '---\ntype: concept\ntitle: Völlig anderes Thema\n---\n\n# Fremd\n');
   put('wiki/concepts/neu.md', '---\ntype: concept\ntitle: Backpressure Warteschlangen\nupdated: 2026-12-17\n---\n\n# Backpressure Warteschlangen\n');
   utimesSync(join(root, 'wiki/concepts/loops.md'), new Date('2026-01-01'), new Date('2026-01-01'));
   build();
   state.setLastRun('2026-12-16T03:00:00.000Z');
-  const search = async (q) => (/Backpressure|Stau/i.test(q)
-    ? [{ path: 'wiki/concepts/neu.md', title: 'Backpressure Warteschlangen', score: 1 }, { path: 'wiki/concepts/loops.md', title: 'Loops', score: 0.5 }, { path: '00-inbox/Ideen/Stau.md', title: 'Stau', score: 0.4 }]
+  const search = async (q) => (/Backpressure/i.test(q)
+    ? [{ path: 'wiki/concepts/neu.md', title: 'Backpressure Warteschlangen', score: 1 }, { path: 'wiki/concepts/loops.md', title: 'Loops', score: 0.5 }, { path: 'wiki/concepts/fremd.md', title: 'Völlig anderes Thema', score: 0.3 }, { path: '00-inbox/Ideen/Stau.md', title: 'Stau', score: 0.4 }]
     : []);
-  const ideaSearch = async (q, o) => (q === 'Stau' ? [{ path: 'wiki/concepts/neu.md', title: 'x', score: 1 }] : search(q, o));
-  const pkg = await run({ search: ideaSearch });
-  assert.deepEqual(pkg.neighbours['privat/2026-12-17/s1/09:00'].map((n) => n.path), ['wiki/concepts/neu.md', 'wiki/concepts/loops.md']);
+  const pkg = await run({ search });
+  assert.deepEqual(pkg.neighbours['privat/2026-12-17/s1/09:00'].map((n) => n.path), ['wiki/concepts/neu.md', 'wiki/concepts/loops.md', 'wiki/concepts/fremd.md']);
   assert.deepEqual(pkg.clusters, [['privat/2026-12-17/s1/09:00', 'privat/2026-12-17/s2/10:00']]);
   assert.deepEqual(pkg.ideas.map((i) => i.path), ['00-inbox/Ideen/Stau.md']);
-  assert.equal(pkg.ideas[0].near[0].path, 'wiki/concepts/neu.md');
+  const near = pkg.ideas[0].near.map((n) => n.path);
+  assert.ok(near.includes('wiki/concepts/neu.md'));
+  assert.ok(!near.includes('wiki/concepts/fremd.md')); // geändert, aber ohne Wortüberlappung
+  assert.ok(!near.includes('wiki/concepts/loops.md')); // Überlappung fehlt und alt
 });
 
 test('renderPackage contains no project for arbeit entries', async () => {

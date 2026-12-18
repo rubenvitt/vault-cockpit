@@ -4,7 +4,11 @@ import { execFile } from 'node:child_process';
 export function runMycel(args, { vaultPath, python = 'python3', script = '/app/vendor/mycel.py' }) {
   return new Promise((resolve, reject) => {
     execFile(python, [script, ...args], { cwd: vaultPath, timeout: 120_000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`mycel.py ${args[0] ?? ''} fehlgeschlagen: ${String(stderr).trim() || err.message}`));
+      if (err) {
+        const msg = String(stderr).trim();
+        const head = err.killed ? 'mycel.py nach 120 s abgebrochen' : `mycel.py ${args[0] ?? ''} fehlgeschlagen`;
+        reject(new Error(msg ? `${head}: ${msg}` : err.killed ? head : `${head}: ${err.message}`));
+      }
       else resolve(stdout);
     });
   });
@@ -20,7 +24,8 @@ export async function lintConflictsAndDrafts(vaultPath, { run = runMycel } = {})
     throw new Error(`mycel.py lint lieferte kein gültiges JSON: ${e.message}`);
   }
   return {
-    conflicts: (findings?.conflicts ?? []).filter((c) => c.other),
+    // Alle Befunde weiterreichen; Blockbefunde (ohne Gegenseite) tragen other: null.
+    conflicts: (findings?.conflicts ?? []).map((c) => ({ ...c, other: c.other ?? null })),
     drafts: (findings?.consolidation ?? []).filter((c) => c.kind === 'Entwurf ohne Entscheidung'),
   };
 }
