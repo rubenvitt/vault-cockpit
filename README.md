@@ -1333,7 +1333,6 @@ Wikilinks. Zitat und Notiz sind entschärft wie Claudes Text im Wiki (siehe
 [Ingest](#ingest-ins-wiki)): `<…>` steht als Text da, statt als HTML zu
 verschwinden, Bilder von fremden Servern werden Links, Abfrage-Blöcke laufen nicht.
 
-```markdown
 ### Traum
 
 Ein nächtlicher Lauf (VCP-156, `src/traum/`) konsolidiert das Mycel aus dem
@@ -1348,11 +1347,11 @@ Die Roadmap-Ausnahme zu „Kein eigenes LLM im Service“ steht in
 [`docs/superpowers/specs/2026-12-18-traum-design.md`](docs/superpowers/specs/2026-12-18-traum-design.md).
 
 **Einstellungen** (Einstellungen → Traum, Standard in Klammern): nachts laufen
-(**aus**), Uhrzeit (5), Modell (`sonnet`), Rückstau je Nacht (40 alte Journal-
-Einträge zusätzlich zu den neuen Tagen), höchstens so viele Seiten je Lauf
+(**aus**), Uhrzeit (5), Modell (`sonnet`), Rückstau je Nacht (höchstens 40 alte Journal-
+Einträge zusätzlich zu den neuen Tagen, ebenso viele Altbestand-Punkte), höchstens so viele Seiten je Lauf
 (`maxPages`, 30) und Widersprüche bearbeiten (**aus**). Widersprüche bleiben aus,
 bis der vault-skills-PR gemergt, die Migration gelaufen ist und das Image das neue
-`mycel.py` enthält; vorher kennt der Lint „bewusst gelöst“ nicht. Die Uhr prüft
+`mycel.py` enthält; vorher kennt der Lint „bewusst toleriert“ (`tolerates`) noch nicht. Die Uhr prüft
 alle 10 Minuten wie beim Ingest-Nachtlauf (Tag in `/data/traum-nacht.txt`) und
 teilt die Agenten-Sperre mit dem Einpflanzen. Manuell startbar auf der Seite
 „Träume“.
@@ -1370,21 +1369,23 @@ teilt die Agenten-Sperre mit dem Einpflanzen. Manuell startbar auf der Seite
    Wiki.
 3. **Nacharbeit** (Cockpit): Deny-Scan über alle geschriebenen Dateien (ein Treffer
    setzt nur diese Datei auf den Vorher-Stand zurück), `updated` der geänderten
-   Seiten, Eintrag `## [JJJJ-MM-TT] traum (cockpit) | …` in `wiki/log.md`,
-   `mycel.py index --write`, danach Versiegeln des Laufs.
+   Seiten, Versiegeln des Laufs, dann Eintrag `## [JJJJ-MM-TT] traum (cockpit) | …`
+   in `wiki/log.md` und `mycel.py index --write`. Log und Index gibt es nur, wenn
+   der Agent ein Ergebnis geliefert hat; in ruhigen Nächten entfallen sie.
 4. **Bericht** `_System/traeume/JJJJ-MM-TT.md` (Frontmatter `gesehen: null`; das
-   Cockpit schreibt ihn, der Agent nicht) mit Zahlen, Ideen, offenen Punkten und
+   Cockpit schreibt ihn) mit Zahlen, Ideen, offenen Punkten und
    der Liste der Änderungen. Offene Punkte, die schon beim ersten Lauf älter als
    14 Tage waren (Altbestand), stehen in `_System/traeume/altbestand-offen.md`,
-   nicht im Bericht. `/tages-planung` zeigt ungesehene Berichte und setzt
-   `gesehen`; das Öffnen auf der Seite „Träume“ setzt es ebenfalls.
+   nicht im Bericht. Im Cockpit setzt das Öffnen eines Berichts auf der Seite
+   „Träume“ `gesehen`. Geplant, nach dem Merge im Vault: `/tages-planung` zeigt
+   ungesehene Berichte und setzt `gesehen` ebenfalls.
 
 Bricht ein Lauf ab (Zeitlimit, CLI-Fehler, Neustart), bleiben die bisherigen
 Änderungen samt Vorher-Ständen stehen, der Bericht nennt den Abbruch, und der
 Wasserstand rückt nur für fertig verarbeitete Einträge vor.
 
-**Grenzen** (im Wächter-Editor `src/traum/guard.js` geprüft, der Prompt wiederholt
-sie nur):
+**Grenzen** (der Wächter-Editor `src/traum/guard.js` setzt sie durch, der Prompt
+nennt sie zusätzlich):
 
 - Ändern darf der Agent bestehende Seiten unter
   `wiki/{concepts,entities,synthesis,sources,questions,procedures}/`, anlegen nur
@@ -1392,34 +1393,44 @@ sie nur):
   Frontmatter geht `status` (`active`, `draft`, `faded`, `stale`), `confirmed`,
   `supersedes`, `superseded_by`, `decay` und Ergänzen in `sources` und
   `relations`; `type`, `created`, `title` und `updated` bleiben tabu. In Ideen
-  unter `00-inbox/Ideen/` hängt er nur unter `## Verbindungen` an.
+  unter `00-inbox/Ideen/` hängt er nur unter `## Verbindungen` an (sonst unter
+  `## Querverbindungen`, sonst legt der Wächter `## Verbindungen` an).
 - Kein Löschen, Verschieben oder Umbenennen; weder `wiki/log.md`, `wiki/index.md`
   und `wiki/.mycel/` noch sonst etwas außerhalb von `wiki/` (Ideen ausgenommen).
 - Kein Journal und nichts aus `_System/`: `vault_read`, `vault_search` und
   `vault_list` lehnen den Ordner ab. Das Journal kennt der Agent nur über das
   gefilterte Paket.
 - Höchstens `maxPages` Dateien je Lauf. Im Bericht stehen nur Seiten, die sich
-  tatsächlich geändert haben, und höchstens zwei Ideen.
+  tatsächlich geändert haben; der Abschnitt „💭 Ideen“ zeigt höchstens zwei.
 
 **Rückgängig** auf der Seite **Träume** (`/traeume`): Verlauf der Berichte (ungesehene
 markiert), Stand und Worklog des Laufs, je Lauf **Lauf rückgängig machen**. Das
 Cockpit stellt alle Dateien des Laufs aus den Vorher-Ständen her und entfernt neu
 angelegte. Hat sich eine Datei seitdem geändert, lässt es sie stehen und meldet
-sie als „seitdem geändert“. Blieb ein Lauf nach Abbruch oder Neustart nicht
+sie als „seitdem geändert“. Läufe, die im laufenden Prozess am Zeitlimit oder an
+einem CLI-Fehler enden, sind versiegelt und lassen sich rückgängig machen. Nach
+einem Neustart mitten im Lauf bleibt der Lauf unversiegelt; Rückgängig überspringt
+dann jede Datei mit „Lauf nicht abgeschlossen, Stand unklar“. Blieb ein Lauf nicht
 vollständig zurückgesetzt, sperrt eine Markierung neue Läufe; **Sperre lösen**
 löscht nur diese Markierung, Vorher-Stände und Rückgängig bleiben.
 
 **Daten**: `/data/traum/` (`runs/<lauf>/vorher/…` mit den Vorher-Ständen,
-`state.json` mit den Wasserständen). Vorher-Stände bleiben 90 Tage.
+`state.json` mit den Wasserständen, `laeuft.json` als Lauf-Markierung, `worklog/`
+mit den Schritten je Lauf). Nur `runs/` wird nach 90 Tagen bereinigt; danach geht
+Rückgängig für diese Läufe nicht mehr.
 
-**Voraussetzung**: `CLAUDE_CODE_OAUTH_TOKEN` (Abo-Token wie bei den Folgen, kein
-API-Key). Ohne Token läuft nichts und die Einträge bleiben offen; der Start meldet
-„Traum: aus (braucht CLAUDE_CODE_OAUTH_TOKEN)“.
+**Voraussetzung**: `CLAUDE_CODE_OAUTH_TOKEN` (Abo-Token wie bei den Folgen). Ohne
+Token läuft die Uhr weiter und der Lauf sammelt. Er schreibt einen Bericht „Traum
+braucht Claude-Zugang (CLAUDE_CODE_OAUTH_TOKEN) – N Einträge warten“, markiert
+per Policy verworfene Arbeits-Einträge als erledigt und ergänzt den Altbestand.
+Agent und Vorher-Stände entfallen, verarbeitbare Einträge bleiben offen. Die
+Startzeile lautet dann „Traum       : aus (braucht CLAUDE_CODE_OAUTH_TOKEN)“.
 
 **`vendor/mycel.py`** ist eine gepinnte Kopie aus `vault-skills/tools/mycel.py` (nur
 Standardbibliothek, im Image unter `/app/vendor/`). Der Server ruft nur `lint --json`
-und `index --write` auf; `heal` bleibt beim SessionStart-Hook auf dem Mac. Nach
-dem Merge des vault-skills-PRs die Datei neu kopieren und das Image neu bauen.
+und `index --write` auf; `heal` läuft weiter außerhalb des Cockpits, im
+SessionStart-Hook auf dem Mac. Nach dem Merge des vault-skills-PRs die Datei neu
+kopieren und das Image neu bauen.
 
 ### Fragen an den Vault
 
@@ -1552,6 +1563,7 @@ die Mitteilung („Im Eingang: … Sag Claude: „Sortier meine Dokumente ein“
 tragen `status` und `message`: `401` ohne gültigen Token, `403` für einen Token ohne
 das Recht **Dokumente**, `413` über 25 MB, `415` bei einem anderen Dateityp.
 
+```markdown
 ## Markierungen
 
 <!-- cockpit:markierungen:start · aus dem Lesestapel, das Cockpit schreibt bis zum Endmarker neu -->
