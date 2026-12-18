@@ -668,6 +668,7 @@ test('open point text with a deny term is masked but kept', async () => {
   assert.doesNotMatch(legacy, /acme/i);
   const masked = legacy.split('\n').filter((l) => l.startsWith(`- [ ] 2026-10-01 · ${OPEN_MASKED}`));
   assert.equal(masked.length, 2, 'beide Punkte bleiben, keiner fällt der Doppelprüfung zum Opfer');
+  assert.ok(masked.every((l) => / · Nr\. [0-9a-f]{6}$/.test(l) && !l.includes('#')), 'Nummer statt #Tag');
   const report = read(REPORT);
   assert.doesNotMatch(report, /geheimkunde/i);
   assert.ok(report.includes(`- 01.12. · ${OPEN_MASKED}`));
@@ -721,4 +722,102 @@ test('unknown art is dropped', async () => {
   const report = read(REPORT);
   assert.doesNotMatch(report, /erfunden/);
   assert.match(report, /geändert \[\[loops\]\] — vom Agenten nicht genannt/);
+});
+
+// ---------------------------------------------------------------------------
+// Fix-Runde 2: lastRun ohne Zugang, Markierung blockiert nie dauerhaft.
+
+const markerFile = () => join(dataDir, 'laeuft.json');
+const writeMarker = (o) => writeFileSync(markerFile(), JSON.stringify({ runId: RUN, day: '2026-12-18', touched: [LOOPS], baseline: { [LOOPS]: {} }, ...o }));
+const reports = () => readdirSync(join(root, '_System/traeume')).filter((n) => n !== 'altbestand-offen.md');
+
+test('no claude access with waiting material keeps lastRun', async () => {
+  journal();
+  await make({ claude: { ...claude, available: () => false } }).runNow();
+  assert.equal(state.lastRun(), null, 'Ideen hängen an lastRun: nicht vorrücken, solange etwas wartet');
+});
+
+test('marker of a purged run is reported once and removed', async () => {
+  journal();
+  put('wiki/concepts/acme-x.md', '---\ntype: concept\ntitle: X\n---\n\n# X\n');
+  writeMarker({ touched: [LOOPS, 'wiki/concepts/acme-x.md'], baseline: {} }); // Lauf hat keine Vorher-Stände mehr
+  make();
+  assert.equal(existsSync(markerFile()), false);
+  const report = read(REPORT);
+  assert.match(report, /Vorher-Stände von Lauf 2026-12-18-0330 nicht mehr vorhanden – 2 Dateien nicht prüfbar/);
+  assert.doesNotMatch(report, /acme/i);
+  make();
+  assert.equal(reports().length, 1, 'genau einmal berichtet');
+});
+
+test('repeated recover attempts reuse one report', async () => {
+  journal();
+  snapshots.begin(RUN);
+  snapshots.before(RUN, LOOPS);
+  put(LOOPS, `${PAGE}- halb\n`);
+  writeMarker({});
+  rmSync(join(root, '_System/traum-policy.md'));
+  const traum = make({ snapshots: { ...snapshots, revertFile: () => { throw new Error('Platte voll'); } } });
+  assert.equal(traum.status().blocked.reason, 'Vorheriger Lauf ist noch nicht vollständig zurückgesetzt');
+  assert.match(traum.status().blocked.since, /^\d{4}-\d{2}-\d{2}/);
+  await traum.runNow();
+  await traum.runNow();
+  assert.deepEqual(reports(), ['2026-12-18.md'], 'ein Bericht je Markierung');
+  assert.equal(JSON.parse(readFileSync(markerFile(), 'utf8')).reportPath, REPORT);
+  // Policy wieder da, Zurücksetzen klappt: derselbe Bericht, Markierung weg, nicht mehr blockiert.
+  put('_System/traum-policy.md', '---\ntitle: Policy\n---\n\n## Deny-Begriffe\n\nACME, Geheimkunde\n');
+  make();
+  assert.equal(existsSync(markerFile()), false);
+  assert.deepEqual(reports(), ['2026-12-18.md']);
+  assert.equal(make().status().blocked, null);
+});
+
+test('status is not blocked without a marker or during a run', async () => {
+  journal();
+  let release;
+  agentRun = () => new Promise((r) => (release = () => r(result({ verarbeitet: [ID] }))));
+  const traum = make();
+  assert.equal(traum.status().blocked, null);
+  const run = traum.runNow();
+  await until(() => release);
+  assert.equal(traum.status().blocked, null, 'laufender Lauf ist keine Sperre');
+  release();
+  await run;
+  assert.equal(traum.status().blocked, null);
+});
+
+test('marker of a finished run is removed even if the worklog write fails', async () => {
+  writeFileSync(join(dataDir, 'worklog'), 'Datei statt Ordner');
+  await make().runNow();
+  assert.equal(existsSync(markerFile()), false);
+});
+
+test('deny scan error in a live run leaves marker for recover', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- ACME', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  const r = await make({ snapshots: { ...snapshots, revertFile: () => { throw new Error('Platte voll'); } } }).runNow();
+  assert.match(r.failed, /Platte voll/);
+  assert.equal(existsSync(markerFile()), true);
+  make();
+  assert.equal(read(LOOPS), PAGE, 'recover setzt beim nächsten Start zurück');
+  assert.equal(existsSync(markerFile()), false);
+});
+
+test('duplicate offen_erledigt ids count once', async () => {
+  journal();
+  const due = { id: 'privat/2026-12-01/s8/09:00#o0', entryId: 'privat/2026-12-01/s8/09:00', sphere: 'privat', day: '2026-12-01', text: 'Backup prüfen', status: 'offen' };
+  state.upsertOpen([due]);
+  agentRun = async () => result({ verarbeitet: [ID], offen_erledigt: [{ id: due.id, durch: ID }, { id: due.id, durch: ID }] });
+  const traum = make();
+  await traum.runNow();
+  assert.match(read(REPORT), /1 Offen-Punkte erledigt/);
+  assert.ok(!traum.worklog(RUN).some((s) => /Unbekannter offener Punkt/.test(JSON.stringify(s))));
+});
+
+test('report write failure message with a deny term is masked', async () => {
+  const r = await make({ editor: { ...editor, create: () => { throw new Error('ACME kaputt'); } } }).runNow();
+  assert.equal(r.failed, `Bericht nicht geschrieben: ${MASKED}`);
 });
