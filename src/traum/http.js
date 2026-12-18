@@ -28,6 +28,8 @@ const NAME = /^\d{4}-\d{2}-\d{2}(?:-\d+)?$/;
 const RUN_ID = /^\d{4}-\d{2}-\d{2}-\d{4}$/;
 const SEEN_SHOWN = 60;
 const MAX_SKIPPED = 5;
+// Arten aus dem Agenten-Schema, lesbar; Unbekanntes bleibt wörtlich.
+const ART = { bestaetigt: 'bestätigt', ergaenzt: 'ergänzt', neu: 'neu', befoerdert: 'befördert', zusammengelegt: 'zusammengelegt', verblasst: 'verblasst', widerspruch_geloest: 'Widerspruch gelöst', prozedur: 'Prozedur' };
 
 /** Neueste zuerst: Tag absteigend, dann Nummer (`-N`, ohne = 1) absteigend. */
 const order = (a, b) => (a.day === b.day ? b.n - a.n : a.day < b.day ? 1 : -1);
@@ -102,7 +104,7 @@ ${inner}
         if (ch.changedSince) extra = `<span class="meta">seit dem Traum geändert</span>${extra}`;
       }
     }
-    return `<li class="traum-aenderung"><span class="pill">${esc(c.art)}</span> ${name} <span class="meta">${esc(c.reason)}</span>${extra}</li>`;
+    return `<li class="traum-aenderung"><span class="pill">${esc(ART[c.art] ?? c.art)}</span> ${name} <span class="meta">${esc(c.reason)}</span>${extra}</li>`;
   }
 
   /** Die Karte eines Berichts; `run` ist der Lauf aus `status().runs` oder null (ruhige Nacht, Vorher-Stände gelöscht). */
@@ -112,7 +114,7 @@ ${inner}
     const tz = ctx.tz || 'Europe/Berlin';
     const links = createLinkResolver({ index, visible }, r.path);
     // Listenzeilen bleiben eine Liste, alles andere wird ein eigener Absatz.
-    const md = (lines) => (lines?.length ? renderMarkdown(lines.map((l, i) => (i === 0 ? l : l.startsWith('- ') && lines[i - 1].startsWith('- ') ? `\n${l}` : `\n\n${l}`)).join(''), { links }) : '');
+    const md = (lines) => (lines?.length ? `<div class="md">${renderMarkdown(lines.map((l, i) => (i === 0 ? l : l.startsWith('- ') && lines[i - 1].startsWith('- ') ? `\n${l}` : `\n\n${l}`)).join(''), { links })}</div>` : '');
     const title = `Traum vom ${germanDate(r.day)}${r.n > 1 ? ` (${r.n})` : ''}`;
     const known = new Set(['Was sich geändert hat', 'Verworfen']);
     const rejected = p.sections.Verworfen ?? [];
@@ -131,8 +133,8 @@ ${inner}
   ${p.summary ? `<p class="traum-summary">${esc(p.summary)}</p>` : ''}
   ${p.counts.length ? `<p class="traum-zahlen">${p.counts.map((c) => `<span class="pill">${esc(c)}</span>`).join('')}</p>` : ''}
   ${p.meta.length ? `<div class="meta">${md(p.meta)}</div>` : ''}
-  ${p.changes.length ? `<h3>Was sich geändert hat</h3><ul class="traum-aenderungen">${p.changes.map((c) => changeItem(c, run)).join('')}</ul>` : ''}
   ${Object.entries(p.sections).filter(([h]) => !known.has(h)).map(([h, lines]) => `<h3>${esc(h)}</h3>${md(lines)}`).join('')}
+  ${p.changes.length ? `<h3>Was sich geändert hat</h3><ul class="traum-aenderungen">${p.changes.map((c) => changeItem(c, run)).join('')}</ul>` : ''}
   ${rejected.length ? `<details><summary>Verworfen (${nRejected})</summary>${md(rejected)}</details>` : ''}
   <details><summary>Technisches</summary>${technical}</details>
   ${run && !run.restoredAt ? undoForm(fields, run) : ''}
@@ -267,11 +269,12 @@ main.traeume { max-width: 880px; }
 .traum-karte h3 { margin-top: var(--s-5); }
 .traum-karte details { margin-top: var(--s-3); }
 .traum-karte summary { cursor: pointer; color: var(--text-2); }
+.traum-karte .md p:last-child, .traum-karte .md ul:last-child { margin-bottom: 0; }
 .traum-warnung { padding: var(--s-2) var(--s-3); border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn); }
 .traum-summary { font-size: 1.05em; }
 .traum-zahlen { display: flex; flex-wrap: wrap; gap: 6px; }
-.traum-aenderungen { display: grid; padding: 0; list-style: none; }
-.traum-aenderung { padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+.traum-aenderungen { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; list-style: none; }
+.traum-aenderung { min-width: 0; padding: var(--s-2) 0; border-top: 1px solid var(--line); }
 .traum-aenderung:first-child { border-top: 0; }
 .traum-aenderung > .meta { margin-left: var(--s-2); }
 .traum-diff { margin-top: var(--s-2); }
