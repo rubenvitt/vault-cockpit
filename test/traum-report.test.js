@@ -162,3 +162,9 @@ test('unseen includes numbered same-day reports', () => {
   markSeen({ setFrontmatter: (a) => calls.push(a) }, '_System/traeume/2026-12-18-2.md', '2026-12-19');
   assert.equal(calls.length, 1);
 });
+
+test('report without before-states has no undo line', () => {
+  const r = renderReport({ ...base, result: null, undo: false });
+  assert.ok(!r.includes('Rückgängig'));
+  assert.ok(renderReport({ ...base, result: null }).includes('↩️ Rückgängig'), 'Standard bleibt mit Zeile');
+});

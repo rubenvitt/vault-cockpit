@@ -318,7 +318,8 @@ test('failed run keeps watermark for unprocessed entries', async () => {
   assert.equal(state.done(ID), null);
   assert.match(state.done(DENIED_ID), /^[0-9a-f]{64}$/);
   assert.equal(state.lastRun(), null);
-  assert.equal(manifest().sealed, false);
+  assert.equal(manifest().sealed, true, 'Abbruch im Prozess versiegelt');
+  assert.equal(String(fm(LOOPS).updated), '2026-12-18');
   assert.match(read(LOOPS), /- halb fertig/, 'Geschriebenes bleibt, Vorher-Stand liegt bereit');
   assert.ok(existsSync(join(dataDir, 'runs', RUN, 'vorher', LOOPS)));
   assert.doesNotMatch(read('wiki/concepts/fremd.md'), /ACME/, 'auch beim Abbruch kein Leck');
@@ -328,14 +329,13 @@ test('failed run keeps watermark for unprocessed entries', async () => {
   assert.match(report, /\[\[loops\]\]/);
 });
 
-test('aborted run does not seal and keeps legacy unemitted', async () => {
+test('aborted run keeps legacy unemitted', async () => {
   journal();
   state.upsertOpen([{ id: 'privat/2026-10-01/s9/09:00#o0', entryId: 'x', sphere: 'privat', day: '2026-10-01', text: 'Altes Ding', status: 'altbestand' }]);
   agentRun = async () => {
     throw new Error('CLI kaputt');
   };
   await make().runNow();
-  assert.equal(manifest().sealed, false);
   assert.equal(state.openItems().find((o) => o.text === 'Altes Ding').legacyEmitted, undefined);
   assert.equal(existsSync(join(root, '_System/traeume/altbestand-offen.md')), false);
   assert.deepEqual(logs, []);
@@ -470,5 +470,80 @@ test('deny terms in agent free text and file names never reach report or log', a
   // Der zurückgesetzte Dateiname steht nur als Zahl im Bericht, nie als Text.
   assert.doesNotMatch(report, /acme/i);
   assert.doesNotMatch(logs[0], /acme/i);
-  assert.equal(policyRead.isError, undefined, 'Hinweis: der Agent kann die Policy lesen (Concern)');
+  assert.equal(policyRead.isError, true, 'Policy und alles unter _System/ sind für den Agenten gesperrt');
+});
+
+test('aborted run is sealed and undoable', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- halb', heading: 'Quellen' });
+    throw new Error('Claude: Exit 1');
+  };
+  const traum = make();
+  const r = await traum.runNow();
+  assert.match(r.failed, /Exit 1/);
+  assert.equal(manifest().sealed, true);
+  assert.match(read(REPORT), /↩️ Rückgängig/);
+  const out = traum.undo(RUN);
+  assert.deepEqual(out.restored, [LOOPS]);
+  assert.equal(read(LOOPS), PAGE);
+});
+
+test('failed safety step leaves the run unsealed', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- ACME', heading: 'Quellen' });
+    throw new Error('kaputt');
+  };
+  const broken = { ...snapshots, revertFile: () => { throw new Error('Platte voll'); } };
+  const r = await make({ snapshots: broken }).runNow();
+  assert.match(r.failed, /Platte voll/);
+  assert.equal(manifest().sealed, false);
+  assert.doesNotMatch(read(REPORT), /Rückgängig/, 'unversiegelt: nichts zum Rückgängigmachen');
+});
+
+test('quiet night report has no undo line', async () => {
+  await make().runNow();
+  assert.doesNotMatch(read(REPORT), /Rückgängig/);
+});
+
+test('pre-existing term does not trigger rollback', async () => {
+  journal();
+  put(LOOPS, PAGE.replace('Loops tragen.', 'Loops tragen, auch bei Acme.'));
+  reindex();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- sauber ergänzt', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  await make().runNow();
+  assert.match(read(LOOPS), /- sauber ergänzt/);
+  assert.doesNotMatch(read(REPORT), /zurückgesetzt/);
+});
+
+test('added occurrence of an existing term triggers rollback', async () => {
+  journal();
+  const before = PAGE.replace('Loops tragen.', 'Loops tragen, auch bei Acme.');
+  put(LOOPS, before);
+  reindex();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- noch einmal ACME', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  await make().runNow();
+  assert.equal(read(LOOPS), before);
+  assert.match(read(REPORT), /1 Seiten wegen Datenschutz-Treffer zurückgesetzt/);
+});
+
+test('mycel index failure does not abort the run', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- mehr', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make({ mycel: async () => { throw new Error('mycel.py index fehlgeschlagen: kaputt'); } });
+  const r = await traum.runNow();
+  assert.equal(r.failed, null);
+  assert.equal(state.lastRun(), NOW.toISOString());
+  assert.doesNotMatch(read(REPORT), /Abgebrochen/);
+  assert.ok(traum.worklog(RUN).some((s) => /mycel/.test(JSON.stringify(s))));
 });
