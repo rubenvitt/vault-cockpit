@@ -9,6 +9,8 @@ import { openIndex, buildIndex } from '../src/vault/index.js';
 import { createCapture } from '../src/vault/capture.js';
 import { createEditor } from '../src/vault/edit.js';
 import { createVaultMcpHandler } from '../src/mcp/server.js';
+import { createSnapshots } from '../src/traum/snapshot.js';
+import { guardTraumEditor } from '../src/traum/guard.js';
 import { createJournal } from '../src/journal/journal.js';
 import { toWebRequest, writeWebResponse } from '../src/http/bridge.js';
 import { createGraph } from '../src/graph/graph.js';
@@ -468,3 +470,28 @@ test('vault_read rejects denied prefix', async () => {
   // Gegenprobe: ohne denyPaths taucht das Journal als Backlink auf.
   assert.ok(leaks((await callTool(plainHandler, 'vault_links', { path: 'wiki/concepts/contract-first.md' })).structuredContent));
 });
+
+test('Traum-Handler mit Wächter: vault_create nach wiki/sources und Journal-Lesen werden abgelehnt', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'vault-e2e-traum-'));
+  try {
+    const snapshots = createSnapshots({ dir: dataDir, vaultPath: root });
+    snapshots.begin('2026-12-18-0300');
+    const guarded = guardTraumEditor(createEditor({ vaultPath: root, index }), { index, vaultPath: root, runId: '2026-12-18-0300', snapshots });
+    const handler = createVaultMcpHandler({
+      index, capture: null, editor: guarded, journal: null, documents: null, policy: compilePolicy({}),
+      verifyToken: (token) => principals.get(token), allowSensitive: false, allowCreate: true, denyPaths: ['_System/journal/'],
+    });
+    const content = '---\ntype: source\ntitle: Q\nsummary: s\nstatus: draft\nconfidence: low\ntags: [t]\n---\n\n# Q\n';
+    const r = await callTool(handler, 'vault_create', { folder: 'wiki/sources', name: 'Quelle', content });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /Traum nicht freigegeben/);
+    assert.ok(!readdirSync(join(root, 'wiki')).includes('sources'));
+    const j = await callTool(handler, 'vault_read', { path: '_System/journal/arbeit/2026-01-04.md' });
+    assert.equal(j.isError, true);
+    assert.match(j.content[0].text, /gesperrt/);
+    assert.deepEqual(snapshots.list()[0].files, 0);
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
