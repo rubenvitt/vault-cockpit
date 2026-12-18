@@ -22,15 +22,21 @@ const RUN_B = '2026-12-18-0330';
 const RUN_C = '2026-12-16-0330';
 
 /** Cockpit mit der Träume-Seite; `traum` ist ein Fake, der die Aufrufe mitschreibt. */
-async function withTraum(run, { status = {}, extra = {}, setup = () => {} } = {}) {
-  const policy = compilePolicy({});
+async function withTraum(run, { status = {}, extra = {}, setup = () => {}, rawPolicy = {}, reports = true } = {}) {
+  const policy = compilePolicy(rawPolicy);
   const root = mkdtempSync(join(tmpdir(), 'vc-traum-web-'));
   mkdirSync(join(root, '_System/traeume'), { recursive: true });
   const put = (name, text) => writeFileSync(join(root, '_System/traeume', name), text);
-  put('2026-12-17.md', report(RUN_A));
-  put('2026-12-18.md', report(RUN_B, '2026-12-18', '# Gesehen\n'));
-  put('2026-12-16.md', report(RUN_C));
-  setup(put);
+  if (reports) {
+    put('2026-12-17.md', report(RUN_A));
+    put('2026-12-18.md', report(RUN_B, '2026-12-18', '# Gesehen\n'));
+    put('2026-12-16.md', report(RUN_C));
+  }
+  const putFile = (rel, text) => {
+    mkdirSync(join(root, rel, '..'), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  setup(put, putFile);
   let index;
   buildIndex({ vaultPath: root, dbPath: ':memory:', policy, logger: quiet, persist: (db, vp) => (index = openIndex(db, { vaultPath: vp, policy })) });
   const editor = createEditor({ vaultPath: root, index });
@@ -50,6 +56,7 @@ async function withTraum(run, { status = {}, extra = {}, setup = () => {} } = {}
     clearBlock: async () => (calls.push(['clearBlock']), { cleared: true }),
     maskedWorklog: () => [{ at: '2026-12-18T02:31:00.000Z', text: 'Liest „loops“' }, { at: '2026-12-18T02:32:00.000Z', text: '(ausgeblendet: Datenschutz-Treffer)' }],
     maskName: (p) => p,
+    changeOf: () => null,
     maskText: (t) => (/ACME/i.test(t) ? '(ausgeblendet)' : t),
     ...extra,
   };
@@ -57,7 +64,7 @@ async function withTraum(run, { status = {}, extra = {}, setup = () => {} } = {}
     cockpit: { week: async () => null },
     settings: createSettingsStore({ defaults: { tz: 'Europe/Berlin' }, logger: quiet }),
     tokens: createTokenStore({ logger: quiet }),
-    traum: traumRoutes({ traum, index, editor, vaultPath: root, logger: quiet, now: () => new Date('2026-12-18T10:00:00Z') }),
+    traum: traumRoutes({ traum, index, editor, vaultPath: root, policy, logger: quiet, now: () => new Date('2026-12-18T10:00:00Z') }),
     oidc: {},
     sessionSecret: SECRET,
     publicUrl: ORIGIN,
@@ -107,18 +114,19 @@ test('list marks unseen', async () => {
     assert.equal((html.match(/pill">ungesehen/g) ?? []).length, 2);
     assert.ok(html.indexOf('2026-12-18') < html.indexOf('2026-12-17') && html.indexOf('2026-12-17') < html.indexOf('2026-12-16'), 'neueste zuerst');
     assert.match(html, /href="\/traeume\/2026-12-17"[^]*?ungesehen/);
-    assert.match(html, /3 Dateien · abgeschlossen/);
-    assert.match(html, /2 Dateien · rückgängig gemacht/);
-    assert.match(html, /Lauf nicht abgeschlossen – Rückgängig nur für Dateien mit bekanntem Stand/);
+    assert.match(html, /3 Dateien · abgeschlossen/, 'Karte des neuesten Laufs');
   });
 });
 
 test('undo button only for runs not yet undone', async () => {
-  await withTraum(async ({ page }) => {
-    const html = await page();
-    assert.match(html, new RegExp(`name="runId" value="${RUN_B}"`));
-    assert.match(html, new RegExp(`name="runId" value="${RUN_C}"`), 'unversiegelt: trotzdem anbieten');
-    assert.doesNotMatch(html, new RegExp(`name="runId" value="${RUN_A}"`));
+  await withTraum(async ({ page, call }) => {
+    assert.match(await page(), new RegExp(`name="runId" value="${RUN_B}"`));
+    const c = await (await call('/traeume/2026-12-16')).text();
+    assert.match(c, new RegExp(`name="runId" value="${RUN_C}"`), 'unversiegelt: trotzdem anbieten');
+    assert.match(c, /Lauf nicht abgeschlossen – Rückgängig nur für Dateien mit bekanntem Stand/);
+    const a = await (await call('/traeume/2026-12-17')).text();
+    assert.doesNotMatch(a, /name="runId"/);
+    assert.match(a, /2 Dateien · rückgängig gemacht/);
   });
 });
 
@@ -237,18 +245,28 @@ test('runs without a shown report can be undone', async () => {
   await withTraum(async ({ page }) => {
     const html = await page();
     assert.match(html, new RegExp(`name="runId" value="${RUN_X}"`));
-    assert.ok(html.indexOf(RUN_B) < html.indexOf(RUN_C) && html.indexOf(RUN_C) < html.indexOf(RUN_X), 'neueste zuerst');
+    assert.match(html, new RegExp(`Lauf ${RUN_X}, ohne Bericht`));
   }, { status: { runs: [
     { runId: RUN_B, sealedAt: 'x', files: 3 }, { runId: RUN_C, files: 1 }, { runId: RUN_X, sealedAt: 'x', files: 4 },
   ] } });
 });
 
+test('seen reports without a run are capped at 60', async () => {
+  const days = Array.from({ length: 70 }, (_, i) => new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10));
+  await withTraum(async ({ page }) => {
+    const html = await page();
+    assert.equal((html.match(/href="\/traeume\/2026-(09|10|11)/g) ?? []).length, 60);
+    assert.match(html, /\d+ ältere, schon gesehene Berichte liegen im Vault/);
+  }, { setup: (put) => days.forEach((d) => put(`${d}.md`, report(`${d}-0330`, d))) });
+});
+
 test('more than 60 seen reports keep all runs undoable', async () => {
   const days = Array.from({ length: 70 }, (_, i) => new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10));
   const runs = days.map((d) => ({ runId: `${d}-0330`, sealedAt: 'x', files: 1 }));
-  await withTraum(async ({ page }) => {
+  await withTraum(async ({ page, call }) => {
     const html = await page();
-    for (const r of runs) assert.match(html, new RegExp(`name="runId" value="${r.runId}"`), r.runId);
+    for (const d of days) assert.match(html, new RegExp(`href="/traeume/${d}"`), `${d}: Lauf noch da, also nicht gekürzt`);
+    assert.match(await (await call(`/traeume/${days[0]}`)).text(), new RegExp(`name="runId" value="${runs[0].runId}"`));
   }, {
     status: { runs },
     setup: (put) => days.forEach((d) => put(`${d}.md`, report(`${d}-0330`, d))),
@@ -305,4 +323,124 @@ test('undo that fails asynchronously is shown as a refusal', async () => {
     assert.equal(res.status, 303);
     assert.match(await page(), /Der Traum läuft gerade/);
   }, { extra: { undo: async () => { throw new Error('Der Traum läuft gerade; Rückgängig bitte danach'); } } });
+});
+
+const RUN_D = '2026-12-19-0330';
+const LOOPS = 'wiki/concepts/loops.md';
+const GEHEIM = 'wiki/geheim/geheim-seite.md';
+const CARD = `---\ntype: traum\nlauf: ${RUN_D}\ngesehen: null\n---\n# Traum vom 19.12.2026\n\n1 ergänzt · 1 neu\nRückstau: 4 Einträge\n\n> Zwei Seiten gepflegt.\n\n## 💭 Ideen, die wieder passen\n- [[loops]]: passt wieder\n\n## Was sich geändert hat\n- ergaenzt [[loops]] — Beleg aus dem Journal\n- neu [[geheim-seite]] — privat\n\n## Verworfen\n3 Erkenntnisse verworfen\n- zu dünn\n\n↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf ${RUN_D}\n`;
+const RUNS = [{ runId: RUN_D, startedAt: '2026-12-19T02:30:00.000Z', sealedAt: '2026-12-19T02:40:00.000Z', files: 2 }];
+/** Neuester Bericht mit Änderungen; `changeOf` liefert für jede Datei `change`. */
+const withCard = (run, { change = { before: 'a\n', now: 'b\n', created: false, changedSince: false, restored: false }, runs = RUNS, rawPolicy = { sensitive: { 'wiki/geheim': 'privat' } }, extra = {} } = {}) => {
+  const asked = [];
+  return withTraum((t) => run({ ...t, asked }), {
+    rawPolicy,
+    status: { runs },
+    extra: { changeOf: (id, p) => (asked.push([id, p]), change), ...extra },
+    setup: (put, putFile) => {
+      put('2026-12-19.md', CARD);
+      putFile(LOOPS, '---\ntitle: Loops\n---\n# Loops\n\nText.\n');
+      putFile(GEHEIM, '---\ntitle: Geheim\n---\n# Geheim\n');
+    },
+  });
+};
+
+test('Übersicht zeigt den neuesten Bericht als Karte', async () => {
+  await withCard(async ({ page }) => {
+    const html = await page();
+    assert.match(html, /<section class="traum-karte"/);
+    assert.match(html, /Traum vom 19\.12\.2026/);
+    assert.match(html, /Zwei Seiten gepflegt\./);
+    assert.match(html, /<span class="pill">1 ergänzt<\/span><span class="pill">1 neu<\/span>/);
+    assert.match(html, /Rückstau: 4 Einträge/);
+    assert.match(html, /href="\/notiz\?pfad=wiki%2Fconcepts%2Floops\.md"[^>]*>Loops</);
+    assert.match(html, /Beleg aus dem Journal/);
+    assert.match(html, /<summary>Verworfen \(3\)<\/summary>/);
+    assert.match(html, /<summary>Technisches<\/summary>/);
+    assert.match(html, /Liest „loops“/, 'Worklog unter Technisches');
+    assert.doesNotMatch(html, /↩️/, 'Rückgängig steht als Knopf, nicht als Berichtszeile');
+    assert.match(html, new RegExp(`name="runId" value="${RUN_D}"`));
+    assert.ok(html.indexOf('traum-karte') < html.indexOf('Frühere Träume'));
+  });
+});
+
+test('Änderung ansehen zeigt den Vergleich', async () => {
+  await withCard(async ({ page, asked }) => {
+    const html = await page();
+    assert.match(html, /<summary>Änderung ansehen<\/summary>/);
+    assert.match(html, /class="diff"/);
+    assert.match(html, /<li class="del">a<\/li><li class="add">b<\/li>/);
+    assert.deepEqual(asked.filter(([, p]) => p === LOOPS)[0], [RUN_D, LOOPS]);
+  });
+});
+
+test('Hinweis bei Handänderung', async () => {
+  await withCard(async ({ page }) => assert.match(await page(), /seit dem Traum geändert/), {
+    change: { before: 'a\n', now: 'c\n', created: false, changedSince: true, restored: false },
+  });
+});
+
+test('rückgängig gemachter Lauf', async () => {
+  await withCard(async ({ page }) => {
+    const html = await page();
+    assert.match(html, /rückgängig gemacht/);
+    assert.doesNotMatch(html, /class="diff"/);
+    assert.doesNotMatch(html, new RegExp(`name="runId" value="${RUN_D}"`));
+  }, { change: { restored: true }, runs: [{ ...RUNS[0], restoredAt: '2026-12-19T08:00:00.000Z' }] });
+});
+
+test('Lauf ohne Snapshot', async () => {
+  await withCard(async ({ call, asked }) => {
+    const res = await call('/traeume');
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(html, /traum-karte/);
+    assert.doesNotMatch(html, /Änderung ansehen/);
+    assert.doesNotMatch(html, new RegExp(`name="runId" value="${RUN_D}"`));
+    assert.deepEqual(asked, []);
+  }, { runs: [] });
+});
+
+test('vertrauliche Seite ohne Link und Vergleich', async () => {
+  await withCard(async ({ page, asked }) => {
+    const html = await page();
+    assert.doesNotMatch(html, /pfad=wiki%2Fgeheim/);
+    assert.match(html, /geheim-seite/);
+    assert.equal((html.match(/Änderung ansehen/g) ?? []).length, 1, 'nur Loops');
+    assert.ok(!asked.some(([, p]) => p === GEHEIM));
+  });
+});
+
+test('Seite mit Deny-Treffer ohne Link und Vergleich', async () => {
+  await withCard(async ({ page }) => {
+    const html = await page();
+    assert.doesNotMatch(html, /pfad=wiki%2Fconcepts%2Floops/);
+    assert.doesNotMatch(html, /Änderung ansehen/);
+  }, { extra: { maskName: (p) => (p === LOOPS ? '(ausgeblendet)' : p) } });
+});
+
+test('Übersicht setzt gesehen, HEAD nicht', async () => {
+  await withCard(async ({ call, root }) => {
+    await call('/traeume', { method: 'HEAD' });
+    assert.match(fm(root, '2026-12-19.md'), /gesehen: null/);
+    const html = await (await call('/traeume')).text();
+    assert.match(html, /traum-karte[^]*?pill">ungesehen/, 'beim ersten Ansehen noch markiert');
+    assert.match(fm(root, '2026-12-19.md'), /gesehen: '?2026-12-18'?/);
+    assert.match(fm(root, '2026-12-17.md'), /gesehen: null/, 'ältere bleiben ungesehen');
+  });
+});
+
+test('Frühere Träume verlinken die Einzelseite mit derselben Karte', async () => {
+  await withCard(async ({ page, call }) => {
+    const html = await page();
+    assert.match(html, /<h2>Frühere Träume<\/h2>[^]*href="\/traeume\/2026-12-17"/);
+    const one = await (await call('/traeume/2026-12-19')).text();
+    assert.match(one, /traum-karte/);
+    assert.match(one, /← alle Träume/);
+    assert.match(one, /class="diff"/);
+  });
+});
+
+test('leere Seite', async () => {
+  await withTraum(async ({ page }) => assert.match(await page(), /Noch kein Traum\./), { status: { runs: [] }, reports: false });
 });

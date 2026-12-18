@@ -4,14 +4,17 @@ import { parseNote } from '../vault/markdown.js';
 import { worklogHtml } from '../lesen/worklog.js';
 import { esc, head, appHeader } from '../web/layout.js';
 import { hidden, flashToast } from '../web/render.js';
-import { renderMarkdown } from '../web/markdown-render.js';
-import { listReports, markSeen, readReport } from './report.js';
+import { noteHref, renderMarkdown } from '../web/markdown-render.js';
+import { listReports, markSeen, parseReport, readReport } from './report.js';
+import { diffHtml } from './diff-html.js';
+import { createLinkResolver } from '../cockpit/note-links.js';
 
 /**
  * Seite „Träume“ (VCP-156), eingebunden in src/web/http.js wie die Dokumente:
- * `pages['/traeume']` (Verlauf, Stand, Worklog, Sperre), `detail` für
- * `/traeume/<JJJJ-MM-TT[-N]>` (Bericht, setzt `gesehen`) und `actions`.
- * Worklog und Dateinamen kommen nur maskiert aus `traum` (Deny-Begriffe bleiben draußen).
+ * `pages['/traeume']` (Sperre, Stand, Karte des neuesten Traums, frühere Träume), `detail` für
+ * `/traeume/<JJJJ-MM-TT[-N]>` (dieselbe Karte) und `actions`. Eine Karte setzt `gesehen`.
+ * Worklog und Dateinamen kommen nur maskiert aus `traum` (Deny-Begriffe bleiben draußen);
+ * Links und Vorher/Nachher nur für Seiten, die `visible` zulässt.
  */
 
 export const PAGE = '/traeume';
@@ -29,7 +32,7 @@ const MAX_SKIPPED = 5;
 /** Neueste zuerst: Tag absteigend, dann Nummer (`-N`, ohne = 1) absteigend. */
 const order = (a, b) => (a.day === b.day ? b.n - a.n : a.day < b.day ? 1 : -1);
 
-export function traumRoutes({ traum, index, editor, vaultPath, logger = console, now = () => new Date() }) {
+export function traumRoutes({ traum, index, editor, vaultPath, policy = null, logger = console, now = () => new Date() }) {
   const asAction = async (run) => {
     try {
       return await run();
@@ -55,71 +58,148 @@ ${inner}
 </body>
 </html>`;
 
+  const isRunId = (v) => RUN_ID.test(String(v ?? ''));
+  const germanDate = (iso) => iso.split('-').reverse().join('.');
+
+  /** Nur ein echtes Lesen (GET) setzt `gesehen`; HEAD bleibt folgenlos. Fehler: Bericht bleibt ungesehen und sichtbar. */
+  function see(ctx, r) {
+    if (!r.unseen || ctx.method === 'HEAD') return;
+    try {
+      markSeen(editor, r.path, localDate(now(), ctx.tz || 'Europe/Berlin'), { vaultPath });
+    } catch (err) {
+      logger.warn?.(`Traum: ${r.path} nicht als gesehen markiert: ${err.message}`);
+    }
+  }
+
+  /** Notiz, die die Karte verlinken und vergleichen darf: im Index, nicht vertraulich, kein Deny-Treffer. Ohne Policy nie. */
+  function visible(path) {
+    if (!path || !policy) return null;
+    const row = index.getNote(path);
+    if (!row || policy.sensitivityOf(path) || traum.maskName(path) !== path) return null;
+    return row;
+  }
+
+  const parsed = (r) => {
+    const text = readReport(vaultPath, r.path);
+    return text == null ? null : parseReport(parseNote(text).body);
+  };
+
+  const runState = (run) => (run.restoredAt ? 'rückgängig gemacht' : run.sealedAt ? 'abgeschlossen' : 'nicht abgeschlossen');
+  const undoForm = (fields, run) => `<form method="post" action="${UNDO}" class="traum-undo">${fields()}<input type="hidden" name="runId" value="${esc(run.runId)}"><button type="submit" class="btn quiet">Lauf rückgängig machen</button></form>`;
+
+  /** Eine Zeile unter „Was sich geändert hat“: Art, Seite (verlinkt, wenn erlaubt), Grund, Vorher/Nachher. */
+  function changeItem(c, run) {
+    const path = index.resolveLink(c.slug);
+    const row = visible(path);
+    const name = row ? `<a href="${esc(noteHref(row.path))}">${esc(row.title ?? c.slug)}</a>` : `<span>${esc(c.slug)}</span>`;
+    let extra = '';
+    if (run?.restoredAt) extra = '<span class="meta">rückgängig gemacht</span>';
+    else if (row && run) {
+      const ch = traum.changeOf(run.runId, row.path);
+      if (ch?.restored) extra = '<span class="meta">rückgängig gemacht</span>';
+      else if (ch) {
+        extra = `<details class="traum-diff"><summary>Änderung ansehen</summary>${ch.changedSince ? '<p class="meta">Die Seite wurde seit dem Traum geändert; der Vergleich zeigt den Stand jetzt.</p>' : ''}${diffHtml(ch.before, ch.now)}</details>`;
+        if (ch.changedSince) extra = `<span class="meta">seit dem Traum geändert</span>${extra}`;
+      }
+    }
+    return `<li class="traum-aenderung"><span class="pill">${esc(c.art)}</span> ${name} <span class="meta">${esc(c.reason)}</span>${extra}</li>`;
+  }
+
+  /** Die Karte eines Berichts; `run` ist der Lauf aus `status().runs` oder null (ruhige Nacht, Vorher-Stände gelöscht). */
+  function renderCard(ctx, r, run, { titleLink = false, fields }) {
+    const p = parsed(r);
+    if (!p) return '<p class="empty">Bericht nicht lesbar.</p>';
+    const tz = ctx.tz || 'Europe/Berlin';
+    const links = createLinkResolver({ index, visible }, r.path);
+    // Listenzeilen bleiben eine Liste, alles andere wird ein eigener Absatz.
+    const md = (lines) => (lines?.length ? renderMarkdown(lines.map((l, i) => (i === 0 ? l : l.startsWith('- ') && lines[i - 1].startsWith('- ') ? `\n${l}` : `\n\n${l}`)).join(''), { links }) : '');
+    const title = `Traum vom ${germanDate(r.day)}${r.n > 1 ? ` (${r.n})` : ''}`;
+    const known = new Set(['Was sich geändert hat', 'Verworfen']);
+    const rejected = p.sections.Verworfen ?? [];
+    const nRejected = Number(/^(\d+) Erkenntnisse verworfen/.exec(rejected[0] ?? '')?.[1] ?? rejected.length);
+    const log = run ? traum.maskedWorklog(run.runId) : null;
+    const technical = [
+      log?.length ? worklogHtml(log, { tz }) : '',
+      run
+        ? `<p class="meta">Lauf ${esc(run.runId)} · ${run.files} ${run.files === 1 ? 'Datei' : 'Dateien'} · ${runState(run)}</p>`
+          + (run.sealedAt || run.restoredAt ? '' : '<p class="meta">Lauf nicht abgeschlossen – Rückgängig nur für Dateien mit bekanntem Stand</p>')
+        : `<p class="meta">${isRunId(r.lauf) ? `Lauf ${esc(r.lauf)} · ` : ''}keine Vorher-Stände (mehr), Rückgängig nicht möglich</p>`,
+    ].join('');
+    return `<section class="traum-karte">
+  <h2>${titleLink ? `<a href="${PREFIX}${esc(r.name)}">${esc(title)}</a>` : esc(title)}${r.unseen ? ' <span class="pill">ungesehen</span>' : ''}</h2>
+  ${p.warnings.map((w) => `<p class="traum-warnung">${esc(w)}</p>`).join('')}
+  ${p.summary ? `<p class="traum-summary">${esc(p.summary)}</p>` : ''}
+  ${p.counts.length ? `<p class="traum-zahlen">${p.counts.map((c) => `<span class="pill">${esc(c)}</span>`).join('')}</p>` : ''}
+  ${p.meta.length ? `<div class="meta">${md(p.meta)}</div>` : ''}
+  ${p.changes.length ? `<h3>Was sich geändert hat</h3><ul class="traum-aenderungen">${p.changes.map((c) => changeItem(c, run)).join('')}</ul>` : ''}
+  ${Object.entries(p.sections).filter(([h]) => !known.has(h)).map(([h, lines]) => `<h3>${esc(h)}</h3>${md(lines)}`).join('')}
+  ${rejected.length ? `<details><summary>Verworfen (${nRejected})</summary>${md(rejected)}</details>` : ''}
+  <details><summary>Technisches</summary>${technical}</details>
+  ${run && !run.restoredAt ? undoForm(fields, run) : ''}
+</section>`;
+  }
+
   function render(ctx) {
     const tz = ctx.tz || 'Europe/Berlin';
     const when = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' }) : '–');
     const fields = () => hidden({ csrf: ctx.write.csrf, back: ctx.write.back });
     const st = traum.status();
+    const runsById = new Map(st.runs.map((run) => [run.runId, run]));
 
     const blocked = st.blocked
       ? `<section class="traum-sperre" role="alert">
   <h2>Der Traum ist gesperrt</h2>
   <p>${esc(st.blocked.reason)}${st.blocked.since ? ` · seit ${esc(when(st.blocked.since))}` : ''}</p>
   <form method="post" action="${UNBLOCK}">${fields()}<button type="submit" class="btn danger">Sperre lösen</button></form>
-  <p class="meta">Löscht nur die Sperr-Markierung. Die Vorher-Stände bleiben, Rückgängig geht weiter über die Laufliste unten.</p>
+  <p class="meta">Löscht nur die Sperr-Markierung. Die Vorher-Stände bleiben, Rückgängig geht weiter über die Karte des Laufs.</p>
 </section>`
       : '';
 
-    const shownRun = st.current ?? st.runs[0]?.runId;
-    const log = shownRun ? traum.maskedWorklog(shownRun) : null;
+    // Der Worklog eines laufenden Traums steht im Stand; fertige Läufe zeigen ihn auf ihrer Karte.
+    const live = st.running && st.current ? traum.maskedWorklog(st.current) : null;
     const status = `<section id="stand">
   <h2>Stand</h2>
   <p>${st.running ? '<span class="pill">läuft gerade</span> Der Traum arbeitet, lade die Seite neu für den Worklog.' : `Letzter Lauf: ${esc(when(st.lastRun))}`}</p>
   <form method="post" action="${START}">${fields()}<button type="submit" class="btn primary"${st.running || st.blocked ? ' disabled' : ''}>Traum jetzt starten</button></form>
-  ${log?.length ? worklogHtml(log, { tz, live: st.running }) : ''}
+  ${live?.length ? worklogHtml(live, { tz, live: true }) : ''}
 </section>`;
 
     const all = reports();
-    const byRun = new Map(all.filter((r) => r.lauf).map((r) => [String(r.lauf), r]));
-    const reportLink = (r, pill = true) => `<a href="${PREFIX}${esc(r.name)}">${esc(r.name)}</a>${pill && r.unseen ? ' <span class="pill">ungesehen</span>' : ''}`;
+    const [newest, ...earlier] = all;
+    const card = newest ? renderCard(ctx, newest, runsById.get(String(newest.lauf)) ?? null, { titleLink: true, fields }) : '<p class="empty">Noch kein Traum.</p>';
+    if (newest) see(ctx, newest);
 
-    // Ungesehene Berichte vollständig oben, auch wenn ihr Lauf nicht mehr rückgängig zu machen ist.
-    const unseen = all.filter((r) => r.unseen);
-    const unseenList = unseen.length ? `<ul class="traum-liste">${unseen.map((r) => `<li class="traum-item">${reportLink(r)}</li>`).join('')}</ul>` : '';
-
-    const runItems = st.runs
-      .slice()
+    // Gekürzt werden nur gesehene Berichte ohne Lauf: Ungesehenes und alles noch Rückgängig-Bare bleibt erreichbar.
+    let rest = 0;
+    const shown = earlier.filter((r) => r.unseen || runsById.has(String(r.lauf)) || rest++ < SEEN_SHOWN);
+    const hiddenCount = earlier.length - shown.length;
+    const item = (r) => {
+      const run = runsById.get(String(r.lauf));
+      const counts = parsed(r)?.counts ?? [];
+      return `<li class="traum-item"><a href="${PREFIX}${esc(r.name)}">${esc(germanDate(r.day))}${r.n > 1 ? ` (${r.n})` : ''}</a>`
+        + `${counts.length ? `<span class="meta">${esc(counts.join(' · '))}</span>` : ''}`
+        + `${run?.restoredAt ? '<span class="meta">rückgängig gemacht</span>' : ''}${r.unseen ? '<span class="pill">ungesehen</span>' : ''}</li>`;
+    };
+    const reported = new Set(all.map((r) => String(r.lauf)));
+    const orphanRuns = st.runs
+      .filter((run) => !reported.has(run.runId))
       .sort((a, b) => (a.runId < b.runId ? 1 : -1))
-      .map((run) => {
-        const r = byRun.get(run.runId);
-        const state = run.restoredAt ? 'rückgängig gemacht' : run.sealedAt ? 'abgeschlossen' : 'nicht abgeschlossen';
-        const logged = run.restoredAt ? traum.maskedWorklog(run.runId) : null;
-        return `<li class="traum-item">${r ? reportLink(r, false) : `<span>Lauf ${esc(run.runId)}</span>`}`
-          + `<span class="meta">Lauf ${esc(run.runId)} · ${run.files} ${run.files === 1 ? 'Datei' : 'Dateien'} · ${state}</span>`
-          + (run.sealedAt || run.restoredAt ? '' : '<span class="meta">Lauf nicht abgeschlossen – Rückgängig nur für Dateien mit bekanntem Stand</span>')
-          + (run.restoredAt ? '' : `<form method="post" action="${UNDO}" class="traum-undo">${fields()}<input type="hidden" name="runId" value="${esc(run.runId)}"><button type="submit" class="btn quiet">Lauf rückgängig machen</button></form>`)
-          + (logged?.length ? worklogHtml(logged, { tz }) : '')
-          + '</li>';
-      })
+      .map((run) => `<li class="traum-item"><span>Lauf ${esc(run.runId)}, ohne Bericht</span><span class="meta">${run.files} ${run.files === 1 ? 'Datei' : 'Dateien'} · ${runState(run)}</span>${run.restoredAt ? '' : undoForm(fields, run)}</li>`)
       .join('');
-
-    // Gesehene Berichte ohne Lauf: nur gekürzt, jeder Lauf steht oben vollständig.
-    const seenAlone = all.filter((r) => !r.unseen && !st.runs.some((run) => run.runId === r.lauf));
-    const seenShown = seenAlone.slice(0, SEEN_SHOWN);
-    const hiddenCount = seenAlone.length - seenShown.length;
-    const history = `<section id="verlauf">
-  <h2>Berichte ${all.length ? `<span class="pill">${all.length}</span>` : ''}</h2>
-  ${unseenList}
-  ${runItems ? `<h3>Läufe</h3><ul class="traum-liste">${runItems}</ul>` : ''}
-  ${seenShown.length ? `<h3>Ältere Berichte</h3><ul class="traum-liste">${seenShown.map((r) => `<li class="traum-item">${reportLink(r)}</li>`).join('')}</ul>` : ''}
-  ${all.length || runItems ? '' : '<p class="empty">Noch kein Bericht.</p>'}
+    const history = shown.length || orphanRuns
+      ? `<section id="verlauf">
+  <h2>Frühere Träume</h2>
+  ${shown.length ? `<ul class="traum-liste">${shown.map(item).join('')}</ul>` : ''}
+  ${orphanRuns ? `<h3>Läufe ohne Bericht</h3><ul class="traum-liste">${orphanRuns}</ul>` : ''}
   ${hiddenCount > 0 ? `<p class="meta">${hiddenCount} ältere, schon gesehene Berichte liegen im Vault unter ${esc(DIR)}/.</p>` : ''}
-</section>`;
+</section>`
+      : '';
 
-    return shell('Träume', ctx, `<div class="page-head"><div><h1>Träume</h1><p class="meta">Der nächtliche Traum konsolidiert das Mycel aus dem Journal. Jeder Bericht bleibt ungesehen markiert, bis du ihn öffnest.</p></div></div>
+    return shell('Träume', ctx, `<div class="page-head"><div><h1>Träume</h1><p class="meta">Der nächtliche Traum konsolidiert das Mycel aus dem Journal. Oben steht der neueste Traum, darunter die früheren.</p></div></div>
 <main class="traeume">
 ${blocked}
 ${status}
+${card}
 ${history}
 </main>`);
   }
@@ -127,23 +207,14 @@ ${history}
   function detail(ctx, name) {
     const gone = () => ({ status: 404, html: shell('Nicht gefunden', ctx, '<main class="traeume"><h1>Bericht nicht gefunden</h1><p><a href="/traeume">Zurück zu den Träumen</a></p></main>') });
     if (!NAME.test(name)) return gone();
-    const path = `${DIR}/${name}.md`;
-    const text = readReport(vaultPath, path);
-    if (text == null) return gone();
-    const { frontmatter, body } = parseNote(text);
-    if (frontmatter?.type !== 'traum') return gone();
-    const unseen = frontmatter.gesehen == null || String(frontmatter.gesehen).trim() === '';
-    // Nur ein echtes Lesen (GET) setzt `gesehen`; HEAD bleibt folgenlos.
-    if (unseen && ctx.method !== 'HEAD') {
-      try {
-        markSeen(editor, path, localDate(now(), ctx.tz || 'Europe/Berlin'), { vaultPath });
-      } catch (err) {
-        // Der Bericht bleibt ungesehen und damit sichtbar; gelesen wird er trotzdem.
-        logger.warn?.(`Traum: ${path} nicht als gesehen markiert: ${err.message}`);
-      }
-    }
+    const r = reports().find((x) => x.name === name);
+    if (!r) return gone();
+    const fields = () => hidden({ csrf: ctx.write.csrf, back: ctx.write.back });
+    const run = traum.status().runs.find((x) => x.runId === String(r.lauf)) ?? null;
+    const card = renderCard(ctx, r, run, { fields });
+    see(ctx, r);
     return { html: shell(`Traum ${name}`, ctx, `<div class="page-head"><div><h1>Traum ${esc(name)}</h1><p class="meta"><a href="/traeume">← alle Träume</a></p></div></div>
-<main class="traeume traum-bericht">${renderMarkdown(body)}</main>`) };
+<main class="traeume">${card}</main>`) };
   }
 
   return {
@@ -191,4 +262,26 @@ main.traeume { max-width: 880px; }
 .traum-item:first-child { border-top: 0; }
 .traum-item .meta { flex-basis: 100%; }
 .traum-undo { margin: 0; }
+.traum-karte { margin-bottom: var(--s-5); }
+.traum-karte h2 a { color: inherit; text-decoration: none; }
+.traum-karte h3 { margin-top: var(--s-5); }
+.traum-karte details { margin-top: var(--s-3); }
+.traum-karte summary { cursor: pointer; color: var(--text-2); }
+.traum-warnung { padding: var(--s-2) var(--s-3); border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn); }
+.traum-summary { font-size: 1.05em; }
+.traum-zahlen { display: flex; flex-wrap: wrap; gap: 6px; }
+.traum-aenderungen { display: grid; padding: 0; list-style: none; }
+.traum-aenderung { padding: var(--s-2) 0; border-top: 1px solid var(--line); }
+.traum-aenderung:first-child { border-top: 0; }
+.traum-aenderung > .meta { margin-left: var(--s-2); }
+.traum-diff { margin-top: var(--s-2); }
+.diff { margin: var(--s-2) 0 0; padding: var(--s-2) 0; list-style: none; font: var(--t-sm)/1.5 var(--mono); background: var(--bg-sunk); border-radius: var(--r-md); overflow-x: auto; }
+.diff li { padding: 0 var(--s-3) 0 calc(var(--s-3) + 1.2em); white-space: pre; position: relative; min-height: 1.5em; }
+.diff li::before { position: absolute; left: var(--s-3); color: var(--text-3); }
+.diff .del { background: var(--danger-soft); color: var(--danger); }
+.diff .del::before { content: "−"; color: inherit; }
+.diff .add { background: var(--ok-soft); color: var(--ok); }
+.diff .add::before { content: "+"; color: inherit; }
+.diff .gap { color: var(--text-3); font-style: italic; }
+@media (max-width: 700px) { .traum-karte { padding-inline: var(--s-4); } }
 `;
