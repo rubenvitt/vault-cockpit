@@ -270,7 +270,7 @@ export function createTraum({
       if (!named.has(p)) aenderungen.push({ path: p, art: 'geändert', grund: over.has(p) ? `Idee über der Höchstzahl von ${MAX_IDEAS} je Nacht` : 'vom Agenten nicht genannt' });
     }
     // Offene Punkte nur aus dem Paket; `durch` ist Agenten-Text: eine Zeile, gekürzt, maskiert.
-    const offered = new Set([...pkg.openDue, ...pkg.legacyOpen].map((o) => o.id));
+    const offered = new Set([...pkg.openActive, ...pkg.openDue, ...pkg.legacyOpen].map((o) => o.id));
     const resolvable = [];
     const seen = new Set();
     for (const o of list(out?.offen_erledigt)) {
