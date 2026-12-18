@@ -426,7 +426,7 @@ test('undo restores run', async () => {
   };
   const traum = make();
   await traum.runNow();
-  const out = traum.undo(RUN);
+  const out = await traum.undo(RUN);
   assert.deepEqual(out.restored, [LOOPS]);
   assert.deepEqual(out.removed, ['wiki/concepts/kleine-schritte.md']);
   assert.equal(read(LOOPS), PAGE);
@@ -441,7 +441,7 @@ test('undo notes the full masked skipped list in the run worklog; maskText hides
   const traum = make();
   await traum.runNow();
   writeFileSync(join(root, LOOPS), 'von Hand geändert\n');
-  traum.undo(RUN);
+  await traum.undo(RUN);
   const last = traum.worklog(RUN).at(-1).text;
   assert.ok(last);
   assert.match(last, /^Rückgängig: 0 wiederhergestellt, 0 entfernt, 1 übersprungen: .*seitdem geändert/);
@@ -458,7 +458,7 @@ test('undo creates the worklog when none exists yet', async () => {
   const traum = make();
   await traum.runNow();
   rmSync(join(dataDir, 'worklog', `${RUN}.json`), { force: true });
-  traum.undo(RUN);
+  await traum.undo(RUN);
   assert.match(traum.worklog(RUN).at(-1).text, /^Rückgängig:/);
 });
 
@@ -521,7 +521,7 @@ test('aborted run is sealed and undoable', async () => {
   assert.match(r.failed, /Exit 1/);
   assert.equal(manifest().sealed, true);
   assert.match(read(REPORT), /↩️ Rückgängig/);
-  const out = traum.undo(RUN);
+  const out = await traum.undo(RUN);
   assert.deepEqual(out.restored, [LOOPS]);
   assert.equal(read(LOOPS), PAGE);
 });
@@ -882,12 +882,12 @@ test('clearBlock removes only the marker and keeps the before-states', async () 
   rmSync(join(root, '_System/traum-policy.md'));
   const traum = make({ snapshots: { ...snapshots, revertFile: () => { throw new Error('Platte voll'); } } });
   assert.ok(traum.status().blocked);
-  assert.deepEqual(traum.clearBlock(), { cleared: true, runId: RUN });
+  assert.deepEqual(await traum.clearBlock(), { cleared: true, runId: RUN });
   assert.equal(existsSync(markerFile()), false);
   assert.equal(traum.status().blocked, null);
   assert.equal(snapshots.list().length, 1, 'Vorher-Stände bleiben');
   assert.equal(existsSync(join(dataDir, 'runs', RUN, 'vorher', LOOPS)), true);
-  assert.deepEqual(traum.clearBlock(), { cleared: false }, 'ohne Markierung nichts zu lösen');
+  assert.deepEqual(await traum.clearBlock(), { cleared: false }, 'ohne Markierung nichts zu lösen');
 });
 
 test('clearBlock refuses while a run is active', async () => {
@@ -897,7 +897,7 @@ test('clearBlock refuses while a run is active', async () => {
   const traum = make();
   const run = traum.runNow();
   await until(() => release);
-  assert.throws(() => traum.clearBlock(), /läuft gerade/);
+  await assert.rejects(traum.clearBlock(), /läuft gerade/);
   release();
   await run;
 });
@@ -1026,4 +1026,71 @@ test('secret scan failure warns without rollback', async () => {
   assert.equal(state.lastRun(), NOW.toISOString());
   assert.match(read(REPORT), /⚠️ Secret-Scan nicht gelaufen/);
   assert.ok(traum.worklog(RUN).some((s) => /Secret-Scan nicht gelaufen/.test(s.text)));
+});
+
+test('undo reopens entries and open points of the run', async () => {
+  journal();
+  const due = openPoint('privat/2026-12-01/s8/09:00#o0', '2026-12-01', 'Backup prüfen');
+  state.upsertOpen([due]);
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    return result({ verarbeitet: [ID], offen_erledigt: [{ id: due.id, durch: ID }] });
+  };
+  const traum = make();
+  await traum.runNow();
+  assert.match(state.done(ID), /^[0-9a-f]{64}$/);
+  assert.equal(state.openItems().find((o) => o.id === due.id).status, 'erledigt');
+  mycelCalls.length = 0;
+  const out = await traum.undo(RUN);
+  assert.equal(out.reopened, 1);
+  assert.equal(state.done(ID), null, 'der Eintrag kommt in der nächsten Nacht wieder');
+  assert.match(state.done(DENIED_ID), /^[0-9a-f]{64}$/, 'Policy-Entscheidungen bleiben');
+  assert.deepEqual([state.openItems().find((o) => o.id === due.id).status, state.openItems().find((o) => o.id === due.id).by], ['offen', null]);
+  assert.match(traum.worklog(RUN).at(-1).text, /1 Einträge wieder offen/);
+  assert.deepEqual(mycelCalls, [['index', root, '--write']], 'Index nach dem Rückgängig neu');
+  // Zweites Rückgängig: nichts mehr zurückzusetzen, auch wenn der Eintrag inzwischen wieder erledigt ist.
+  state.markDone([{ id: ID, hash: 'neu' }]);
+  assert.equal((await traum.undo(RUN)).reopened, 0);
+  assert.equal(state.done(ID), 'neu');
+});
+
+test('undo keeps a watermark whose entry was processed again with a new text', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make({ mycel: async () => { throw new Error('mycel.py index fehlgeschlagen'); } });
+  await traum.runNow();
+  state.markDone([{ id: ID, hash: 'anderer-text' }]);
+  const out = await traum.undo(RUN);
+  assert.equal(out.reopened, 0);
+  assert.equal(state.done(ID), 'anderer-text');
+  assert.deepEqual(out.restored, [LOOPS], 'ein Index-Fehler bricht das Rückgängig nicht ab');
+});
+
+test('undo and clearBlock wait for the agent lock', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make();
+  await traum.runNow();
+  let releasePlanter;
+  const planter = lock.run(() => new Promise((r) => (releasePlanter = r)));
+  let undone = false;
+  let undo, clear;
+  try {
+    undo = Promise.resolve().then(() => traum.undo(RUN)).then((r) => (undone = true, r));
+    clear = Promise.resolve().then(() => traum.clearBlock());
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(undone, false, 'Rückgängig wartet auf das Einpflanzen');
+    assert.notEqual(read(LOOPS), PAGE);
+  } finally {
+    releasePlanter();
+    await planter;
+  }
+  assert.deepEqual((await undo).restored, [LOOPS]);
+  assert.deepEqual(await clear, { cleared: false });
 });

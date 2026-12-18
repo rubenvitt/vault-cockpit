@@ -120,3 +120,18 @@ test('runMycelScan fails without leaking output on crashes and other exit codes'
 test('runMycelScan without paths does not call mycel', async () => {
   assert.deepEqual(await runMycelScan([], { vaultPath: tmp(), python: '/gibt/es/nicht', script: 'x' }), []);
 });
+
+test('unmarkDone drops watermarks; reopenOpen only reopens resolved points', () => {
+  const s = createTraumState({ file: join(tmp(), 'state.json') });
+  s.markDone([{ id: 'e1', hash: 'h1' }, { id: 'e2', hash: 'h2' }]);
+  s.upsertOpen([item('a#o0'), item('b#o0'), item('c#o0')]);
+  s.resolveOpen('a#o0', 'e1');
+  s.reportedOpen('b#o0');
+  s.unmarkDone(['e1']);
+  assert.equal(s.done('e1'), null);
+  assert.equal(s.done('e2'), 'h2');
+  assert.equal(s.reopenOpen(['a#o0', 'b#o0', 'gibt-es-nicht']), 1);
+  const byId = Object.fromEntries(s.openItems().map((o) => [o.id, o]));
+  assert.deepEqual([byId['a#o0'].status, byId['a#o0'].by], ['offen', null]);
+  assert.equal(byId['b#o0'].status, 'gemeldet', 'nur erledigte Punkte');
+});
