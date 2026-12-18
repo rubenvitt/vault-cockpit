@@ -322,3 +322,40 @@ test('Claude als Agent: nur der MCP-Server des Laufs, Token in einer Datei mit 0
   assert.equal(existsSync(seen.configPath), false, 'Arbeitsverzeichnis samt Token weg');
   await assert.rejects(writer.agent({ system: '', prompt: '', input: '', schema: {}, mcp: { name: 'a b', url: 'x', token: 't' }, tools: [] }), /Ungültiger Name/);
 });
+
+test('Einpflanzen: updated entsteht noch unter der Agenten-Sperre', async () => {
+  let inLock = false;
+  const seen = [];
+  const lock = {
+    async run(fn) {
+      inLock = true;
+      try {
+        return await fn();
+      } finally {
+        inLock = false;
+      }
+    },
+  };
+  const watched = { ...editor, setFrontmatter: (o) => (seen.push(inLock), editor.setFrontmatter(o)) };
+  planter = createPlanter({
+    store,
+    claude,
+    mcp: ({ editor: guarded, verifyToken }) => createVaultMcpHandler({ index: idx, capture: null, editor: guarded, policy, verifyToken, allowSensitive: false }),
+    editor: watched,
+    index: idx,
+    settings,
+    log: (entry) => ingest.log(entry),
+    logger: quiet,
+    now: () => NOW,
+    resumeDelayMs: 0,
+    agentLock: lock,
+  });
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: 'wiki/concepts/loops.md', text: '- [[glaser-loop]]' });
+    return { zusammenfassung: 'Loops verknüpft.', eingepflanzt: [], offen: [] };
+  };
+  await applied();
+  await planter.idle();
+  assert.ok(seen.length > 0, 'updated gesetzt');
+  assert.ok(seen.every(Boolean), 'nur unter der Sperre');
+});
