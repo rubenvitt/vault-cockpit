@@ -38,7 +38,7 @@ test('collect takes new days fully and backlog up to quota oldest first', async 
   }
   build();
   state.setLastRun('2026-12-16T03:00:00.000Z'); // neue Tage: ab dem 16.
-  const pkg = await run();
+  const pkg = await run({ quota: 3 }); // Deckel 6: 4 frische und 2 aus dem Rückstau
   const ids = pkg.entries.map((e) => e.id);
   assert.equal(ids.filter((i) => /2026-12-1[67]/.test(i)).length, 4); // vollständig
   assert.deepEqual(ids.filter((i) => /2026-12-0/.test(i)), ['privat/2026-12-01/s1/09:00', 'privat/2026-12-01/s2/10:00']);
@@ -95,9 +95,9 @@ test('first run takes yesterday fully and older history only up to quota', async
   for (let i = 1; i <= 5; i++) day('privat', `2026-12-0${i}`, block('09:00', `t${i}`));
   day('privat', '2026-12-17', block('09:00', 'g1'), block('10:00', 'g2', { session: 's2' }), block('11:00', 'g3', { session: 's3' }));
   build();
-  const pkg = await run({ quota: 2 });
-  assert.deepEqual(pkg.entries.map((e) => e.day), ['2026-12-01', '2026-12-02', '2026-12-17', '2026-12-17', '2026-12-17']);
-  assert.equal(pkg.stats.pendingBacklog, 3);
+  const pkg = await run({ quota: 3 }); // Deckel 6 lässt der Quote vollen Platz
+  assert.deepEqual(pkg.entries.map((e) => e.day), ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-17', '2026-12-17', '2026-12-17']);
+  assert.equal(pkg.stats.pendingBacklog, 2);
 });
 
 test('drafts are offered oldest first', async () => {
@@ -196,4 +196,50 @@ test('renderPackage contains no project for arbeit entries', async () => {
   assert.doesNotMatch(text, /GeheimProjektName/);
   assert.match(text, /Hobby/);
   assert.match(text, /arbeit\/2026-12-10\/s1\/09:00/); // id für „verarbeitet“
+});
+
+test('entries per run are capped at twice the quota with fresh first', async () => {
+  day('privat', '2026-12-01', block('09:00', 'alt'));
+  for (const d of ['2026-12-15', '2026-12-16', '2026-12-17']) day('privat', d, block('09:00', 'a'), block('10:00', 'b', { session: 's2' }));
+  build();
+  state.setLastRun('2026-12-15T03:00:00.000Z'); // 6 frische Einträge, Deckel 2 × 2 = 4
+  const pkg = await run({ quota: 2 });
+  assert.deepEqual(pkg.entries.map((e) => e.id), [
+    'privat/2026-12-15/s1/09:00', 'privat/2026-12-15/s2/10:00', 'privat/2026-12-16/s1/09:00', 'privat/2026-12-16/s2/10:00',
+  ], 'älteste frische zuerst, kein Rückstau mehr im Lauf');
+  assert.equal(pkg.stats.pendingBacklog, 3, '2 frische und 1 alter warten');
+  state.markDone(pkg.entries);
+  state.setLastRun('2026-12-18T03:00:00.000Z');
+  const next = await run({ quota: 2 });
+  assert.deepEqual(next.entries.map((e) => e.id), ['privat/2026-12-01/s1/09:00', 'privat/2026-12-17/s1/09:00'], 'der Rest kommt über den Rückstau');
+  assert.equal(next.stats.pendingBacklog, 1);
+});
+
+test('open points still open are offered for reconciliation', async () => {
+  day('privat', '2026-11-20', block('09:00', 'fällig', { open: 'Fällig' }));
+  for (let i = 1; i <= 9; i++) day('privat', `2026-12-0${i}`, block('09:00', `t${i}`, { open: `Punkt ${i}` }));
+  build();
+  state.setLastRun('2026-12-17T03:00:00.000Z');
+  state.upsertOpen([{ id: 'privat/2026-12-12/sx/09:00#o0', entryId: 'x', sphere: 'privat', day: '2026-12-12', text: 'Schon gemeldet', status: 'gemeldet' }]);
+  const pkg = await run({ quota: 20 });
+  const texts = pkg.openActive.map((o) => o.text);
+  assert.ok(texts.includes('Fällig'), 'fällige gehören dazu');
+  assert.ok(texts.includes('Punkt 9'), 'noch nicht fällige gehören dazu');
+  assert.ok(!texts.includes('Schon gemeldet'), 'nur Punkte mit Status offen');
+  const text = renderPackage(pkg);
+  assert.match(text, /## Noch offene Punkte – erledigt einer davon sich durch einen Eintrag\?\n- privat\/2026-12-09\/s1\/09:00#o0: Punkt 9 \(2026-12-09\)/);
+  assert.equal(text.split('privat/2026-11-20/s1/09:00#o0').length - 1, 1, 'fälliger Punkt nur einmal im Paket');
+});
+
+test('open active list keeps the 100 newest plus every due point', async () => {
+  build();
+  const item = (day, n) => ({ id: `privat/${day}/s${n}/09:00#o0`, entryId: 'x', sphere: 'privat', day, text: `P${day}-${n}`, status: 'offen' });
+  state.upsertOpen([
+    ...Array.from({ length: 120 }, (_, n) => item('2026-12-10', n)),
+    ...Array.from({ length: 5 }, (_, n) => item('2026-11-01', n)),
+  ]);
+  const pkg = await run();
+  assert.equal(pkg.openDue.length, 5);
+  assert.equal(pkg.openActive.length, 105);
+  assert.equal(pkg.openActive.filter((o) => o.day === '2026-11-01').length, 5);
 });

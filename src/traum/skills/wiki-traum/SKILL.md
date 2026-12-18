@@ -7,8 +7,8 @@ description: Nächtliche Konsolidierung des Mycel-Wikis („Traum“) – Journa
 
 Nachts sammelt das Cockpit ein Paket (`<traum>` auf stdin): neue Journal-Einträge
 mit ihren Erkenntnissen und offenen Punkten, die nächsten Wiki-Seiten dazu,
-Cluster gleicher Erkenntnisse, liegende Entwürfe, auf Wunsch Widersprüche, fällige
-offene Punkte und Ideen mit Anknüpfung. Du entscheidest über jeden Kandidaten und
+Cluster gleicher Erkenntnisse, liegende Entwürfe, auf Wunsch Widersprüche, noch
+offene und fällige offene Punkte und Ideen mit Anknüpfung. Du entscheidest über jeden Kandidaten und
 schreibst die Entscheidung direkt ins Wiki. Ruben sieht morgens einen Bericht, den
 das Cockpit aus deinem JSON und aus dem, was du wirklich geändert hast, erzeugt.
 
@@ -67,9 +67,12 @@ Synthesen oder Journal-Clustern), lege `wiki/procedures/<slug>.md` an (`prozedur
 
 ### Offener Punkt
 
-Hat ein späterer Eintrag im Paket einen offenen Punkt erledigt, melde ihn unter
-`offen_erledigt` mit der ID des Punkts und der Eintrags-ID, die ihn erledigt.
-Sonst bleibt er offen; du schreibst dafür nichts ins Wiki.
+Das Paket nennt jede Nacht die noch offenen Punkte („Noch offene Punkte“), die
+fälligen („Fällige offene Punkte“) und den Altbestand, je mit ID. Gleiche jeden
+davon gegen die Journal-Einträge des Pakets ab: Hat ein späterer Eintrag einen
+Punkt erledigt, melde ihn unter `offen_erledigt` mit der ID des Punkts und der
+Eintrags-ID, die ihn erledigt. Sonst bleibt er offen; du schreibst dafür nichts
+ins Wiki.
 
 ### Idee
 

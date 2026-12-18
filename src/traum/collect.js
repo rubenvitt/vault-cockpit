@@ -6,6 +6,7 @@ import { lintConflictsAndDrafts } from './mycel.js';
 const OPEN_AFTER_DAYS = 14;
 const MAX_DRAFTS = 10;
 const MAX_CONFLICTS = 10;
+const MAX_OPEN_ACTIVE = 100;
 const IDEA_DIR = '00-inbox/Ideen';
 
 const dayMinus = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
@@ -71,9 +72,11 @@ export async function collectInput({
     }
   }
   stats.deniedWork = denied.length;
-  const taken = backlog.slice(0, quota);
-  stats.pendingBacklog = backlog.length - taken.length;
-  const entries = [...taken, ...fresh];
+  // Höchstens 2 × Quote je Lauf, damit der Agent im Zeitlimit bleibt: frische zuerst (älteste zuerst), der Rest wartet im Rückstau.
+  const freshTaken = fresh.slice(0, 2 * quota);
+  const taken = backlog.slice(0, Math.min(quota, 2 * quota - freshTaken.length));
+  stats.pendingBacklog = backlog.length - taken.length + fresh.length - freshTaken.length;
+  const entries = [...taken, ...freshTaken];
   stats.unparsed = entries.filter((e) => e.kind === 'unparsed').length;
 
   // Offene Punkte
@@ -85,6 +88,9 @@ export async function collectInput({
   const all = state.openItems();
   const dueBefore = dayMinus(today, OPEN_AFTER_DAYS);
   const openDue = all.filter((o) => o.status === 'offen' && o.day <= dueBefore);
+  // Abgleich jede Nacht: die neuesten noch offenen Punkte und alle fälligen.
+  const notDue = all.filter((o) => o.status === 'offen' && o.day > dueBefore).sort((a, b) => b.day.localeCompare(a.day));
+  const openActive = [...notDue.slice(0, MAX_OPEN_ACTIVE), ...openDue];
   const legacyOpen = all.filter((o) => o.status === 'altbestand' && !o.legacyEmitted).slice(0, quota);
 
   // Nachbarn und Cluster
@@ -109,6 +115,7 @@ export async function collectInput({
     drafts: [...drafts].sort((a, b) => (b.tage ?? 0) - (a.tage ?? 0)).slice(0, MAX_DRAFTS), // Schwelle prüft mycel
     conflicts: includeConflicts ? conflicts.slice(0, MAX_CONFLICTS) : [],
     openDue,
+    openActive,
     legacyOpen,
     denied,
     ideas: await collectIdeas({ index, search, entries, lastRun }),
@@ -130,6 +137,9 @@ export function renderPackage(pkg) {
   if (pkg.clusters.length) out.push('', '## Cluster (gleiche Wiki-Seite als nächster Nachbar)', ...pkg.clusters.map((c) => bullet(c.join(', '))));
   if (pkg.drafts.length) out.push('', '## Entwürfe ohne Entscheidung', ...pkg.drafts.map((d) => bullet(`${d.page} (${d.tage ?? '?'} Tage)`)));
   if (pkg.conflicts.length) out.push('', '## Widersprüche', ...pkg.conflicts.map((c) => bullet(`${c.page}${c.other ? ` ↔ ${c.other}` : ''}${c.vorschlag ? ` – ${c.vorschlag}` : ''}`)));
+  const due = new Set(pkg.openDue.map((o) => o.id));
+  const active = (pkg.openActive ?? []).filter((o) => !due.has(o.id)); // fällige stehen unten
+  if (active.length) out.push('', '## Noch offene Punkte – erledigt einer davon sich durch einen Eintrag?', ...active.map((o) => bullet(`${o.id}: ${o.text} (${o.day})`)));
   if (pkg.openDue.length) out.push('', '## Fällige offene Punkte', ...pkg.openDue.map((o) => bullet(`${o.id}: ${o.text} (${o.day})`)));
   if (pkg.legacyOpen.length) out.push('', '## Altbestand offener Punkte', ...pkg.legacyOpen.map((o) => bullet(`${o.id}: ${o.text} (${o.day})`)));
   if (pkg.ideas.length) {

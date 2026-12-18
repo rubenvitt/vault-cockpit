@@ -640,7 +640,8 @@ test('paths with deny terms are hidden in every report section', async () => {
 test('offen_erledigt outside the package is ignored', async () => {
   journal();
   const item = (id, day, text) => ({ id, entryId: id.split('#')[0], sphere: 'privat', day, text, status: 'offen' });
-  const notDue = item('privat/2026-12-10/s7/09:00#o0', '2026-12-10', 'Noch nicht fällig');
+  // Schon gemeldet: steht nicht mehr im Paket (der Abgleich läuft nur über Punkte mit Status offen).
+  const notDue = { ...item('privat/2026-12-10/s7/09:00#o0', '2026-12-10', 'Schon gemeldet'), status: 'gemeldet' };
   const dueA = item('privat/2026-12-01/s8/09:00#o0', '2026-12-01', 'Punkt A');
   const dueB = item('privat/2026-12-01/s8/09:00#o1', '2026-12-01', 'Punkt B');
   const dueC = item('privat/2026-12-01/s8/09:00#o2', '2026-12-01', 'Punkt C');
@@ -657,7 +658,7 @@ test('offen_erledigt outside the package is ignored', async () => {
   const traum = make();
   await traum.runNow();
   const byId = Object.fromEntries(state.openItems().map((o) => [o.id, o]));
-  assert.equal(byId[notDue.id].status, 'offen', 'nicht im Paket: bleibt offen');
+  assert.equal(byId[notDue.id].status, 'gemeldet', 'nicht im Paket: bleibt unverändert');
   assert.equal(byId[dueA.id].status, 'erledigt');
   assert.equal(byId[dueA.id].by, MASKED, 'durch mit Deny-Begriff maskiert');
   assert.equal(byId[dueB.id].status, 'erledigt');
@@ -921,4 +922,37 @@ test('traum tools exclude vault_graph', async () => {
   assert.doesNotMatch(traum.SYSTEM, /vault_graph/);
   assert.equal(graphCall.isError, true);
   assert.doesNotMatch(JSON.stringify(graphCall), /Geheimkunde/);
+});
+
+const openPoint = (id, day, text, status = 'offen') => ({ id, entryId: id.split('#')[0], sphere: 'privat', day, text, status });
+
+test('open point resolved by a later entry before it is due', async () => {
+  journal();
+  const young = openPoint('privat/2026-12-10/s7/09:00#o0', '2026-12-10', 'Doku für Loops schreiben');
+  state.upsertOpen([young]);
+  agentRun = async (job) => {
+    assert.match(job.input, /## Noch offene Punkte[^\n]*\n(- .*\n)*- privat\/2026-12-10\/s7\/09:00#o0: Doku für Loops schreiben/);
+    return result({ verarbeitet: [ID], offen_erledigt: [{ id: young.id, durch: ID }] });
+  };
+  await make().runNow();
+  const byId = Object.fromEntries(state.openItems().map((o) => [o.id, o]));
+  assert.equal(byId[young.id].status, 'erledigt', 'abgeglichen, obwohl erst 8 Tage alt');
+  assert.match(read(REPORT), /1 Offen-Punkte erledigt/);
+  assert.doesNotMatch(read(REPORT), /Seit über 14 Tagen offen/);
+});
+
+test('report lists only due open points still open after reconciliation', async () => {
+  journal();
+  const dueA = openPoint('privat/2026-12-01/s8/09:00#o0', '2026-12-01', 'Punkt A');
+  const dueB = openPoint('privat/2026-12-01/s8/09:00#o1', '2026-12-01', 'Punkt B');
+  const young = openPoint('privat/2026-12-10/s7/09:00#o0', '2026-12-10', 'Junger Punkt');
+  state.upsertOpen([dueA, dueB, young]);
+  agentRun = async () => result({ verarbeitet: [ID], offen_erledigt: [{ id: dueA.id, durch: ID }] });
+  await make().runNow();
+  const report = read(REPORT);
+  assert.match(report, /## ⏳ Seit über 14 Tagen offen\n- 01\.12\. · Punkt B\n/);
+  assert.doesNotMatch(report, /Punkt A|Junger Punkt/);
+  const byId = Object.fromEntries(state.openItems().map((o) => [o.id, o]));
+  assert.equal(byId[dueB.id].status, 'gemeldet');
+  assert.equal(byId[young.id].status, 'offen', 'noch nicht fällig: weder gemeldet noch erledigt');
 });
