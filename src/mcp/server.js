@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { readNote, MAX_RESULT_CHARS } from './read.js';
 import { hybridSearch } from '../semantic/search.js';
+import { posix } from 'node:path';
 import { moveNote } from './move.js';
 
 const ok = (data) => ({
@@ -59,8 +60,21 @@ export function createVaultMcpHandler({
   allowSensitive = true,
   // Dokumente (src/dokumente/service.js); ohne gibt es keine dokument_*-Werkzeuge (etwa beim Agenten des Cockpits).
   documents = null,
+  // true: Werkzeug vault_create (Traum-Agent, src/traum/guard.js); der übergebene editor prüft Ordner und Inhalt.
+  allowCreate = false,
+  // Pfad-Präfixe, die kein Lesewerkzeug zeigt, etwa ['_System/journal/'] für den Traum-Agenten.
+  denyPaths = [],
 }) {
   const sensitive = (v) => allowSensitive && v === true;
+  // Groß/klein egal, `./`, `//` und `..` normalisiert; ein Ordner ohne Schrägstrich am Ende zählt mit.
+  const deniedPrefixes = denyPaths.map((d) => d.toLowerCase());
+  const isDenied = (p) => {
+    if (!deniedPrefixes.length || p == null) return false;
+    const norm = `${posix.normalize(String(p).replace(/\\/g, '/')).replace(/^(\.\/|\/)+/, '').replace(/\/+$/, '')}/`.toLowerCase();
+    return deniedPrefixes.some((d) => norm.startsWith(d));
+  };
+  const deniedFail = (p) => fail(`"${p}" ist für diesen Zugang gesperrt.`);
+  const allowedRows = (rows) => (deniedPrefixes.length ? rows.filter((r) => !isDenied(r.path)) : rows);
   return createMcpHandler((ctx) => {
     // Index oder Funktion, die den aktuellen liefert (Einstellungen → Embeddings); pro Request neu.
     const semantic = typeof semanticOrGetter === 'function' ? semanticOrGetter() : semanticOrGetter;
@@ -101,6 +115,7 @@ export function createVaultMcpHandler({
         annotations: READ_ONLY,
       },
       read(async (args) => {
+        if (isDenied(args.folder)) return deniedFail(args.folder);
         const filters = {
           include: args.include_readwise ? ['core', 'readwise'] : ['core'],
           includeSensitive: sensitive(args.include_sensitive),
@@ -117,7 +132,7 @@ export function createVaultMcpHandler({
             mode,
             total: res.total,
             has_more: res.hasMore,
-            results: res.results.map((r) => ({
+            results: allowedRows(res.results).map((r) => ({
               path: r.path,
               title: r.title,
               type: r.type,
@@ -134,7 +149,7 @@ export function createVaultMcpHandler({
           total: res.total,
           has_more: res.hasMore,
           ...(res.degraded ? { degraded: res.degraded } : {}),
-          results: res.results,
+          results: allowedRows(res.results),
         });
       }),
     );
@@ -155,12 +170,13 @@ export function createVaultMcpHandler({
         annotations: READ_ONLY,
       },
       read(async (args) => {
+        if (isDenied(args.path)) return deniedFail(args.path);
         if (!semantic) return fail('Die semantische Suche ist auf dem Server nicht eingerichtet (Cockpit → Einstellungen → Embeddings).');
         const allowed = index.filterPaths({ includeSensitive: sensitive(args.include_sensitive) });
         if (!allowed.has(args.path)) return fail(`Notiz "${args.path}" wurde nicht gefunden.`);
         const limit = args.limit ?? 10;
         const linked = new Set([...index.outgoingLinks(args.path), ...index.backlinks(args.path)].map((n) => n.path));
-        const hits = semantic.similarTo(args.path, { limit: limit + (args.unlinked_only ? linked.size : 0), allow: (p) => allowed.has(p) });
+        const hits = semantic.similarTo(args.path, { limit: limit + (args.unlinked_only ? linked.size : 0), allow: (p) => allowed.has(p) && !isDenied(p) });
         if (!hits) return fail(`Für "${args.path}" gibt es noch keine Embeddings. Der Abgleich läuft im Hintergrund, Stand in vault_stats.`);
         const picked = hits.filter((h) => !args.unlinked_only || !linked.has(h.path)).slice(0, limit);
         const meta = index.describe(picked.map((h) => h.path));
@@ -194,6 +210,7 @@ export function createVaultMcpHandler({
         annotations: READ_ONLY,
       },
       read(async (args) => {
+        if (isDenied(args.path)) return deniedFail(args.path);
         if (!graph) return fail('Der Graph ist auf dem Server nicht eingerichtet.');
         const g = await graph.around(args.path, {
           depth: args.depth ?? 1,
@@ -201,7 +218,10 @@ export function createVaultMcpHandler({
           includeSensitive: sensitive(args.include_sensitive),
         });
         if (!g) return fail(`Notiz "${args.path}" wurde nicht gefunden.`);
-        return ok(g);
+        if (!deniedPrefixes.length) return ok(g);
+        const nodes = g.nodes.filter((n) => !isDenied(n.path));
+        const ids = new Set(nodes.map((n) => n.id));
+        return ok({ ...g, nodes, edges: g.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) });
       }),
     );
 
@@ -220,6 +240,7 @@ export function createVaultMcpHandler({
         annotations: READ_ONLY,
       },
       read(async (args) => {
+        if (isDenied(args.path)) return deniedFail(args.path);
         const note = readNote(index, args.path, {
           offset: args.offset ?? 0,
           allowSensitive: sensitive(args.allow_sensitive),
@@ -247,7 +268,11 @@ export function createVaultMcpHandler({
         },
         annotations: READ_ONLY,
       },
-      read(async (args) => ok({ folder: args.folder ?? '', entries: index.listFolder(args.folder ?? '', { limit: args.limit ?? 100 }) })),
+      read(async (args) => {
+        if (isDenied(args.folder)) return deniedFail(args.folder);
+        // shortcut: gefiltert wird nach dem Limit, eine Liste kann also kürzer ausfallen; reicht für den Traum-Agenten.
+        return ok({ folder: args.folder ?? '', entries: allowedRows(index.listFolder(args.folder ?? '', { limit: args.limit ?? 100 })) });
+      }),
     );
 
     server.registerTool(
@@ -261,8 +286,9 @@ export function createVaultMcpHandler({
         annotations: READ_ONLY,
       },
       read(async (args) => {
+        if (isDenied(args.path)) return deniedFail(args.path);
         if (!index.getNote(args.path)) return fail(`Notiz "${args.path}" wurde nicht gefunden.`);
-        return ok({ path: args.path, backlinks: index.backlinks(args.path), outgoing: index.outgoingLinks(args.path) });
+        return ok({ path: args.path, backlinks: allowedRows(index.backlinks(args.path)), outgoing: allowedRows(index.outgoingLinks(args.path)) });
       }),
     );
 
@@ -371,6 +397,25 @@ export function createVaultMcpHandler({
       },
       edit((args) => editor.append({ path: args.path, text: args.text, heading: args.heading ?? null })),
     );
+
+    if (allowCreate) {
+      server.registerTool(
+        'vault_create',
+        {
+          title: 'Neue Notiz anlegen',
+          description:
+            'Legt eine neue Notiz in einem Ordner an. Eine vorhandene Notiz wird nie überschrieben. ' +
+            'content ist der vollständige Markdown-Text inklusive Frontmatter.',
+          inputSchema: {
+            folder: z.string().describe('Zielordner relativ zur Vault-Wurzel, z.B. "wiki/concepts".'),
+            name: z.string().describe('Dateiname ohne Ordner, z.B. "Backpressure"; ".md" wird ergänzt.'),
+            content: z.string().describe('Inhalt der Notiz als Markdown, mit Frontmatter.'),
+          },
+          annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        },
+        edit((args) => editor.create({ folder: args.folder, name: args.name, content: args.content }), 'Die Notiz wurde nicht angelegt'),
+      );
+    }
 
     if (journal) {
       server.registerTool(

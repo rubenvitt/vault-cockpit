@@ -85,7 +85,7 @@ const SCHEMA = {
 const oneLine = (v, max = 300) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const stemOf = (path) => String(path).split('/').pop().replace(/\.md$/i, '');
 const list = (v) => (Array.isArray(v) ? v : []);
-const relationList = (v) => [v ?? []].flat().filter((x) => x != null && String(x).trim()).map((x) => String(x).trim());
+export const relationList = (v) => [v ?? []].flat().filter((x) => x != null && String(x).trim()).map((x) => String(x).trim());
 
 /**
  * Editor für den Agenten: nur bestehende Seiten unter `wiki/` (ohne Log und Index,
