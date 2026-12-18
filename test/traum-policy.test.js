@@ -40,3 +40,32 @@ test('drops entry with denied term in title, context, bullets or insights', () =
     assert.equal(filterWorkEntry(entry(over), rules), null);
   }
 });
+
+test('empty policy throws', () => {
+  assert.throws(() => parsePolicy(''), /keine Deny-Begriffe/);
+  assert.throws(() => parsePolicy('## Deny-Begriffe (x)\n\n , \n'), /keine Deny-Begriffe/);
+});
+
+test('renamed deny heading throws', () => {
+  assert.throws(() => parsePolicy(md.replace('Deny-Begriffe', 'Sperrbegriffe')), /keine Deny-Begriffe/);
+});
+
+test('entry with null fields is filtered without throwing', () => {
+  const out = filterWorkEntry(entry({ title: null, context: undefined, bullets: null, insights: undefined, open: null }), { terms: ['null', 'undefined'], patterns: [] });
+  assert.equal(out.project, null);
+});
+
+test('matches across case of ß and ss', () => {
+  assert.equal(deniedTerm('STRASSE', { terms: ['Straße'], patterns: [] }), 'Straße');
+  assert.equal(deniedTerm('straße', { terms: ['Strasse'], patterns: [] }), 'Strasse');
+});
+
+test('matches NFD text against NFC term', () => {
+  assert.equal(deniedTerm('Mu\u0308ller', { terms: ['M\u00fcller'], patterns: [] }), 'M\u00fcller');
+});
+
+test('matches multi-word term across newline or double space', () => {
+  const r = { terms: ['Musterkunde GmbH'], patterns: [] };
+  assert.equal(deniedTerm('Musterkunde\nGmbH', r), 'Musterkunde GmbH');
+  assert.equal(deniedTerm('musterkunde  gmbh', r), 'Musterkunde GmbH');
+});
