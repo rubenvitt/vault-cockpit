@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { renderReport, renderLegacy, unseenReports, markSeen } from '../src/traum/report.js';
 
 const ch = (art, n = 1) => Array.from({ length: n }, (_, i) => ({ path: `wiki/concepts/${art}-${i}.md`, art, grund: `Grund ${art}` }));
@@ -167,4 +170,17 @@ test('report without before-states has no undo line', () => {
   const r = renderReport({ ...base, result: null, undo: false });
   assert.ok(!r.includes('Rückgängig'));
   assert.ok(renderReport({ ...base, result: null }).includes('↩️ Rückgängig'), 'Standard bleibt mit Zeile');
+});
+
+test('markSeen fallback only for reports unknown to the index', () => {
+  const root = mkdtempSync(join(tmpdir(), 'vc-ms-'));
+  mkdirSync(join(root, '_System/traeume'), { recursive: true });
+  const file = join(root, '_System/traeume/2026-12-18.md');
+  writeFileSync(file, '---\ntype: traum\ngesehen: null\n---\n# T\n');
+  const path = '_System/traeume/2026-12-18.md';
+  const refuse = (m) => ({ setFrontmatter: () => { throw new Error(m); } });
+  assert.throws(() => markSeen(refuse('"x" liegt in einem vertraulichen Ordner und kann nicht bearbeitet werden.'), path, '2026-12-19', { vaultPath: root }), /vertraulich/);
+  assert.match(readFileSync(file, 'utf8'), /gesehen: null/);
+  markSeen(refuse('Notiz "x" wurde nicht gefunden.'), path, '2026-12-19', { vaultPath: root });
+  assert.match(readFileSync(file, 'utf8'), /gesehen: 2026-12-19\n---\n# T/);
 });

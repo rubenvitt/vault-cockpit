@@ -620,8 +620,8 @@ export function createTraum({
 
   /** Ergebnis des Rückgängig als ein Worklog-Schritt des Laufs; die Flash-Meldung der Seite nennt nur wenige Dateien. */
   function noteUndo(runId, r) {
-    const steps = worklog(runId);
-    if (!Array.isArray(steps)) return;
+    if (!RUN_ID.test(String(runId))) return;
+    const steps = worklog(runId) ?? [];
     const skipped = r.skipped.map((s) => `${maskName(s.path)} (${maskText(s.reason)})`);
     const text = `Rückgängig: ${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}` : ''}`;
     steps.push({ at: now().toISOString(), kind: 'schritt', items: [], text });

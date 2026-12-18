@@ -1,6 +1,6 @@
 /** Morgenbericht des Traums, Altbestand-Liste und „gesehen“-Verwaltung. */
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, writeFileSync, lstatSync, realpathSync, openSync, closeSync, constants } from 'node:fs';
+import { join, sep } from 'node:path';
 import { parseNote } from '../vault/markdown.js';
 
 const DIR = '_System/traeume';
@@ -107,6 +107,35 @@ export function renderLegacy(items, existing = '') {
 
 const REPORT = new RegExp(`^${DIR}/(\\d{4}-\\d{2}-\\d{2})(?:-\\d+)?\\.md$`);
 
+/** Absoluter Pfad eines Berichts, nur wenn er eine echte Datei (kein Symlink) im Vault ist; sonst null. */
+function safeFile(vaultPath, path) {
+  try {
+    const abs = join(vaultPath, path);
+    const real = realpathSync(abs);
+    const root = realpathSync(vaultPath);
+    return lstatSync(abs).isFile() && real.startsWith(root + sep) ? abs : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Text eines Berichts von der Platte; null bei Symlink, fremdem Ziel oder Fehler. */
+export function readReport(vaultPath, path) {
+  if (!REPORT.test(path)) return null;
+  const abs = safeFile(vaultPath, path);
+  if (!abs) return null;
+  try {
+    const fd = openSync(abs, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      return readFileSync(fd, 'utf8');
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
 const bareName = (path) => path.slice(DIR.length + 1, -3);
 const isUnseen = (fm) => fm.type === 'traum' && (fm.gesehen == null || String(fm.gesehen).trim() === '');
 
@@ -124,14 +153,9 @@ export function listReports(index, { vaultPath } = {}) {
     } catch {
       /* noch kein Bericht */
     }
-    found = names.map((f) => `${DIR}/${f}`).filter((p) => REPORT.test(p)).map((path) => {
-      let frontmatter = {};
-      try {
-        frontmatter = parseNote(readFileSync(join(vaultPath, path), 'utf8')).frontmatter ?? {};
-      } catch {
-        /* unlesbar: bleibt ohne Frontmatter, also kein Bericht */
-      }
-      return { path, frontmatter };
+    found = names.map((f) => `${DIR}/${f}`).filter((p) => REPORT.test(p)).flatMap((path) => {
+      const text = readReport(vaultPath, path);
+      return text == null ? [] : [{ path, frontmatter: parseNote(text).frontmatter ?? {} }];
     });
   } else {
     found = index.listFolder(DIR, { limit: 1_000_000 }).filter(({ path }) => REPORT.test(path)).map(({ path }) => ({ path, frontmatter: index.getNote(path)?.frontmatter ?? {} }));
@@ -159,13 +183,19 @@ export function markSeen(editor, path, day, { vaultPath } = {}) {
   try {
     return editor.setFrontmatter({ path, set: { gesehen: day } });
   } catch (err) {
-    if (!vaultPath) throw err;
-    const file = join(vaultPath, path);
-    const text = readFileSync(file, 'utf8');
-    const m = /^---\r?\n([^]*?)\r?\n---(?=\r?\n|$)/.exec(text);
+    // Nur „dem Index unbekannt“ (Policy-Ausschluss); vertraulich/importiert bleibt abgelehnt.
+    if (!vaultPath || !/nicht gefunden/.test(err.message)) throw err;
+    const abs = safeFile(vaultPath, path);
+    const text = abs && readReport(vaultPath, path);
+    const m = text && /^---\r?\n([^]*?)\r?\n---(?=\r?\n|$)/.exec(text);
     if (!m) throw err;
     const fm = /^gesehen:.*$/m.test(m[1]) ? m[1].replace(/^gesehen:.*$/m, `gesehen: ${day}`) : `${m[1]}\ngesehen: ${day}`;
-    writeFileSync(file, `---\n${fm}\n---${text.slice(m[0].length)}`);
+    const fd = openSync(abs, constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW);
+    try {
+      writeFileSync(fd, `---\n${fm}\n---${text.slice(m[0].length)}`);
+    } finally {
+      closeSync(fd);
+    }
     return { path, changed: true };
   }
 }

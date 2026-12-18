@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/http/app.js';
@@ -284,5 +284,16 @@ test('report detail without a session redirects to login', async () => {
     const res = await call('/traeume/2026-12-17', { headers: { cookie: '' } });
     assert.equal(res.status, 303);
     assert.match(res.headers.get('location'), /login|anmelden/);
+  });
+});
+
+test('symlinked report is neither listed nor shown nor written', async () => {
+  await withTraum(async ({ call, page, root }) => {
+    const outside = join(mkdtempSync(join(tmpdir(), 'vc-out-')), 'x.md');
+    writeFileSync(outside, report('2026-12-20-0330'));
+    symlinkSync(outside, join(root, '_System/traeume/2026-12-20.md'));
+    assert.doesNotMatch(await page(), /2026-12-20"/);
+    assert.equal((await call('/traeume/2026-12-20')).status, 404);
+    assert.match(readFileSync(outside, 'utf8'), /gesehen: null/);
   });
 });

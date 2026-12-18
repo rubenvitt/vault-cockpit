@@ -436,9 +436,23 @@ test('undo notes the full masked skipped list in the run worklog; maskText hides
   writeFileSync(join(root, LOOPS), 'von Hand geändert\n');
   traum.undo(RUN);
   const last = traum.worklog(RUN).at(-1).text;
+  assert.ok(last);
   assert.match(last, /^Rückgängig: 0 wiederhergestellt, 0 entfernt, 1 übersprungen: .*seitdem geändert/);
   assert.equal(traum.maskText("ENOENT: open '/vault/wiki/ACME-Kunde.md'"), '(ausgeblendet: Datenschutz-Treffer)');
   assert.equal(traum.maskText('seitdem geändert'), 'seitdem geändert');
+});
+
+test('undo creates the worklog when none exists yet', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make();
+  await traum.runNow();
+  rmSync(join(dataDir, 'worklog', `${RUN}.json`), { force: true });
+  traum.undo(RUN);
+  assert.match(traum.worklog(RUN).at(-1).text, /^Rückgängig:/);
 });
 
 test('restart during a run leaves an aborted report and no leak', async () => {
