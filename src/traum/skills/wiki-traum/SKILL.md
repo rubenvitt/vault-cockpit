@@ -96,6 +96,8 @@ Exakt nach dem Schema:
 - `aenderungen`: je geänderter Datei `path`, `art` und `grund` (ein Satz).
 - `verarbeitet`: **jede Eintrags-ID, über die du entschieden hast**, auch wenn
   die Entscheidung „nichts zu tun“ war. Was hier fehlt, kommt morgen wieder.
+  Ein Eintrag, dessen Änderung der Wächter abgelehnt hat (z. B. Seitenlimit),
+  gehört nicht in `verarbeitet`.
 - `verworfen`: Eintrags-IDs, die du bewusst verwirfst, mit Grund.
 - `offen_erledigt`: `{ id, durch }` je erledigtem offenen Punkt.
 - `ideen`: höchstens 2, je `path` und `grund`.

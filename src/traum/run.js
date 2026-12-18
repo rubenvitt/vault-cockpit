@@ -35,7 +35,8 @@ const LEGACY = 'altbestand-offen';
 const IDEA = /^00-inbox\/Ideen\/[^/]+\.md$/;
 const RUN_ID = /^\d{4}-\d{2}-\d{2}-\d{4}$/;
 const MAX_IDEAS = 2;
-const READ_TOOLS = ['vault_read', 'vault_search', 'vault_links', 'vault_list', 'vault_similar', 'vault_graph'];
+// Kein vault_graph: Termin- und Aufgaben-Knoten ohne `path` kämen am denyPaths-Filter vorbei.
+const READ_TOOLS = ['vault_read', 'vault_search', 'vault_links', 'vault_list', 'vault_similar'];
 const EDIT_TOOLS = ['vault_edit', 'vault_append', 'vault_set_frontmatter', 'vault_create'];
 const HIDDEN = '(ausgeblendet: Datenschutz-Treffer)';
 const OPEN_HIDDEN = '(Inhalt ausgeblendet: Datenschutz)';
@@ -237,7 +238,7 @@ export function createTraum({
     // Die Sperren stehen hier, nicht beim Aufrufer: kein Journal, keine vertraulichen Ordner, keine Dokumente, kein Capture.
     const handler = mcp({
       editor: guarded, verifyToken: (t) => (t === token ? principal : null),
-      allowCreate: true, allowSensitive: false, denyPaths: [SYSTEM_DIR], journal: null, documents: null, capture: null,
+      allowCreate: true, allowSensitive: false, denyPaths: [SYSTEM_DIR], journal: null, documents: null, capture: null, graph: null,
     });
     const server = await startLoopback(handler, token, logger);
     try {

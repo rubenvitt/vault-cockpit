@@ -536,7 +536,8 @@ const DATA_DIR = dirname(COCKPIT_SETTINGS_FILE);
 // (90 Tage). Die nächtliche Uhr wie beim Ingest, mit eigener Datei. Ein beschädigter
 // Zustand schaltet nur den Traum ab, nicht das Cockpit.
 const TRAUM_DIR = join(DATA_DIR, 'traum');
-const traumClaude = createClaudeWriter({ model: () => cockpitSettings.get().traum.model });
+// 45 Minuten: ein Traum mit vollem Paket braucht länger als die 15 Minuten der anderen Agenten.
+const traumClaude = createClaudeWriter({ model: () => cockpitSettings.get().traum.model, timeoutMs: 45 * 60_000 });
 let traum = null;
 try {
   // Ein Indexfehler darf ein gelungenes Zurücksetzen nicht zum Fehlschlag machen; der nächste Indexlauf holt es nach.

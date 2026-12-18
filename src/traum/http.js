@@ -60,7 +60,7 @@ ${inner}
     const when = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' }) : '–');
     const fields = () => hidden({ csrf: ctx.write.csrf, back: ctx.write.back });
     const st = traum.status();
-    
+
     const blocked = st.blocked
       ? `<section class="traum-sperre" role="alert">
   <h2>Der Traum ist gesperrt</h2>
