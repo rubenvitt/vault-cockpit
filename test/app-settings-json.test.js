@@ -269,6 +269,18 @@ test('Einstellungen als JSON: Felder, Stände, Kalender, Tokens, Kurzbefehle, Si
   );
 });
 
+test('Traum-Einstellungen überstehen den Weg über die Einstellungs-Route', async () => {
+  await withSettingsApp(async ({ post, settings }) => {
+    settings.save(FULL);
+    assert.equal((await post('/api/einstellungen', { 'traum.nightly': 'an', 'traum.hour': '6', 'traum.quota': '10', 'traum.maxPages': '12', 'traum.conflicts': 'an', 'traum.model': 'opus' })).status, 200);
+    assert.deepEqual(settings.stored().traum, { nightly: true, hour: 6, model: 'opus', quota: 10, maxPages: 12, conflicts: true });
+    // Ein anderes Feld lässt Traum stehen.
+    await post('/api/einstellungen', { tz: 'UTC' });
+    assert.equal(settings.stored().traum.hour, 6);
+    assert.equal((await post('/api/einstellungen', { 'traum.hour': '24' })).status, 400);
+  });
+});
+
 test('Einstellungen speichern: einzelne Felder, Geheimnisse bleiben, löschen nur mit Haken, Kalender anlegen und entfernen', async () => {
   await withSettingsApp(async ({ post, settings }) => {
     settings.save(FULL);
@@ -424,6 +436,7 @@ test('traum defaults off at 5', () => {
   assert.equal(f.get('traum.nightly'), 'an');
   assert.equal(mergeSettingsForm(settings.stored(), new URLSearchParams({ tz: 'UTC' })).get('traum.hour'), '6');
   assert.equal(settings.get().traum.conflicts, true);
+  assert.deepEqual(settings.get().traum, { nightly: true, hour: 6, model: 'sonnet', quota: 40, maxPages: 30, conflicts: true });
 });
 
 test('Überall abmelden als JSON: Browser-Sitzungen enden, der Geräte-Token gilt weiter', async () => {

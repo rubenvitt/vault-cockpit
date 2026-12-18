@@ -848,6 +848,24 @@ ${backupHint(backup)}
       <option value="aus"${stored.ingest?.agent === false ? ' selected' : ''}>aus</option>
     </select></label>
   </div>
+  <h3>Traum</h3>
+  <p class="meta">Nachts konsolidiert Claude das Journal ins Wiki, sichert jede Änderung und legt einen Bericht unter <code>_System/traeume</code> ab. Braucht <code>CLAUDE_CODE_OAUTH_TOKEN</code> wie die Folgen.</p>
+  <div class="grid">
+    <label>Traum nachts ausführen<select name="traum.nightly">
+      <option value=""${stored.traum?.nightly == null ? ' selected' : ''}>Standard (${(d.traumNightly ?? false) ? 'an' : 'aus'})</option>
+      <option value="an"${stored.traum?.nightly === true ? ' selected' : ''}>an</option>
+      <option value="aus"${stored.traum?.nightly === false ? ' selected' : ''}>aus</option>
+    </select></label>
+    <label><span>Uhrzeit <span class="hint">volle Stunde, 0–23</span></span><input name="traum.hour" inputmode="numeric" value="${esc(stored.traum?.hour ?? '')}" placeholder="${esc(d.traumHour ?? 5)}"></label>
+    <label><span>Modell <span class="hint">sonnet schont das Abo</span></span><input name="traum.model" value="${esc(stored.traum?.model ?? '')}" placeholder="${esc(d.traumModel ?? 'sonnet')}"></label>
+    <label><span>Rückstau je Nacht <span class="hint">Journal-Einträge, 1–200</span></span><input name="traum.quota" inputmode="numeric" value="${esc(stored.traum?.quota ?? '')}" placeholder="${esc(d.traumQuota ?? 40)}"></label>
+    <label><span>Höchstens Seiten je Lauf <span class="hint">1–100</span></span><input name="traum.maxPages" inputmode="numeric" value="${esc(stored.traum?.maxPages ?? '')}" placeholder="${esc(d.traumMaxPages ?? 30)}"></label>
+    <label><span>Widersprüche bearbeiten <span class="hint">erst einschalten, wenn das neue mycel.py im Image ist</span></span><select name="traum.conflicts">
+      <option value=""${stored.traum?.conflicts == null ? ' selected' : ''}>Standard (${(d.traumConflicts ?? false) ? 'an' : 'aus'})</option>
+      <option value="an"${stored.traum?.conflicts === true ? ' selected' : ''}>an</option>
+      <option value="aus"${stored.traum?.conflicts === false ? ' selected' : ''}>aus</option>
+    </select></label>
+  </div>
   <h3>Eingang vorsortieren</h3>
   <p class="meta">${esc(JEV_INTRO)}</p>
   <div class="grid">
