@@ -92,6 +92,14 @@ const openItem = (o, rules) => (!rules || deniedTerm(o.text, rules)
   ? { ...o, text: `${OPEN_HIDDEN} · Nr. ${createHash('sha256').update(String(o.id)).digest('hex').slice(0, 6)}` }
   : o);
 
+/** Log-Zusatz: Datenschutz- und Secret-Rücksetzer getrennt gezählt. */
+function resetNote(stats) {
+  const secrets = stats.secretZurueckgesetzt?.length ?? 0;
+  const deny = stats.zurueckgesetzt.length - secrets;
+  const parts = [deny && `${deny} wegen Datenschutz`, secrets && `${secrets} wegen Secrets`].filter(Boolean);
+  return parts.length ? `, ${parts.join(', ')} zurückgesetzt` : '';
+}
+
 /** Bericht rendern; vorher läuft jeder Pfad und jeder offene Punkt durch die Maskierung. */
 function renderMasked({ result, stats, ...rest }, rules) {
   const hide = (items) => items?.map((x) => ({ ...x, path: hideName(x.path, rules) }));
@@ -101,6 +109,7 @@ function renderMasked({ result, stats, ...rest }, rules) {
     stats: {
       ...stats,
       zurueckgesetzt: (stats.zurueckgesetzt ?? []).map((p) => hideName(p, rules)),
+      secretZurueckgesetzt: (stats.secretZurueckgesetzt ?? []).map((p) => hideName(p, rules)),
       openDue: (stats.openDue ?? []).map((o) => openItem(o, rules)),
     },
   });
@@ -418,9 +427,13 @@ export function createTraum({
           stats.zurueckgesetzt = reset;
           // Zurücksetzen gescheitert: Markierung bleibt, der nächste Start (recover) versucht es erneut.
           if (errors.length) keepMarker = true;
-          if (errors.length) throw new Error([agentError?.message, ...errors].filter(Boolean).join('; '));
+          if (errors.length) {
+            stats.secretScanFailed = true; // der Secret-Scan läuft nach einem Abbruch hier nicht mehr
+            throw new Error([agentError?.message, ...errors].filter(Boolean).join('; '));
+          }
           const secret = await secretScan(runId, [...guarded.touched].filter((p) => !reset.includes(p)), steps, stats);
           stats.zurueckgesetzt = [...reset, ...secret.reset];
+          stats.secretZurueckgesetzt = secret.reset;
           if (secret.errors.length) keepMarker = true;
           if (secret.errors.length) throw new Error([agentError?.message, ...secret.errors].filter(Boolean).join('; '));
           for (const p of guarded.touched) {
@@ -472,7 +485,7 @@ export function createTraum({
           log([
             `## [${day}] traum (cockpit) | ${oneLine(result.zusammenfassung, 200) || 'ohne Zusammenfassung'}`,
             `- Lauf: ${runId}`,
-            `- Seiten: ${pages} geändert${stats.zurueckgesetzt.length ? `, ${stats.zurueckgesetzt.length} wegen Datenschutz zurückgesetzt` : ''}`,
+            `- Seiten: ${pages} geändert${resetNote(stats)}`,
             `- Einträge: ${done.length} entschieden, ${pkg.denied.length} per Policy verworfen, Rückstau ${pkg.stats.pendingBacklog}`,
           ].join('\n'));
         } catch (err) {
@@ -569,6 +582,7 @@ export function createTraum({
         stats.zurueckgesetzt = reset;
         gone = errors.some(missing);
         const real = gone ? errors.filter((e) => !missing(e)) : errors;
+        stats.secretScanFailed = true; // recover führt keinen Secret-Scan aus
         reasons.push(...real.map((e) => mask(e, rules, 500)));
         retry = real.length > 0;
       } else {
@@ -758,7 +772,8 @@ export function createTraum({
       return agentLock.run(async () => {
         busy(); // ein Lauf kann gestartet sein, während Rückgängig auf die Sperre wartete
         const result = snapshots.restore(runId);
-        result.reopened = reopenRun(runId);
+        // Wie restoredAt: nach einem fehlgeschlagenen Restore nichts wieder öffnen, die Aufzeichnung bleibt für den nächsten Versuch.
+        result.reopened = result.skipped.some((x) => x.reason.startsWith('Fehler: ')) ? 0 : reopenRun(runId);
         noteUndo(runId, result);
         if (result.restored.length || result.removed.length) {
           try {

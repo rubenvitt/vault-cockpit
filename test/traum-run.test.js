@@ -1008,7 +1008,8 @@ test('secret scan hit is rolled back and reported without match text', async () 
   assert.deepEqual(Object.keys(manifest().files), []);
   assert.match(r.failed, /45 Minuten/);
   const report = read(REPORT);
-  assert.match(report, /2 Seiten wegen Datenschutz-Treffer zurückgesetzt: \[\[fremd\]\], \[\[loops\]\]/);
+  assert.match(report, /1 Seiten wegen Datenschutz-Treffer zurückgesetzt: \[\[fremd\]\]/);
+  assert.match(report, /1 Seiten wegen Secret-Treffer zurückgesetzt: \[\[loops\]\]/);
   assert.doesNotMatch(report + JSON.stringify(traum.worklog(RUN)), /sk-ant/);
 });
 
@@ -1093,4 +1094,53 @@ test('undo and clearBlock wait for the agent lock', async () => {
   }
   assert.deepEqual((await undo).restored, [LOOPS]);
   assert.deepEqual(await clear, { cleared: false });
+});
+
+test('undo with a failed restore reopens nothing and keeps the run state; a retry reopens', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  await make().runNow();
+  const runState = join(dataDir, 'runs-state', `${RUN}.json`);
+  assert.equal(existsSync(runState), true);
+  let broken = true;
+  const flaky = {
+    ...snapshots,
+    restore: (id) => (broken ? { restored: [], removed: [], skipped: [{ path: LOOPS, reason: 'Fehler: Platte voll' }] } : snapshots.restore(id)),
+  };
+  const traum = make({ snapshots: flaky });
+  const first = await traum.undo(RUN);
+  assert.equal(first.reopened, 0);
+  assert.match(state.done(ID), /^[0-9a-f]{64}$/, 'Eintrag bleibt erledigt');
+  assert.equal(existsSync(runState), true, 'Aufzeichnung bleibt für den nächsten Versuch');
+  broken = false;
+  assert.equal((await traum.undo(RUN)).reopened, 1);
+  assert.equal(state.done(ID), null);
+  assert.equal(existsSync(runState), false);
+});
+
+test('report warns that the secret scan did not run when the deny scan revert throws', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- ACME', heading: 'Quellen' });
+    return result({ verarbeitet: [ID] });
+  };
+  await make({ snapshots: { ...snapshots, revertFile: () => { throw new Error('Platte voll'); } } }).runNow();
+  assert.match(read(REPORT), /⚠️ Secret-Scan nicht gelaufen/);
+});
+
+test('log line counts deny and secret resets separately', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- Schlüssel sk-ant-geheim123456', heading: 'Quellen' });
+    await mcpCall(job.mcp, 'vault_append', { path: 'wiki/concepts/fremd.md', text: '- ACME' });
+    return result({ verarbeitet: [ID] });
+  };
+  await make({ scan: async (paths) => paths.filter((p) => p === LOOPS) }).runNow();
+  const line = logs.join('\n');
+  assert.match(line, /1 wegen Datenschutz, 1 wegen Secrets zurückgesetzt/);
+  assert.match(read(REPORT), /1 Seiten wegen Datenschutz-Treffer zurückgesetzt: \[\[fremd\]\]/);
+  assert.match(read(REPORT), /1 Seiten wegen Secret-Treffer zurückgesetzt: \[\[loops\]\]/);
 });

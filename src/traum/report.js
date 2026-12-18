@@ -71,7 +71,10 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
       out.push(...rejected.slice(0, MAX_REASONS).map((v) => `- ${reason(v.grund)}`));
       if (rejected.length > MAX_REASONS) out.push(`- … und ${rejected.length - MAX_REASONS} weitere`);
     }
-    if (reset.length) out.push(`${reset.length} Seiten wegen Datenschutz-Treffer zurückgesetzt: ${reset.map(link).join(', ')}`);
+    const secretReset = s.secretZurueckgesetzt ?? [];
+    const denyReset = reset.filter((p) => !secretReset.includes(p));
+    if (denyReset.length) out.push(`${denyReset.length} Seiten wegen Datenschutz-Treffer zurückgesetzt: ${denyReset.map(link).join(', ')}`);
+    if (secretReset.length) out.push(`${secretReset.length} Seiten wegen Secret-Treffer zurückgesetzt: ${secretReset.map(link).join(', ')}`);
     if (denied) out.push(`${denied} aus \`arbeit/\` per Policy (nur Zahl)`);
   }
 
