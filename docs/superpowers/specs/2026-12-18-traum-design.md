@@ -59,14 +59,14 @@ und meine Ideen kommen passend an die Oberfläche.“ Prüfbar heißt das nach v
 | E1 | **Voll autonom** (Ruben, 18.12.2026): Der Traum bestätigt, ergänzt, legt an, befördert Entwürfe, lässt verblassen und löst Widersprüche auf, ohne zu fragen. Ruben sieht einen Bericht. | Halbautonome Vorschlagslisten haben den heutigen Rückstau erzeugt |
 | E2 | **Rückgängig ist Pflicht und liegt beim Traum selbst**: Vor der ersten Änderung einer Datei je Lauf sichert das Cockpit den Vorher-Stand (`/data/traum/<lauf>/vorher/…`, bzw. „neu“ für angelegte Dateien). „Lauf rückgängig“ stellt alle Dateien dieses Laufs her, die seitdem nicht anders geändert wurden; geänderte meldet es, statt sie zu überschreiben. Aufbewahrung 90 Tage. | RNotes hat kein Git; der eigene Sync (`sync-blobs/`) ist noch im Umstieg (VCP-126) und darf nicht Voraussetzung sein |
 | E3 | **Grenzen im Code, nicht im Prompt.** Der Agent liest Wiki-Seiten mit Text aus fremden Quellen; volle Autonomie plus fremder Text braucht harte Grenzen (siehe „Rechte des Agenten“) | Prompt-Injection kann dann im schlimmsten Fall Unsinn schreiben, der im Bericht steht und rückgängig zu machen ist, aber nichts löschen oder verschieben |
-| E4 | **Offene Punkte nur abgleichen** (Ruben, 18.12.2026): Der Traum prüft, ob ein späterer Eintrag einen `⏳ Offen`-Punkt erledigt hat. Was nach 14 Tagen noch offen ist, steht gesammelt im Bericht. Zunder bleibt unberührt. | Zunder sonst voller Session-Krümel |
+| E4 | **Offene Punkte nur abgleichen** (Ruben, 18.12.2026): Der Traum prüft, ob ein späterer Eintrag einen `⏳ Offen`-Punkt erledigt hat. Ein Punkt, der 14 Tage offen bleibt, steht **genau einmal** im Bericht der Nacht, in der er die Schwelle überschreitet; verloren geht er nicht, weil ungesehene Berichte stehen bleiben (E6). Punkte aus `arbeit/` ebenso, ohne Projektnamen. Zunder bleibt unberührt. **Altbestand** (rund 590 Punkte, schon beim ersten Lauf älter als 14 Tage): Der erste Lauf gleicht ihn einmalig ab, der Rest kommt in `_System/traeume/altbestand-offen.md` statt in den Bericht. Ruben und Claude arbeiten diese Liste **einmal vollständig gemeinsam ab** (eigene Aufgabe, Ruben 18.12.2026). | Zunder sonst voller Session-Krümel; Bericht bleibt kurz, nichts verschwindet still |
 | E5 | **`arbeit/` über die Traum-Policy ins private Mycel** (Ruben, 18.12.2026): Der Traum verarbeitet auch `arbeit/`-Erkenntnisse und filtert sie an der Quelle gegen `_System/traum-policy.md` (Deny-Begriffe deterministisch im Code, Rest als Auftrag an den Agenten: nur abstrakt Erlaubtes, sonst verwerfen). | Die Erkenntnisse sind schon ohne Namen formuliert; läuft ohne wnotes-Zugriff |
 | E6 | **Bericht als Notiz** `_System/traeume/JJJJ-MM-TT.md`, geschrieben vom Cockpit (nicht vom Agenten), Frontmatter `gesehen: null`. `/tages-planung` zeigt **alle ungesehenen Berichte** zusammengefasst in 2–3 Zeilen plus Link und setzt danach `gesehen`. Dazu eine **Seite „Träume“** im Web-Cockpit mit Verlauf, ungesehene markiert; Öffnen eines Berichts dort setzt ebenfalls `gesehen` (Ruben, 18.12.2026) | Daily Note liest Ruben kaum; nichts Ungesehenes darf verloren gehen |
 | E7 | **Ideen tauchen im Bericht auf**: höchstens 2 je Nacht, nur mit Begründung („passt wieder, weil …“). Der Traum hängt die Verbindung als Link in der Ideen-Notiz an (Abschnitt `## Verbindungen`). Ideen werden **nie** verblasst, verworfen oder im Status geändert. | Signal statt Rauschen; Ideen entscheidet nur Ruben |
 | E8 | **Name**: Die Konsolidierung heißt **Traum**. Die bisherige Vault-Brücke `/traum` (RNotes ↔ wnotes, vault-skills) heißt künftig **`/brücke`** (Ruben, 18.12.2026, ohne Einwand) | Träumen ist biologisch Konsolidierung, nicht Austausch |
 | E9 | **Rückstau in Raten**: Je Nacht alle neuen abgeschlossenen Tage, dazu ein Kontingent alter Einträge, älteste zuerst, bis der Rückstau leer ist. Fällt eine Nacht aus, holt die nächste sie nach (Wasserstand, nicht Uhrzeit). | Kosten und Laufzeit je Nacht begrenzt, nichts geht verloren |
 | E10 | **Roadmap-Ausnahme**: „Kein eigenes LLM im Service“ bekommt die Ausnahme VCP-156 (Ruben hat Weg A am 18.12.2026 gewählt). Abo-Token wie bei Folgen/Einpflanzen (`claude -p`, `CLAUDE_CODE_OAUTH_TOKEN`), kein API-Key | Wie VCP-136 dokumentieren |
-| E11 | **`mycel.py` ins Image**: `python3` (Alpine) und eine gepinnte Kopie von `vault-skills/tools/mycel.py` (nur Standardbibliothek). Das Cockpit ruft deterministisch `heal --apply`, `index --write` und für Auflösungen `supersede --apply` auf. | Lebenszyklus-Logik nicht in JS nachbauen; dieselben Regeln wie lokal |
+| E11 | **`mycel.py` ins Image, aber ohne `heal`**: `python3` (Alpine) und eine gepinnte Kopie von `vault-skills/tools/mycel.py` (nur Standardbibliothek). Auf dem Server nur `lint --json` (Widersprüche, Entwürfe) und `index --write`. **`heal` (Verblassen nach Retention) bleibt beim SessionStart-Hook auf dem Mac**, weil die Retention den Zugriffslog `wiki/.mycel/access.jsonl` braucht, der nur dort sicher vollständig ist. Supersession und Status schreibt der Agent über den Wächter (mit Vorher-Stand, E2), nicht `mycel.py supersede`. *(Entscheidung des Builder-Checks, 18.12.2026)* | Kein Hin und Her zwischen Server- und Mac-Heal, ein Rückgängig-Weg statt zwei Audit-Logs |
 | E12 | Einstellungen in der App (Einstellungsseite), nicht per Env: `traum: { enabled, hour, model, quota, maxPages }`, Standard aus | Memory „Keine Env-Konfiguration“ (VCP-27) |
 
 ## Ansätze (gewählt: A)
@@ -87,15 +87,21 @@ und meine Ideen kommen passend an die Oberfläche.“ Prüfbar heißt das nach v
    den Einstellungen, Sommerzeit-Lücke, Tag des letzten Laufs in einer Datei. Nie gleichzeitig mit dem
    nächtlichen Ingest oder einem Einpflanzen-Lauf (eine gemeinsame Sperre oder Warteschlange für
    Claude-Agenten). Manuell startbar auf der Seite „Träume“.
-2. **Heal vorher.** `mycel.py heal --apply --note "traum <lauf>"` (Verblassen, Wiederbeleben,
-   Rückverweise). Die op-ID geht in den Bericht.
+2. *(entfällt, siehe E11: `heal` läuft weiter auf dem Mac.)*
 3. **Eingang sammeln (deterministisch).**
-   - Journal-Tage vor heute, die noch nicht verarbeitet sind (Wasserstand je Datei: Tag + Hash der
-     Einträge; ein Tag gilt als verarbeitet, wenn alle seine Einträge durch sind). Einträge mit Kennung
-     `Tag + Zeitspanne + Titel`. Bei `auto`- und `final`-Fassung derselben Session zählt die letzte.
+   - Journal-Tage vor heute, die noch nicht verarbeitet sind (Wasserstand je Eintrag). **Jeder Eintrag
+     zählt für sich**, gleich ob `auto`, `manual` oder `final`: `final` ist nur der letzte Abschnitt
+     einer Session, die übrigen tragen eigene Erkenntnisse. Kennung `Sphäre + Tag + Session + Startzeit +
+     Titel`. Doppelfassungen (gleiche Session, gleiche Startzeit, anderer Titel/Ende, z. B.
+     `61f3bf77` am 09.12.) gelten als ein Eintrag; die zuletzt in der Datei stehende Fassung zählt.
+     Einträge, deren Text sich nach der Verarbeitung ändert, werden erneut verarbeitet (Hash).
    - Daraus: Erkenntnisse (`💡`), offene Punkte (`⏳`), Projekt, Sphäre (`privat`/`arbeit`).
-   - `arbeit/`: Deny-Begriffe und Deny-Muster aus `_System/traum-policy.md` gegen Erkenntnis und Titel
-     prüfen; Treffer verwerfen (zählen im Bericht nur als Zahl, ohne Inhalt).
+   - `arbeit/`: Das Feld **Projekt wird entfernt**, bevor irgendetwas weitergeht (Projektnamen sind laut
+     Policy gesperrt; die Daten tragen Kundenprojekte). Deny-Begriffe und Deny-Muster aus
+     `_System/traum-policy.md` gegen Erkenntnis, Titel, Kontext und Offen-Text prüfen; Treffer
+     verwerfen (zählen im Bericht nur als Zahl, ohne Inhalt). Nach dem Lauf prüft das Cockpit alle
+     geschriebenen Dateien zusätzlich auf Deny-Begriffe (nicht nur `mycel.py scan` auf Secrets); ein
+     Treffer setzt die Datei auf den Vorher-Stand zurück und steht im Bericht.
    - Rückstau-Kontingent dazu (E9).
    - Je Erkenntnis die nächsten Wiki-Seiten über die vorhandene Hybrid-Suche
      (`src/semantic/search.js`) und die nächsten Erkenntnisse untereinander (Dubletten-Cluster).
@@ -139,7 +145,7 @@ Bericht nennt den Abbruch, und die Wasserstände rücken nur für vollständig v
 | Neue Seiten anlegen unter `wiki/{concepts,synthesis,procedures}/` (neues MCP-Werkzeug nur für diesen Lauf, z. B. `vault_create`, mit Pflicht-Frontmatter nach Schema) | Seiten in `wiki/sources/` oder `wiki/entities/` anlegen (Quellen kommen über den Ingest) |
 | Frontmatter-Schlüssel: `status` (`active`, `draft`, `faded`, `stale`), `confirmed`, `sources` (nur ergänzen), `relations` (nur ergänzen), `supersedes`, `superseded_by`, `decay` | `type`, `created`, `title` ändern; `updated` setzt das Cockpit |
 | In Ideen-Notizen `00-inbox/Ideen/*.md` nur anhängen unter `## Verbindungen` | Frontmatter oder übrigen Text von Ideen ändern |
-| Journal lesen | Journal schreiben |
+| — | **Journal lesen oder schreiben** (`_System/journal/` ist für den Agenten gesperrt; er bekommt nur das gefilterte Paket aus Schritt 3) |
 | Höchstens `maxPages` Dateien je Lauf (Standard 30), Laufzeitgrenze wie bei den Folgen | |
 
 Jede Schreibaktion geht durch die Sicherung des Vorher-Stands (E2), bevor sie die Datei berührt.
@@ -171,10 +177,20 @@ Rückstau: 431 Erkenntnisse (−40) · Entwürfe: 74 (−6)
 ## Verworfen
 - 3 Erkenntnisse als zu speziell (Liste), 2 aus `arbeit/` per Policy (nur Zahl)
 
-↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf <id> · heal op <op-id>
+↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf <id>
 ```
 
 Kopfzeilen (Zahlen, Ideen, Verwaistes) zuerst; die Änderungsliste darunter darf lang sein.
+
+## Bestehende Entscheidungen übernehmen (vor dem ersten Lauf)
+
+Die bisherigen `keep_both`-Entscheidungen (Lints vom 06.12. und 17.12.2026, rund 82 Paare) stehen nur
+als Fließtext in `wiki/log.md`. Bevor der Traum Widersprüche anfasst, werden sie einmalig an die Seiten
+übertragen (Marker „bewusst gelöst“ aus dem vault-skills-PR, mit Datum und Verweis auf den Log-Eintrag).
+Dazu gehört ausdrücklich `uas-operating-manual-drk-uelzen` ↔ `m350-kenndaten-dokumentationsabgleich`,
+wo Ruben den Vorschlag des Werkzeugs verworfen hat. **Reihenfolge:** vault-skills-PR gemergt → Migration
+→ Image mit neuem `mycel.py` → erst dann darf der Traum Widersprüche bearbeiten (bis dahin ist die
+Kategorie im Traum aus).
 
 ## Änderungen außerhalb des Cockpits
 
