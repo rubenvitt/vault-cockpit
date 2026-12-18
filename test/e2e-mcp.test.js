@@ -22,7 +22,7 @@ import { generateKeyPair, wrapWithPrf, wrapWithRecovery, toB64url, newRecoveryCo
 const PUBLIC_URL = 'https://mcp.rubeen.dev';
 const RESOURCE = `${PUBLIC_URL}/mcp`;
 
-let root, server, base, readToken, captureToken, editToken, principals, index, docStore, zunderCalls, plainHandler;
+let root, server, base, readToken, captureToken, editToken, principals, index, docStore, zunderCalls, plainHandler, traumHandler;
 
 function issue(scopes, token) {
   principals.put(token, { subject: 'ruben', scopes, aud: RESOURCE, expiresAt: Math.floor(Date.now() / 1000) + 600 });
@@ -65,6 +65,10 @@ before(async () => {
   const policy = compilePolicy({ sensitive: { 'areas/Gesundheit': 'gesundheit' } });
   const documents = createDocumentService({ store: docStore, keyring, editor, policy, index, zunder: () => fakeZunder, publicUrl: PUBLIC_URL, logger: { warn() {} } });
   plainHandler = createVaultMcpHandler({ index, capture: null, editor, policy, verifyToken: (token) => principals.get(token) });
+  traumHandler = createVaultMcpHandler({
+    index, capture: null, editor, policy, graph: createGraph({ index, logger: { warn() {} } }),
+    verifyToken: (token) => principals.get(token), allowSensitive: false, allowCreate: true, denyPaths: ['_System/journal/'],
+  });
 
   const mcpHttp = createVaultMcpHandler({
     index,
@@ -389,4 +393,78 @@ test('dokument_*: nur mit vault:edit, eingang → lesen → einsortieren → fri
 
   const fristen = (await rpc('tools/call', { name: 'dokument_fristen', arguments: {} }, editToken)).body.result.structuredContent;
   assert.deepEqual(fristen.deadlines.map((d) => [d.date, d.title, d.task, d.note]), [['2099-03-31', 'Kündigungsfrist', 'FIN-1', r.path]]);
+});
+
+/** Direkt gegen einen Handler (ohne App), wie beim Agenten des Cockpits. */
+async function direct(handler, method, params, token = editToken) {
+  const res = await handler.fetch(new Request(RESOURCE, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  }));
+  const text = await res.text();
+  const line = text.split('\n').find((l) => l.startsWith('data: '));
+  return JSON.parse(line ? line.slice(6) : text).result;
+}
+const callTool = (handler, name, args) => direct(handler, 'tools/call', { name, arguments: args });
+
+test('vault_create only when allowCreate', async () => {
+  const plain = (await direct(plainHandler, 'tools/list', {})).tools.map((t) => t.name);
+  assert.ok(!plain.includes('vault_create'));
+  const traum = (await direct(traumHandler, 'tools/list', {})).tools.map((t) => t.name);
+  assert.ok(traum.includes('vault_create'));
+  const content = '---\ntype: concept\ntitle: Neu\nsummary: s\nstatus: draft\nconfidence: low\ntags: [t]\n---\n\n# Neu\n';
+  const r = await callTool(traumHandler, 'vault_create', { folder: 'wiki/concepts', name: 'Traum-Neu', content });
+  assert.equal(r.isError, undefined, r.content?.[0]?.text);
+  assert.equal(r.structuredContent.path, 'wiki/concepts/Traum-Neu.md');
+  assert.equal(readFileSync(join(root, 'wiki/concepts/Traum-Neu.md'), 'utf8'), content);
+  const again = await callTool(traumHandler, 'vault_create', { folder: 'wiki/concepts', name: 'Traum-Neu', content });
+  assert.equal(again.isError, true);
+  assert.match(again.content[0].text, /nicht angelegt/);
+  const denied = await direct(traumHandler, 'tools/call', { name: 'vault_create', arguments: { folder: 'wiki/concepts', name: 'X', content } }, readToken);
+  assert.match(denied.content[0].text, /vault:edit/);
+});
+
+test('vault_read rejects denied prefix', async () => {
+  const path = '_System/journal/arbeit/2026-01-04.md';
+  // Erst hier anlegen: als Backlink würde es sonst frühere Suchtests verfälschen.
+  mkdirSync(join(root, '_System/journal/arbeit'), { recursive: true });
+  writeFileSync(join(root, path), '# Journal\n\nZettelkasten-Geheimnis, siehe [[contract-first]].\n');
+  index.refresh(path);
+  index.relinkAll();
+  // Gegenprobe: ohne denyPaths ist das Journal lesbar.
+  const open = await callTool(plainHandler, 'vault_read', { path });
+  assert.match(open.structuredContent.content, /Zettelkasten/);
+  for (const p of [path, '_system/journal/arbeit/2026-01-04.md', './_System/journal/arbeit/2026-01-04.md', '_System//journal/arbeit/2026-01-04.md']) {
+    const r = await callTool(traumHandler, 'vault_read', { path: p });
+    assert.equal(r.isError, true, p);
+    assert.match(r.content[0].text, /gesperrt/, p);
+  }
+  for (const [name, args] of [
+    ['vault_links', { path }],
+    ['vault_graph', { path }],
+    ['vault_similar', { path }],
+    ['vault_list', { folder: '_System/journal' }],
+    ['vault_list', { folder: '_System/journal/arbeit' }],
+    ['vault_search', { query: 'Zettelkasten', folder: '_System/journal' }],
+  ]) {
+    const r = await callTool(traumHandler, name, args);
+    assert.equal(r.isError, true, name);
+    assert.match(r.content[0].text, /gesperrt/, name);
+  }
+  const leaks = (data) => JSON.stringify(data).includes('_System/journal');
+  const list = await callTool(traumHandler, 'vault_list', {});
+  assert.ok(list.structuredContent.entries.length > 0);
+  assert.ok(!leaks(list.structuredContent), 'vault_list');
+  assert.ok(!leaks((await callTool(traumHandler, 'vault_list', { folder: '_System' })).structuredContent), 'vault_list _System');
+  for (const mode of ['text', 'hybrid']) {
+    const s = (await callTool(traumHandler, 'vault_search', { query: 'Zettelkasten', mode })).structuredContent;
+    assert.ok(!leaks(s.results), `vault_search ${mode}`);
+  }
+  const links = (await callTool(traumHandler, 'vault_links', { path: 'wiki/concepts/contract-first.md' })).structuredContent;
+  assert.ok(!leaks(links), 'vault_links');
+  const graph = (await callTool(traumHandler, 'vault_graph', { path: 'wiki/concepts/contract-first.md' })).structuredContent;
+  assert.ok(!leaks(graph), 'vault_graph');
+  // Gegenprobe: ohne denyPaths taucht das Journal als Backlink auf.
+  assert.ok(leaks((await callTool(plainHandler, 'vault_links', { path: 'wiki/concepts/contract-first.md' })).structuredContent));
 });
