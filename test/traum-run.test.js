@@ -447,3 +447,28 @@ test('restart during a run leaves an aborted report and no leak', async () => {
   await running;
   assert.equal(readdirSync(join(root, '_System/traeume')).length, 2, 'beide Abbrüche stehen im Bericht');
 });
+
+test('deny terms in agent free text and file names never reach report or log', async () => {
+  journal();
+  let policyRead;
+  agentRun = async (job) => {
+    policyRead = await mcpCall(job.mcp, 'vault_read', { path: '_System/traum-policy.md' });
+    await mcpCall(job.mcp, 'vault_create', { folder: 'wiki/concepts', name: 'acme-workshop', content: NEW_PAGE });
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- sauber', heading: 'Quellen' });
+    return result({
+      zusammenfassung: 'Viel über Acme gelernt.',
+      aenderungen: [{ path: LOOPS, art: 'ergaenzt', grund: 'aus dem ACME-Projekt' }],
+      verarbeitet: [ID],
+      verworfen: [],
+    });
+  };
+  await make().runNow();
+  assert.equal(existsSync(join(root, 'wiki/concepts/acme-workshop.md')), false, 'Dateiname zählt mit');
+  const report = read(REPORT);
+  assert.match(report, /\[\[loops\]\]/);
+  assert.match(report, /zurückgesetzt/);
+  // Der zurückgesetzte Dateiname steht nur als Zahl im Bericht, nie als Text.
+  assert.doesNotMatch(report, /acme/i);
+  assert.doesNotMatch(logs[0], /acme/i);
+  assert.equal(policyRead.isError, undefined, 'Hinweis: der Agent kann die Policy lesen (Concern)');
+});
