@@ -14,7 +14,8 @@ const WIKILINK = /^\[\[[^[\]\n]+\]\]$/;
 const ADD_ONLY = ['relations', 'sources'];
 
 const denied = (p, why) => new Error(`„${p}“ ist für den Traum nicht freigegeben: ${why}`);
-const isLinkList = (v) => [v].flat().length > 0 && [v].flat().every((x) => typeof x === 'string' && WIKILINK.test(x.trim()));
+const frontmatterBlock = (s) => s.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0] ?? '';
+const isLinkList =(v) => [v].flat().length > 0 && [v].flat().every((x) => typeof x === 'string' && WIKILINK.test(x.trim()));
 
 /** Wiki-Seite oder Idee; alles andere (Traversal, versteckte Segmente, Doppel-Slash, andere Ordner) wird abgelehnt. */
 function classify(path) {
@@ -103,11 +104,11 @@ export function guardTraumEditor(editor, { index, runId, snapshots, maxPages = 3
       const content = index.getNote(p)?.content ?? '';
       const from = String(oldText ?? '');
       const to = String(newText ?? '');
-      if (from) {
-        const after = replaceAll ? content.split(from).join(to) : content.replace(from, () => to);
-        if (JSON.stringify(parseNote(content).frontmatter) !== JSON.stringify(parseNote(after).frontmatter)) {
-          throw new Error('Frontmatter nur über vault_set_frontmatter ändern, nicht mit vault_edit');
-        }
+      if (!from || !content.includes(from)) throw new Error('old_text muss in der Notiz vorkommen und darf nicht leer sein');
+      const after = replaceAll ? content.split(from).join(to) : content.replace(from, () => to);
+      // Roher Textvergleich statt geparster Werte: doppelte Schlüssel o. Ä. liest mycel.py anders als parseNote.
+      if (frontmatterBlock(content) !== frontmatterBlock(after)) {
+        throw new Error('Frontmatter nur über vault_set_frontmatter ändern, nicht mit vault_edit');
       }
       return done(editor.replace({ path: reserve(p), oldText, newText, replaceAll }));
     },
