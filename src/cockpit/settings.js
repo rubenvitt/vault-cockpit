@@ -56,6 +56,7 @@ const EMPTY = {
   tts: { provider: null, key: null, voice: null, model: null },
   episodes: { host: null, guest: null, model: null, language: null },
   ingest: { nightly: null, hour: null, model: null, limit: null, agent: null },
+  traum: { nightly: null, hour: null, model: null, quota: null, maxPages: null, conflicts: null },
   jev: { key: null, model: null },
   calendars: [],
   hiddenEvents: null,
@@ -264,6 +265,18 @@ export function validateSettings(input) {
     agent: typeof input.ingest?.agent === 'boolean' ? input.ingest.agent : null,
   };
 
+  // Traum (VCP-156): nächtlicher Konsolidierungslauf; `conflicts` bleibt bewusst aus, bis Teil A im Image ist.
+  const traumModel = text(input.traum?.model, 64, 'Traum-Modell', 'traum.model');
+  if (traumModel && !MODEL_ID.test(traumModel)) throw new SettingsError('Traum-Modell: ein Alias wie sonnet oder opus oder ein voller Modellname', 'traum.model');
+  const traum = {
+    nightly: typeof input.traum?.nightly === 'boolean' ? input.traum.nightly : null,
+    hour: whole(input.traum?.hour, 0, 23, 'Traum-Uhrzeit', 'traum.hour'),
+    model: traumModel,
+    quota: whole(input.traum?.quota, 1, 200, 'Traum-Rückstau je Nacht', 'traum.quota'),
+    maxPages: whole(input.traum?.maxPages, 1, 100, 'Traum-Höchstzahl Seiten je Lauf', 'traum.maxPages'),
+    conflicts: typeof input.traum?.conflicts === 'boolean' ? input.traum.conflicts : null,
+  };
+
   // Vorsortieren mit Jev (VCP-136): ohne Key aus. Nur feste Versionen, keine Aliase, die Antworten still verschieben.
   const jevModel = text(input.jev?.model, 64, 'Jev-Version', 'jev.model');
   if (jevModel && (!MODEL_ID.test(jevModel) || JEV_ALIASES.includes(jevModel.toLowerCase()))) throw new SettingsError(`Jev-Version: eine feste Version wie ${JEV_DEFAULT_MODEL}, kein Alias wie jev-latest`, 'jev.model');
@@ -304,7 +317,7 @@ export function validateSettings(input) {
     .filter((name) => name && !seenAreas.has(areaKey(name)) && seenAreas.add(areaKey(name)))
     .slice(0, 100);
 
-  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow }, mail, embed, tts, episodes, ingest, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
+  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow }, mail, embed, tts, episodes, ingest, traum, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
 }
 
 const days = (v, what, field) => {
@@ -378,6 +391,12 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
     ingestModel: 'sonnet',
     ingestLimit: 20,
     ingestAgent: true,
+    traumNightly: false,
+    traumHour: 5,
+    traumModel: 'sonnet',
+    traumQuota: 40,
+    traumMaxPages: 30,
+    traumConflicts: false,
     jevModel: JEV_DEFAULT_MODEL,
     sessionIdleDays: 30,
     sessionMaxDays: 90,
@@ -443,6 +462,15 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
           model: stored.ingest?.model ?? d.ingestModel,
           limit: stored.ingest?.limit ?? d.ingestLimit,
           agent: stored.ingest?.agent ?? d.ingestAgent,
+        },
+        // Traum (VCP-156): nachts um `hour`; `quota` Journal-Einträge Rückstau, `maxPages` Seiten je Lauf.
+        traum: {
+          nightly: stored.traum?.nightly ?? d.traumNightly,
+          hour: stored.traum?.hour ?? d.traumHour,
+          model: stored.traum?.model ?? d.traumModel,
+          quota: stored.traum?.quota ?? d.traumQuota,
+          maxPages: stored.traum?.maxPages ?? d.traumMaxPages,
+          conflicts: stored.traum?.conflicts ?? d.traumConflicts,
         },
         // Vorsortieren des Feed-Eingangs (VCP-136): nur mit eigenem Key, keine Umgebungsvariable.
         jev: stored.jev?.key ? { key: stored.jev.key, model: stored.jev.model ?? d.jevModel, source: 'einstellungen' } : null,

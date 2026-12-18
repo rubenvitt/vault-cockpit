@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createApp } from '../src/http/app.js';
 import { createWebHttp } from '../src/web/http.js';
 import { createCookieSigner } from '../src/web/session.js';
-import { createSettingsStore } from '../src/cockpit/settings.js';
+import { createSettingsStore, validateSettings, SettingsError } from '../src/cockpit/settings.js';
 import { createTokenStore } from '../src/cockpit/tokens.js';
 import { createBackup, open } from '../src/cockpit/backup.js';
 import { loadShortcuts } from '../src/web/shortcuts.js';
@@ -406,6 +406,24 @@ test('Zusammengeführtes Formular: Ingest-Einstellungen überstehen das Speicher
   assert.equal(merged.get('ingest.model'), 'opus');
   assert.equal(merged.get('ingest.limit'), '7');
   assert.equal(mergeSettingsForm(settings.stored(), new URLSearchParams({ 'ingest.hour': '6' })).get('ingest.hour'), '6');
+});
+
+test('traum settings validate hour, quota, maxPages ranges', () => {
+  for (const [key, ok, bad] of [['hour', [0, 23], [24, -1]], ['quota', [1, 200], [0, 201]], ['maxPages', [1, 100], [0, 101]]]) {
+    for (const v of ok) assert.equal(validateSettings({ traum: { [key]: v } }).traum[key], v);
+    for (const v of bad) assert.throws(() => validateSettings({ traum: { [key]: v } }), (e) => e instanceof SettingsError && e.field === `traum.${key}`);
+  }
+  assert.throws(() => validateSettings({ traum: { model: 'kein modell!' } }), (e) => e.field === 'traum.model');
+});
+
+test('traum defaults off at 5', () => {
+  const settings = createSettingsStore({ logger: quiet });
+  assert.deepEqual(settings.get().traum, { nightly: false, hour: 5, model: 'sonnet', quota: 40, maxPages: 30, conflicts: false });
+  settings.save({ ...FULL, traum: { nightly: true, hour: 6, conflicts: true } });
+  const f = formOfSettings(settings.stored());
+  assert.equal(f.get('traum.nightly'), 'an');
+  assert.equal(mergeSettingsForm(settings.stored(), new URLSearchParams({ tz: 'UTC' })).get('traum.hour'), '6');
+  assert.equal(settings.get().traum.conflicts, true);
 });
 
 test('Überall abmelden als JSON: Browser-Sitzungen enden, der Geräte-Token gilt weiter', async () => {

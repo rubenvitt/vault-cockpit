@@ -201,12 +201,21 @@ function formSections(stored, d) {
           field('ingest.agent', 'Danach einpflanzen', { kind: 'select', hint: 'Agent arbeitet Übernommenes in die Seiten ein', value: choice(stored.ingest?.agent ?? null), options: onOff(d.ingestAgent ?? true) }),
         ].map((f) => ({ ...f, group: 'Ingest ins Wiki' })),
         ...[
+          field('traum.nightly', 'Traum nachts ausführen', { kind: 'select', value: choice(stored.traum?.nightly ?? null), options: onOff(d.traumNightly ?? false) }),
+          field('traum.hour', 'Uhrzeit', { kind: 'number', hint: 'volle Stunde, 0–23', value: stored.traum?.hour, placeholder: d.traumHour ?? 5 }),
+          field('traum.model', 'Modell', { hint: 'sonnet schont das Abo', value: stored.traum?.model, placeholder: d.traumModel ?? 'sonnet' }),
+          field('traum.quota', 'Rückstau je Nacht', { kind: 'number', hint: 'Journal-Einträge, 1–200', value: stored.traum?.quota, placeholder: d.traumQuota ?? 40 }),
+          field('traum.maxPages', 'Höchstens Seiten je Lauf', { kind: 'number', hint: '1–100', value: stored.traum?.maxPages, placeholder: d.traumMaxPages ?? 30 }),
+          field('traum.conflicts', 'Widersprüche bearbeiten', { kind: 'select', hint: 'erst einschalten, wenn das neue mycel.py im Image ist', value: choice(stored.traum?.conflicts ?? null), options: onOff(d.traumConflicts ?? false) }),
+        ].map((f) => ({ ...f, group: 'Traum' })),
+        ...[
           field('jev.key', 'Jev-API-Key', { kind: 'secret', hint: 'TypeSafe AI, leer = aus', placeholder: stored.jev?.key ? SET : '', set: stored.jev?.key, clear: stored.jev?.key ? 'jev.clear' : null, clearLabel: 'Key löschen, Vorsortieren aus' }),
           field('jev.model', 'Version', { hint: 'feste Version, kein jev-latest', value: stored.jev?.model, placeholder: d.jevModel }),
         ].map((f) => ({ ...f, group: 'Eingang vorsortieren' })),
       ],
       groups: {
         'Ingest ins Wiki': 'Claude entwirft für Texte auf dem Stapel einen Ingest ins Mycel-Wiki; ins Wiki kommt erst, was du unter Lesen → Ingest abhakst. Braucht CLAUDE_CODE_OAUTH_TOKEN wie die Folgen.',
+        Traum: 'Nachts konsolidiert Claude das Journal ins Wiki, sichert jede Änderung und legt einen Bericht unter _System/traeume ab. Braucht CLAUDE_CODE_OAUTH_TOKEN wie die Folgen.',
         'Eingang vorsortieren': JEV_INTRO,
       },
     },
@@ -352,6 +361,7 @@ const FIELDS = new Set([
   'tts.provider', 'tts.key', 'tts.clear', 'tts.voice', 'tts.model',
   'episodes.host', 'episodes.guest', 'episodes.model', 'episodes.language',
   'ingest.nightly', 'ingest.hour', 'ingest.model', 'ingest.limit', 'ingest.agent',
+  'traum.nightly', 'traum.hour', 'traum.model', 'traum.quota', 'traum.maxPages', 'traum.conflicts',
   'jev.key', 'jev.clear', 'jev.model',
   'hiddenEvents', 'areaOrder', 'session.idleDays', 'session.maxDays', 'cal.auth',
 ]);
@@ -397,6 +407,12 @@ export function formOfSettings(stored) {
   put('ingest.model', stored.ingest?.model);
   put('ingest.limit', stored.ingest?.limit);
   put('ingest.agent', choice(stored.ingest?.agent ?? null));
+  put('traum.nightly', choice(stored.traum?.nightly ?? null));
+  put('traum.hour', stored.traum?.hour);
+  put('traum.model', stored.traum?.model);
+  put('traum.quota', stored.traum?.quota);
+  put('traum.maxPages', stored.traum?.maxPages);
+  put('traum.conflicts', choice(stored.traum?.conflicts ?? null));
   put('jev.model', stored.jev?.model);
   put('session.idleDays', stored.session?.idleDays);
   put('session.maxDays', stored.session?.maxDays);

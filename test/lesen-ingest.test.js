@@ -543,6 +543,19 @@ test('Nachtlauf-Takt: einmal je Tag zur eingestellten Stunde in der Zeitzone, ge
   assert.equal(clock().tick(), 2);
 });
 
+test('nightly clock honours settingsKey', () => {
+  let runs = 0;
+  let t = new Date('2026-10-26T03:30:00Z'); // 04:30 Berlin
+  const clock = createNightlyClock({ ingest: { nightly: () => ++runs }, settings, now: () => t, logger: quiet, settingsKey: 'traum' });
+  settings.save({ ingest: { nightly: true, hour: 4 }, traum: { nightly: true, hour: 5 }, calendars: [] });
+  assert.equal(clock.tick(), null, 'der Ingest-Schlüssel zählt nicht');
+  t = new Date('2026-10-26T04:10:00Z'); // 05:10
+  assert.equal(clock.tick(), 1);
+  assert.equal(clock.tick(), null, 'je Tag einmal');
+  t = new Date('2026-10-27T04:10:00Z');
+  assert.equal(clock.tick(), 2);
+});
+
 test('Neustart: ein angefangener Entwurf wird wieder eingereiht und fertig', async () => {
   store.saveIngest(doc.id, { status: 'entwirft', origin: 'nacht' });
   const ingest = make();

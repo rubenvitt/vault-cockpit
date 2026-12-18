@@ -1221,7 +1221,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
  * und im Speicher, falls die Datei nicht schreibbar ist. Fällt die Stunde wegen
  * der Zeitumstellung aus, läuft er in der Stunde danach.
  */
-export function createNightlyClock({ ingest, settings, file = null, now = () => new Date(), logger = console }) {
+export function createNightlyClock({ ingest, settings, file = null, now = () => new Date(), logger = console, settingsKey = 'ingest' }) {
   let memory = null;
   // Der spätere Tag aus Datei und Speicher: Scheitert das Schreiben, hält der Speicher den Lauf fest.
   const last = () => {
@@ -1246,7 +1246,7 @@ export function createNightlyClock({ ingest, settings, file = null, now = () => 
     /** Liefert die Zahl der eingereihten Entwürfe, oder null, wenn nicht dran. */
     tick() {
       const s = settings.get();
-      const cfg = s.ingest ?? {};
+      const cfg = s[settingsKey] ?? {};
       if (!cfg.nightly) return null;
       const t = now();
       const { hour } = zonedParts(t, s.tz);
