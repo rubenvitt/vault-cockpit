@@ -654,7 +654,7 @@ const webHttp = process.env.WEB_CLIENT_ID
       // Dokumente (VCP-154): Seite /dokumente, Upload, Schlüsselbund, Chiffrat zum Öffnen im Browser.
       documents: documentRoutes({ documents, store: documentStore, keyring: documentKeyring }),
       // Träume (VCP-156): Berichte, Lauf starten, Rückgängig, Sperre lösen.
-      traum: traum ? traumRoutes({ traum, index, editor }) : null,
+      traum: traum ? traumRoutes({ traum, index, editor, vaultPath: VAULT_PATH }) : null,
       oidc: createOidcLogin({
         issuer: ISSUER,
         clientId: process.env.WEB_CLIENT_ID,

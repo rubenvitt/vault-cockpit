@@ -599,6 +599,48 @@ export function createTraum({
     return { since, reason: BLOCKED };
   }
 
+  function worklog(runId) {
+    if (!RUN_ID.test(String(runId))) return null;
+    if (live.has(runId)) return live.get(runId);
+    try {
+      return JSON.parse(readFileSync(worklogFile(runId), 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Fremdtext für die Seite (z. B. Fehlergrund beim Rückgängig): Deny-Treffer oder fehlende Policy → ausgeblendet. */
+  function maskText(text) {
+    try {
+      return mask(text, loadRules(), 500);
+    } catch {
+      return '(ausgeblendet)';
+    }
+  }
+
+  /** Ergebnis des Rückgängig als ein Worklog-Schritt des Laufs; die Flash-Meldung der Seite nennt nur wenige Dateien. */
+  function noteUndo(runId, r) {
+    const steps = worklog(runId);
+    if (!Array.isArray(steps)) return;
+    const skipped = r.skipped.map((s) => `${maskName(s.path)} (${maskText(s.reason)})`);
+    const text = `Rückgängig: ${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}` : ''}`;
+    steps.push({ at: now().toISOString(), kind: 'schritt', items: [], text });
+    try {
+      writeJson(worklogFile(runId), steps);
+    } catch (err) {
+      logger.warn?.(`Traum: Worklog von ${runId} nicht geschrieben: ${err.message}`);
+    }
+  }
+
+  /** Dateiname für die Seite: Deny-Treffer oder fehlende Policy → ausgeblendet. */
+  function maskName(path) {
+    try {
+      return hideName(path, loadRules());
+    } catch {
+      return hideName(path, null);
+    }
+  }
+
   return {
     /** Von der nächtlichen Uhr; lehnt nie ab (Fehler landen im Bericht oder im Log). */
     nightly: () => runNow(),
@@ -606,7 +648,9 @@ export function createTraum({
     status: () => ({ running: Boolean(current), current: currentId, lastRun: state.lastRun(), runs: snapshots.list(), blocked: blocked() }),
     undo(runId) {
       if (current) throw new Error('Der Traum läuft gerade; Rückgängig bitte danach');
-      return snapshots.restore(runId);
+      const result = snapshots.restore(runId);
+      noteUndo(runId, result);
+      return result;
     },
     /**
      * Sperre lösen (Controller-Ruling R30): löscht nur die Markierung, die Vorher-Stände bleiben,
@@ -636,7 +680,7 @@ export function createTraum({
     },
     /** Worklog für die Seite: nur Zeit und Text, Deny-Begriffe maskiert; ohne lesbare Policy nie im Klartext. */
     maskedWorklog(runId) {
-      const steps = this.worklog(runId);
+      const steps = worklog(runId);
       if (!Array.isArray(steps)) return null;
       let rules = null;
       try {
@@ -644,25 +688,11 @@ export function createTraum({
       } catch {
         /* fail-closed unten */
       }
-      return steps.map((e) => ({ at: e.at, text: rules ? mask(e.text, rules, 200) : '(ausgeblendet: Policy nicht lesbar)' }));
+      return steps.map((e) => ({ at: e.at, text: rules ? mask(e.text, rules, 4000) : '(ausgeblendet: Policy nicht lesbar)' }));
     },
-    /** Dateiname für die Seite (Rückgängig-Ergebnis): Deny-Treffer oder fehlende Policy → ausgeblendet. */
-    maskName(path) {
-      try {
-        return hideName(path, loadRules());
-      } catch {
-        return hideName(path, null);
-      }
-    },
-    worklog(runId) {
-      if (!RUN_ID.test(String(runId))) return null;
-      if (live.has(runId)) return live.get(runId);
-      try {
-        return JSON.parse(readFileSync(worklogFile(runId), 'utf8'));
-      } catch {
-        return null;
-      }
-    },
+    maskName,
+    maskText,
+    worklog,
     SYSTEM,
     SCHEMA,
   };
