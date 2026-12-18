@@ -89,6 +89,27 @@ test('legacy renders by day and appends idempotently', () => {
   assert.equal(again.split('- [ ] 2026-11-02 · a b').length, 2);
   assert.ok(again.endsWith('- [ ] 2026-11-03 · d\n'));
   assert.equal(renderLegacy(items, again), again);
+  // abgehakter Punkt kommt nicht als frische Zeile zurück
+  assert.equal(renderLegacy(items, ticked), ticked);
+});
+
+test('aborted run without result does not claim a quiet night', () => {
+  const r = renderReport({ ...base, result: null, stats: {}, failed: 'CLI-Fehler' });
+  assert.ok(r.includes('⚠️ Abgebrochen: CLI-Fehler'));
+  assert.ok(!r.includes('Ruhige Nacht'));
+});
+
+test('missing dates and reasons never throw', () => {
+  const r = renderReport({
+    runId: 'x',
+    result: res({ zusammenfassung: 'z'.repeat(400), aenderungen: [{ path: 'a.md', art: 'neu' }], verworfen: [{ id: 'e' }] }),
+    stats: { openDue: [{ text: 'T' }] },
+  });
+  assert.ok(r.includes('# Traum vom ohne Datum'));
+  assert.ok(r.includes('- ohne Datum · T'));
+  assert.ok(r.includes('— ohne Begründung') && r.includes('- ohne Begründung'));
+  assert.ok(r.includes(`> ${'z'.repeat(299)}…`) && !r.includes('z'.repeat(300)));
+  assert.doesNotThrow(() => renderLegacy([{ id: '1', text: 'x' }]));
 });
 
 test('legacy append is idempotent', () => {
@@ -114,11 +135,13 @@ test('unseen lists reports with gesehen null', () => {
     '_System/traeume/2026-12-15.md': { type: 'traum', gesehen: '' },
     '_System/traeume/altbestand-offen.md': { type: 'traum-altbestand' },
     '_System/traeume/2026-12-14.md': { type: 'notiz' },
+    '_System/traeume/2026-12-18-2.md': { type: 'traum', gesehen: null },
   });
   assert.deepEqual(unseenReports(idx), [
     { path: '_System/traeume/2026-12-15.md', day: '2026-12-15' },
     { path: '_System/traeume/2026-12-16.md', day: '2026-12-16' },
     { path: '_System/traeume/2026-12-18.md', day: '2026-12-18' },
+    { path: '_System/traeume/2026-12-18-2.md', day: '2026-12-18' },
   ]);
 });
 
@@ -129,5 +152,13 @@ test('markSeen sets date', () => {
   assert.deepEqual(calls, [{ path: '_System/traeume/2026-12-18.md', set: { gesehen: '2026-12-19' } }]);
   assert.throws(() => markSeen(editor, 'wiki/a.md', '2026-12-19'), /traeume/);
   assert.throws(() => markSeen(editor, '_System/traeume/../x.md', '2026-12-19'));
+  assert.equal(calls.length, 1);
+});
+
+test('unseen includes numbered same-day reports', () => {
+  const idx = fakeIndex({ '_System/traeume/2026-12-18-2.md': { type: 'traum' }, '_System/traeume/2026-12-18-10.md': { type: 'traum' } });
+  assert.deepEqual(unseenReports(idx).map((r) => r.day), ['2026-12-18', '2026-12-18']);
+  const calls = [];
+  markSeen({ setFrontmatter: (a) => calls.push(a) }, '_System/traeume/2026-12-18-2.md', '2026-12-19');
   assert.equal(calls.length, 1);
 });
