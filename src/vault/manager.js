@@ -112,6 +112,10 @@ export function createIndexManager({ vaultPath, dbPath, policy = DEFAULT_POLICY,
     // Fassade: die Tool-Schicht hält keine Referenz auf einen konkreten Index,
     // sondern greift immer auf den gerade gültigen zu.
     search: (...a) => current.search(...a),
+    // Direkter Datenbankzugriff (Traum-Eingang, src/traum/collect.js).
+    get db() {
+      return current.db;
+    },
     getNote: (...a) => current.getNote(...a),
     backlinks: (...a) => current.backlinks(...a),
     outgoingLinks: (...a) => current.outgoingLinks(...a),

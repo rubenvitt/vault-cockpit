@@ -48,6 +48,10 @@ import { createResearchVault } from './lesen/research-mcp.js';
 import { createVaultChat } from './fragen/chat.js';
 import { createIngest, createNightlyClock } from './lesen/ingest.js';
 import { createPlanter } from './lesen/einpflanzen.js';
+import { createAgentLock } from './lesen/agent-lock.js';
+import { createTraum } from './traum/run.js';
+import { createSnapshots } from './traum/snapshot.js';
+import { createTraumState } from './traum/state.js';
 import { createOidcLogin } from './web/oidc.js';
 import { createWebHttp } from './web/http.js';
 import { APP_TEAM_ID, APP_BUNDLE_ID } from './web/app-access.js';
@@ -480,6 +484,8 @@ const ingest = createIngest({
 });
 // Der Agent arbeitet über die Vault-Werkzeuge, auf einem eigenen MCP-Server nur an 127.0.0.1:
 // ohne vertrauliche Ordner, mit einem Editor, der nur unter wiki/ ergänzt (src/lesen/einpflanzen.js).
+// Einpflanzen und Traum teilen eine Sperre: nie zwei Agenten zugleich im Wiki.
+const agentLock = createAgentLock();
 const planter = createPlanter({
   store: reading,
   claude: ingestClaude,
@@ -489,6 +495,7 @@ const planter = createPlanter({
   index,
   settings: cockpitSettings,
   log: (entry) => ingest.log(entry),
+  agentLock,
 });
 const ingestClock = createNightlyClock({ ingest, settings: cockpitSettings, file: join(dirname(COCKPIT_SETTINGS_FILE), 'ingest-nacht.txt') });
 setInterval(() => ingestClock.tick(), 10 * 60_000).unref();
@@ -522,6 +529,43 @@ const noteDesk = createNoteDesk({ index, editor, policy: POLICY, settings: cockp
 // Schlüsselbund verschlüsselt (öffnen kann sie nur der Browser mit Passkey).
 // Die MCP-Werkzeuge bekommt nur der Connector, nicht der Agent des Cockpits.
 const DATA_DIR = dirname(COCKPIT_SETTINGS_FILE);
+
+// Traum (VCP-156, src/traum/run.js): nachts konsolidiert ein Agent das Mycel aus
+// dem Journal, über den Wächter-Editor und mit Vorher-Ständen unter /data/traum
+// (90 Tage). Die nächtliche Uhr wie beim Ingest, mit eigener Datei. Ein beschädigter
+// Zustand schaltet nur den Traum ab, nicht das Cockpit.
+const TRAUM_DIR = join(DATA_DIR, 'traum');
+const traumClaude = createClaudeWriter({ model: () => cockpitSettings.get().traum.model });
+let traum = null;
+try {
+  const traumSnapshots = createSnapshots({ dir: join(TRAUM_DIR, 'runs'), vaultPath: VAULT_PATH, onRestore: (path) => index.refresh(path) });
+  traum = createTraum({
+    vaultPath: VAULT_PATH,
+    dataDir: TRAUM_DIR,
+    index,
+    search: async (query, opts) =>
+      (await hybridSearch({ index, semantic: currentSemantic, query, folder: 'wiki', ...opts })).results.map(({ path, title, score }) => ({ path, title, score })),
+    editor,
+    claude: traumClaude,
+    mcp: (opts) => createVaultMcpHandler({ index, policy: POLICY, semantic: currentSemantic, graph, captureFolder: CAPTURE_FOLDER, layoutHint: POLICY.layoutHint, ...opts }),
+    settings: cockpitSettings,
+    log: (entry) => ingest.log(entry),
+    snapshots: traumSnapshots,
+    state: createTraumState({ file: join(TRAUM_DIR, 'state.json') }),
+    agentLock,
+  });
+  const traumClock = createNightlyClock({ ingest: traum, settings: cockpitSettings, file: join(DATA_DIR, 'traum-nacht.txt'), settingsKey: 'traum' });
+  setInterval(() => traumClock.tick(), 10 * 60_000).unref();
+  setInterval(() => {
+    try {
+      traumSnapshots.purge(90);
+    } catch (err) {
+      console.warn(`Traum: alte Vorher-Stände nicht entfernt: ${err.message}`);
+    }
+  }, 60 * 60_000).unref();
+} catch (err) {
+  console.error(`Traum abgeschaltet: ${err.message}`);
+}
 const documentKeyring = createKeyring({ file: join(DATA_DIR, 'dokumente-schluessel.json') });
 const documentStore = createDocumentStore({ dir: join(DATA_DIR, 'dokumente'), secretBox: credentialsBox, keyring: documentKeyring });
 const documents = createDocumentService({
@@ -708,6 +752,8 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  Folgen      : ${process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'Vorlesen, Podcast und Report, auch zu einem Thema mit Recherche im Vault und Internet' : 'nur Vorlesen (Podcast und Report brauchen CLAUDE_CODE_OAUTH_TOKEN)'}`);
   const ig = cockpitSettings.get().ingest;
   console.log(`  Ingest      : ${ingest.available().ok ? `Entwürfe per Knopf${ig.nightly ? `, nachts um ${ig.hour} Uhr (höchstens ${ig.limit})` : ''}, Modell ${ig.model}${ig.agent ? ', danach einpflanzen' : ''}` : 'aus (braucht CLAUDE_CODE_OAUTH_TOKEN)'}`);
+  const tr = cockpitSettings.get().traum;
+  console.log(`  Traum       : ${!traum ? 'aus (Fehler beim Start, siehe oben)' : !traumClaude.available() ? 'aus (braucht CLAUDE_CODE_OAUTH_TOKEN)' : tr.nightly ? `nachts um ${tr.hour} Uhr, Modell ${tr.model}, höchstens ${tr.maxPages} Seiten, Rückstau ${tr.quota} je Nacht${tr.conflicts ? ', mit Widersprüchen' : ''}` : 'aus (Einstellungen)'}`);
   console.log(`  Fragen      : ${vaultChat.missing() ?? '/fragen, Antworten als Bausteine, Modell wie bei den Folgen'}`);
   console.log(`  Vorlesen    : ${t ? `ElevenLabs (${t.model}, Stimme ${t.voice})` : 'Gerätestimme (Einstellungen → Vorlesen)'}`);
   console.log(`  Cockpit     : ${webHttp ? `${PUBLIC_URL}/ (${cockpitSettings.get().calendars.length} Kalender, Einstellungen unter /einstellungen)` : 'aus (WEB_CLIENT_ID)'}`);
