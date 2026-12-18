@@ -608,6 +608,52 @@ export function createTraum({
       if (current) throw new Error('Der Traum läuft gerade; Rückgängig bitte danach');
       return snapshots.restore(runId);
     },
+    /**
+     * Sperre lösen (Controller-Ruling R30): löscht nur die Markierung, die Vorher-Stände bleiben,
+     * Rückgängig geht weiter. Nie während eines Laufs.
+     */
+    clearBlock() {
+      if (current) throw new Error('Der Traum läuft gerade; die Sperre lässt sich danach lösen');
+      if (!existsSync(markerFile)) return { cleared: false };
+      let runId = null;
+      try {
+        runId = JSON.parse(readFileSync(markerFile, 'utf8')).runId;
+      } catch {
+        /* kaputte Markierung: trotzdem lösen */
+      }
+      rmSync(markerFile, { force: true });
+      logger.warn?.(`Traum: Sperre von Hand gelöst${runId ? ` (Lauf ${runId})` : ''}`);
+      if (RUN_ID.test(String(runId))) {
+        try {
+          const steps = JSON.parse(readFileSync(worklogFile(runId), 'utf8'));
+          logStep(steps, 'Sperre von Hand gelöst; Vorher-Stände bleiben', now());
+          writeJson(worklogFile(runId), steps);
+        } catch {
+          /* ohne Worklog bleibt die Logzeile oben */
+        }
+      }
+      return { cleared: true, runId };
+    },
+    /** Worklog für die Seite: nur Zeit und Text, Deny-Begriffe maskiert; ohne lesbare Policy nie im Klartext. */
+    maskedWorklog(runId) {
+      const steps = this.worklog(runId);
+      if (!Array.isArray(steps)) return null;
+      let rules = null;
+      try {
+        rules = loadRules();
+      } catch {
+        /* fail-closed unten */
+      }
+      return steps.map((e) => ({ at: e.at, text: rules ? mask(e.text, rules, 200) : '(ausgeblendet: Policy nicht lesbar)' }));
+    },
+    /** Dateiname für die Seite (Rückgängig-Ergebnis): Deny-Treffer oder fehlende Policy → ausgeblendet. */
+    maskName(path) {
+      try {
+        return hideName(path, loadRules());
+      } catch {
+        return hideName(path, null);
+      }
+    },
     worklog(runId) {
       if (!RUN_ID.test(String(runId))) return null;
       if (live.has(runId)) return live.get(runId);

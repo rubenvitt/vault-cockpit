@@ -1,0 +1,208 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../src/http/app.js';
+import { createWebHttp } from '../src/web/http.js';
+import { createCookieSigner } from '../src/web/session.js';
+import { createSettingsStore } from '../src/cockpit/settings.js';
+import { createTokenStore } from '../src/cockpit/tokens.js';
+import { openIndex, buildIndex } from '../src/vault/index.js';
+import { createEditor } from '../src/vault/edit.js';
+import { compilePolicy } from '../src/vault/policy.js';
+import { traumRoutes } from '../src/traum/http.js';
+
+const quiet = { info() {}, warn() {}, error() {} };
+const SECRET = 'x'.repeat(40);
+const ORIGIN = 'https://vault.test';
+const report = (lauf, gesehen = 'null', body = '# Traum\n\nEs gab **Neues**.\n') => `---\ntype: traum\nlauf: ${lauf}\ngesehen: ${gesehen}\n---\n${body}`;
+const RUN_A = '2026-12-17-0330';
+const RUN_B = '2026-12-18-0330';
+const RUN_C = '2026-12-16-0330';
+
+/** Cockpit mit der Träume-Seite; `traum` ist ein Fake, der die Aufrufe mitschreibt. */
+async function withTraum(run, { status = {}, extra = {} } = {}) {
+  const policy = compilePolicy({});
+  const root = mkdtempSync(join(tmpdir(), 'vc-traum-web-'));
+  mkdirSync(join(root, '_System/traeume'), { recursive: true });
+  const put = (name, text) => writeFileSync(join(root, '_System/traeume', name), text);
+  put('2026-12-17.md', report(RUN_A));
+  put('2026-12-18.md', report(RUN_B, '2026-12-18', '# Gesehen\n'));
+  put('2026-12-16.md', report(RUN_C));
+  let index;
+  buildIndex({ vaultPath: root, dbPath: ':memory:', policy, logger: quiet, persist: (db, vp) => (index = openIndex(db, { vaultPath: vp, policy })) });
+  const editor = createEditor({ vaultPath: root, index });
+  const calls = [];
+  const traum = {
+    status: () => ({
+      running: false, current: null, lastRun: '2026-12-18T02:30:00.000Z', blocked: null,
+      runs: [
+        { runId: RUN_B, startedAt: '2026-12-18T02:30:00.000Z', sealedAt: '2026-12-18T02:40:00.000Z', files: 3 },
+        { runId: RUN_A, startedAt: '2026-12-17T02:30:00.000Z', sealedAt: '2026-12-17T02:40:00.000Z', restoredAt: '2026-12-17T08:00:00.000Z', files: 2 },
+        { runId: RUN_C, startedAt: '2026-12-16T02:30:00.000Z', files: 1 },
+      ],
+      ...status,
+    }),
+    runNow: async () => (calls.push(['runNow']), { ok: true }),
+    undo: (id) => (calls.push(['undo', id]), { restored: ['wiki/a.md'], removed: ['wiki/b.md'], skipped: [{ path: 'wiki/c.md', reason: 'seitdem geändert' }] }),
+    clearBlock: () => (calls.push(['clearBlock']), { cleared: true }),
+    maskedWorklog: () => [{ at: '2026-12-18T02:31:00.000Z', text: 'Liest „loops“' }, { at: '2026-12-18T02:32:00.000Z', text: '(ausgeblendet: Datenschutz-Treffer)' }],
+    maskName: (p) => p,
+    ...extra,
+  };
+  const webHttp = createWebHttp({
+    cockpit: { week: async () => null },
+    settings: createSettingsStore({ defaults: { tz: 'Europe/Berlin' }, logger: quiet }),
+    tokens: createTokenStore({ logger: quiet }),
+    traum: traumRoutes({ traum, index, editor, logger: quiet, now: () => new Date('2026-12-18T10:00:00Z') }),
+    oidc: {},
+    sessionSecret: SECRET,
+    publicUrl: ORIGIN,
+    allowedSubjects: ['ruben'],
+    logger: quiet,
+  });
+  const app = createApp({
+    config: { publicUrl: ORIGIN, resource: `${ORIGIN}/mcp`, issuer: 'https://id.test', supportedScopes: [], allowedHosts: ['vault.test'], trustProxy: true },
+    verifyToken: async () => { throw new Error('nicht benutzt'); },
+    mcpHandler: async () => {},
+    webHttp,
+    logger: quiet,
+  });
+  app.listen(0, '127.0.0.1');
+  await new Promise((res) => app.once('listening', res));
+  const base = `http://127.0.0.1:${app.address().port}`;
+  const t = Math.floor(Date.now() / 1000);
+  const jar = { vc_session: createCookieSigner(SECRET).seal({ sub: 'ruben', sid: 's1', gen: 0, iat: t, seen: t, exp: t + 3600 }) };
+  const call = async (path, { method = 'GET', form = null, headers = {} } = {}) => {
+    const h = { 'x-forwarded-host': 'vault.test', cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; '), ...headers };
+    if (form) h['content-type'] = 'application/x-www-form-urlencoded';
+    const res = await fetch(base + path, { method, redirect: 'manual', headers: h, body: form ? new URLSearchParams(form).toString() : undefined });
+    for (const c of res.headers.getSetCookie()) {
+      const [pair, ...attrs] = c.split('; ');
+      const [k, v] = pair.split('=');
+      if (attrs.includes('Max-Age=0')) delete jar[k];
+      else if (k !== 'vc_session') jar[k] = v;
+    }
+    return res;
+  };
+  const page = async () => (await call('/traeume')).text();
+  const csrf = async () => (await page()).match(/name="csrf" value="([^"]+)"/)[1];
+  const post = async (path, form = {}, token) => call(path, { method: 'POST', form: { csrf: token ?? (await csrf()), back: '/traeume', ...form }, headers: { origin: ORIGIN } });
+  /** Meldung der nächsten Seite (Flash-Cookie wird dabei verbraucht). */
+  try {
+    await run({ call, page, post, calls, root });
+  } finally {
+    app.close();
+  }
+}
+
+const fm = (root, name) => readFileSync(join(root, '_System/traeume', name), 'utf8');
+
+test('list marks unseen', async () => {
+  await withTraum(async ({ page }) => {
+    const html = await page();
+    assert.equal((html.match(/pill">ungesehen/g) ?? []).length, 2);
+    assert.ok(html.indexOf('2026-12-18') < html.indexOf('2026-12-17') && html.indexOf('2026-12-17') < html.indexOf('2026-12-16'), 'neueste zuerst');
+    assert.match(html, /href="\/traeume\/2026-12-17"[^]*?ungesehen/);
+    assert.match(html, /3 Dateien · abgeschlossen/);
+    assert.match(html, /2 Dateien · rückgängig gemacht/);
+    assert.match(html, /Lauf nicht abgeschlossen – Rückgängig nur für Dateien mit bekanntem Stand/);
+  });
+});
+
+test('undo button only for runs not yet undone', async () => {
+  await withTraum(async ({ page }) => {
+    const html = await page();
+    assert.match(html, new RegExp(`name="runId" value="${RUN_B}"`));
+    assert.match(html, new RegExp(`name="runId" value="${RUN_C}"`), 'unversiegelt: trotzdem anbieten');
+    assert.doesNotMatch(html, new RegExp(`name="runId" value="${RUN_A}"`));
+  });
+});
+
+test('opening report sets gesehen', async () => {
+  await withTraum(async ({ call, page, root }) => {
+    const res = await call('/traeume/2026-12-17');
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /<strong>Neues<\/strong>/);
+    assert.match(fm(root, '2026-12-17.md'), /gesehen: '?2026-12-18'?/);
+    assert.equal(((await page()).match(/pill">ungesehen/g) ?? []).length, 1, 'der andere bleibt ungesehen');
+    await call('/traeume/2026-12-18');
+    assert.match(fm(root, '2026-12-18.md'), /gesehen: '?2026-12-18'?/, 'gesehene bleiben unverändert');
+  });
+});
+
+test('report name with traversal is 404', async () => {
+  await withTraum(async ({ call }) => {
+    for (const bad of ['..%2F..%2Fpolicy', '2026-12-17.md', '2026-12-17%2F..%2F2026-12-18', 'altbestand-offen', '2026-12-99x', '2026-12-17-', '']) {
+      assert.equal((await call(`/traeume/${bad}`)).status, 404, bad);
+    }
+    assert.equal((await call('/traeume/2026-12-01')).status, 404, 'kein solcher Bericht');
+  });
+});
+
+test('start action triggers runNow', async () => {
+  await withTraum(async ({ post, calls }) => {
+    const res = await post('/aktion/traeume/starten');
+    assert.equal(res.status, 303);
+    assert.deepEqual(calls, [['runNow']]);
+  });
+});
+
+test('start action refuses while running or blocked', async () => {
+  await withTraum(async ({ post, calls }) => {
+    await post('/aktion/traeume/starten');
+    assert.deepEqual(calls, []);
+  }, { status: { running: true } });
+});
+
+test('undo action reports skipped files', async () => {
+  await withTraum(async ({ post, page, calls }) => {
+    const res = await post('/aktion/traeume/rueckgaengig', { runId: RUN_B });
+    assert.equal(res.status, 303);
+    assert.deepEqual(calls, [['undo', RUN_B]]);
+    const html = await page();
+    assert.match(html, /1 wiederhergestellt, 1 entfernt, 1 übersprungen: wiki\/c\.md \(seitdem geändert\)/);
+  });
+});
+
+test('undo action rejects an invalid run id', async () => {
+  await withTraum(async ({ post, calls }) => {
+    for (const runId of ['../etc', '2026-12-18', '2026-12-18-03300', '']) await post('/aktion/traeume/rueckgaengig', { runId });
+    assert.deepEqual(calls, []);
+  });
+});
+
+test('actions need CSRF like other actions', async () => {
+  await withTraum(async ({ post, calls }) => {
+    for (const path of ['starten', 'rueckgaengig', 'sperre-loesen']) {
+      const res = await post(`/aktion/traeume/${path}`, { runId: RUN_B }, 'falsch');
+      assert.equal(res.status, 403, path);
+    }
+    assert.deepEqual(calls, []);
+  });
+});
+
+test('blocked state offers to lift the block', async () => {
+  const blocked = { since: '2026-12-18T02:30:00.000Z', reason: 'Vorheriger Lauf ist noch nicht vollständig zurückgesetzt' };
+  await withTraum(async ({ page, post, calls }) => {
+    const html = await page();
+    assert.match(html, /Der Traum ist gesperrt/);
+    assert.match(html, /Vorheriger Lauf ist noch nicht vollständig zurückgesetzt/);
+    assert.match(html, /action="\/aktion\/traeume\/sperre-loesen"/);
+    assert.match(html, /Vorher-Stände bleiben/);
+    assert.match(html, /Traum jetzt starten<\/button>/);
+    assert.match(html, /<button type="submit" class="btn primary" disabled>/, 'Start gesperrt');
+    await post('/aktion/traeume/sperre-loesen');
+    assert.deepEqual(calls, [['clearBlock']]);
+  }, { status: { blocked } });
+  await withTraum(async ({ page }) => assert.doesNotMatch(await page(), /sperre-loesen/));
+});
+
+test('worklog shown masked', async () => {
+  await withTraum(async ({ page }) => {
+    const html = await page();
+    assert.match(html, /Liest „loops“/);
+    assert.match(html, /\(ausgeblendet: Datenschutz-Treffer\)/);
+  }, { extra: { worklog: () => [{ at: 'x', text: 'ROH GEHEIM' }] } });
+});
