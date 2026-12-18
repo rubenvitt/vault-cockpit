@@ -339,3 +339,14 @@ test('fileOf: rückgängig gemacht → restored, gelöschte Datei → now null',
   snaps.restore(RUN);
   assert.equal(snaps.fileOf(RUN, 'wiki/a.md').restored, true);
 });
+
+test('paths nennt die Dateien des Laufs, unbekannter Lauf → leer', () => {
+  const { snaps, put } = setup();
+  put('wiki/a.md', 'alt');
+  snaps.begin(RUN);
+  snaps.before(RUN, 'wiki/a.md');
+  snaps.before(RUN, 'wiki/neu.md');
+  assert.deepEqual(snaps.paths(RUN).sort(), ['wiki/a.md', 'wiki/neu.md']);
+  assert.deepEqual(snaps.paths('2026-01-01-0000'), []);
+  assert.deepEqual(snaps.paths('kaputt'), []);
+});

@@ -76,8 +76,10 @@ ${inner}
   /** Notiz, die die Karte verlinken und vergleichen darf: im Index, nicht vertraulich, kein Deny-Treffer. Ohne Policy nie. */
   function visible(path) {
     if (!path || !policy) return null;
+    // Dieselben Regeln wie für Notizen im Cockpit, dazu kein Deny-Treffer.
+    if (policy.isExcluded(path) || policy.sensitivityOf(path) || policy.classify(path) !== 'core' || traum.maskName(path) !== path) return null;
     const row = index.getNote(path);
-    if (!row || policy.sensitivityOf(path) || traum.maskName(path) !== path) return null;
+    if (!row) return null;
     return row;
   }
 
@@ -90,8 +92,10 @@ ${inner}
   const undoForm = (fields, run) => `<form method="post" action="${UNDO}" class="traum-undo">${fields()}<input type="hidden" name="runId" value="${esc(run.runId)}"><button type="submit" class="btn quiet">Lauf rückgängig machen</button></form>`;
 
   /** Eine Zeile unter „Was sich geändert hat“: Art, Seite (verlinkt, wenn erlaubt), Grund, Vorher/Nachher. */
-  function changeItem(c, run) {
-    const path = index.resolveLink(c.slug);
+  function changeItem(c, run, runPaths) {
+    // Der Bericht nennt nur den Dateinamen: erst unter den Dateien des Laufs suchen, gleichnamige Seiten sind sonst mehrdeutig.
+    const own = runPaths.filter((p) => p.split('/').pop().replace(/\.md$/, '').replace(/[[\]|#]/g, '') === c.slug);
+    const path = own.length === 1 ? own[0] : index.resolveLink(c.slug);
     const row = visible(path);
     const name = row ? `<a href="${esc(noteHref(row.path))}">${esc(row.title ?? c.slug)}</a>` : `<span>${esc(c.slug)}</span>`;
     let extra = '';
@@ -113,6 +117,7 @@ ${inner}
     if (!p) return '<p class="empty">Bericht nicht lesbar.</p>';
     const tz = ctx.tz || 'Europe/Berlin';
     const links = createLinkResolver({ index, visible }, r.path);
+    const runPaths = run ? traum.runPaths?.(run.runId) ?? [] : [];
     // Listenzeilen bleiben eine Liste, alles andere wird ein eigener Absatz.
     const md = (lines) => (lines?.length ? `<div class="md">${renderMarkdown(lines.map((l, i) => (i === 0 ? l : l.startsWith('- ') && lines[i - 1].startsWith('- ') ? `\n${l}` : `\n\n${l}`)).join(''), { links })}</div>` : '');
     const title = `Traum vom ${germanDate(r.day)}${r.n > 1 ? ` (${r.n})` : ''}`;
@@ -134,7 +139,7 @@ ${inner}
   ${p.counts.length ? `<p class="traum-zahlen">${p.counts.map((c) => `<span class="pill">${esc(c)}</span>`).join('')}</p>` : ''}
   ${p.meta.length ? `<div class="meta">${md(p.meta)}</div>` : ''}
   ${Object.entries(p.sections).filter(([h]) => !known.has(h)).map(([h, lines]) => `<h3>${esc(h)}</h3>${md(lines)}`).join('')}
-  ${p.changes.length ? `<h3>Was sich geändert hat</h3><ul class="traum-aenderungen">${p.changes.map((c) => changeItem(c, run)).join('')}</ul>` : ''}
+  ${p.changes.length ? `<h3>Was sich geändert hat</h3><ul class="traum-aenderungen">${p.changes.map((c) => changeItem(c, run, runPaths)).join('')}</ul>` : ''}
   ${rejected.length ? `<details><summary>Verworfen (${nRejected})</summary>${md(rejected)}</details>` : ''}
   <details><summary>Technisches</summary>${technical}</details>
   ${run && !run.restoredAt ? undoForm(fields, run) : ''}

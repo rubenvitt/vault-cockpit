@@ -824,6 +824,8 @@ export function createTraum({
       const nowHash = f.now === null ? null : createHash('sha256').update(f.now).digest('hex');
       return { before: f.before, now: f.now, created: !f.existed, changedSince: nowHash !== (f.after ?? null), restored: false };
     },
+    /** Pfade des Laufs für die Seite; leer bei unbekanntem Lauf. */
+    runPaths: (runId) => snapshots.paths(runId),
     maskName,
     maskText,
     worklog,

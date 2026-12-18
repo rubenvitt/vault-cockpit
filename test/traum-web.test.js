@@ -331,7 +331,7 @@ const GEHEIM = 'wiki/geheim/geheim-seite.md';
 const CARD = `---\ntype: traum\nlauf: ${RUN_D}\ngesehen: null\n---\n# Traum vom 19.12.2026\n\n1 ergänzt · 1 neu\nRückstau: 4 Einträge\n\n> Zwei Seiten gepflegt.\n\n## 💭 Ideen, die wieder passen\n- [[loops]]: passt wieder\n\n## Was sich geändert hat\n- ergaenzt [[loops]] — Beleg aus dem Journal\n- neu [[geheim-seite]] — privat\n\n## Verworfen\n3 Erkenntnisse verworfen\n- zu dünn\n\n↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf ${RUN_D}\n`;
 const RUNS = [{ runId: RUN_D, startedAt: '2026-12-19T02:30:00.000Z', sealedAt: '2026-12-19T02:40:00.000Z', files: 2 }];
 /** Neuester Bericht mit Änderungen; `changeOf` liefert für jede Datei `change`. */
-const withCard = (run, { change = { before: 'a\n', now: 'b\n', created: false, changedSince: false, restored: false }, runs = RUNS, rawPolicy = { sensitive: { 'wiki/geheim': 'privat' } }, extra = {} } = {}) => {
+const withCard = (run, { change = { before: 'a\n', now: 'b\n', created: false, changedSince: false, restored: false }, runs = RUNS, rawPolicy = { sensitive: { 'wiki/geheim': 'privat' } }, extra = {}, more = {} } = {}) => {
   const asked = [];
   return withTraum((t) => run({ ...t, asked }), {
     rawPolicy,
@@ -341,6 +341,7 @@ const withCard = (run, { change = { before: 'a\n', now: 'b\n', created: false, c
       put('2026-12-19.md', CARD);
       putFile(LOOPS, '---\ntitle: Loops\n---\n# Loops\n\nText.\n');
       putFile(GEHEIM, '---\ntitle: Geheim\n---\n# Geheim\n');
+      for (const [rel, text] of Object.entries(more)) putFile(rel, text);
     },
   });
 };
@@ -444,4 +445,20 @@ test('Frühere Träume verlinken die Einzelseite mit derselben Karte', async () 
 
 test('leere Seite', async () => {
   await withTraum(async ({ page }) => assert.match(await page(), /Noch kein Traum\./), { status: { runs: [] }, reports: false });
+});
+
+test('gleichnamige Seiten: der Pfad kommt aus dem Lauf', async () => {
+  await withCard(async ({ page, asked }) => {
+    const html = await page();
+    assert.match(html, /href="\/notiz\?pfad=wiki%2Fconcepts%2Floops\.md"[^>]*>Loops</);
+    assert.ok(asked.some(([, p]) => p === LOOPS));
+  }, { more: { '00-inbox/loops.md': '# Andere Loops\n' }, extra: { runPaths: () => [LOOPS, GEHEIM] } });
+});
+
+test('Readwise-Ablage ohne Link und Vergleich', async () => {
+  await withCard(async ({ page }) => {
+    const html = await page();
+    assert.doesNotMatch(html, /pfad=wiki%2Fconcepts%2Floops/);
+    assert.doesNotMatch(html, /Änderung ansehen/);
+  }, { rawPolicy: { readwise: 'wiki/concepts', sensitive: { 'wiki/geheim': 'privat' } } });
 });
