@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { localDate, zonedParts } from '../cockpit/week.js';
@@ -9,7 +9,7 @@ import { parseNote } from '../vault/markdown.js';
 import { collectInput, renderPackage } from './collect.js';
 import { guardTraumEditor } from './guard.js';
 import { lintConflictsAndDrafts, runMycel } from './mycel.js';
-import { deniedTerm, parsePolicy } from './policy.js';
+import { deniedTerm, fold, parsePolicy } from './policy.js';
 import { renderLegacy, renderReport } from './report.js';
 
 /**
@@ -38,6 +38,8 @@ const MAX_IDEAS = 2;
 const READ_TOOLS = ['vault_read', 'vault_search', 'vault_links', 'vault_list', 'vault_similar', 'vault_graph'];
 const EDIT_TOOLS = ['vault_edit', 'vault_append', 'vault_set_frontmatter', 'vault_create'];
 const HIDDEN = '(ausgeblendet: Datenschutz-Treffer)';
+const OPEN_HIDDEN = '(Inhalt ausgeblendet: Datenschutz)';
+const noAccess = (n) => `Traum braucht Claude-Zugang (CLAUDE_CODE_OAUTH_TOKEN) – ${n} Einträge warten`;
 const ARTEN = ['bestaetigt', 'ergaenzt', 'neu', 'befoerdert', 'zusammengelegt', 'verblasst', 'widerspruch_geloest', 'prozedur'];
 
 const SYSTEM = [
@@ -66,15 +68,39 @@ const SCHEMA = obj(['zusammenfassung', 'aenderungen', 'verarbeitet', 'verworfen'
   ideen: { type: 'array', items: obj(['path', 'grund'], { path: str, grund: str }) },
 });
 
-// Vergleichsform wie deniedTerm in policy.js: NFC, klein, ß=ss, Leerraum gefaltet.
-const fold = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/ß/g, 'ss').replace(/\s+/g, ' ');
-/** Vorkommen je Deny-Begriff (nicht überlappend). */
+/** Vorkommen je Deny-Begriff (nicht überlappend), gefaltet wie in deniedTerm. */
 const termCounts = (text, rules) => {
   const hay = fold(text);
   return Object.fromEntries(rules.terms.map((t) => [t, hay.split(fold(t)).length - 1]));
 };
 const list = (v) => (Array.isArray(v) ? v : []);
 const oneLine = (v, max = 300) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+/** Fremdtext (Agent, Fehlermeldung) mit Deny-Begriff fällt ganz weg. */
+const mask = (text, rules, max = 600) => (deniedTerm(text, rules) ? HIDDEN : oneLine(text, max));
+/** Dateiname im Bericht; ohne Regeln (Policy nicht lesbar) nie im Klartext. */
+const hideName = (p, rules) => (!rules || deniedTerm(p, rules) ? 'Name ausgeblendet' : p);
+/**
+ * Offener Punkt aus `privat/` mit Deny-Begriff: Zeile und Datum bleiben, der Text nicht.
+ * Das Kürzel aus der ID hält gleiche Platzhalter eines Tages auseinander (renderLegacy prüft auf Doppel).
+ * Immer ein neues Objekt: die Punkte sind Referenzen in den Traum-Zustand.
+ */
+const openItem = (o, rules) => (!rules || deniedTerm(o.text, rules)
+  ? { ...o, text: `${OPEN_HIDDEN} #${createHash('sha256').update(String(o.id)).digest('hex').slice(0, 6)}` }
+  : o);
+
+/** Bericht rendern; vorher läuft jeder Pfad und jeder offene Punkt durch die Maskierung. */
+function renderMasked({ result, stats, ...rest }, rules) {
+  const hide = (items) => items?.map((x) => ({ ...x, path: hideName(x.path, rules) }));
+  return renderReport({
+    ...rest,
+    result: result && { ...result, aenderungen: hide(result.aenderungen), ideen: hide(result.ideen) },
+    stats: {
+      ...stats,
+      zurueckgesetzt: (stats.zurueckgesetzt ?? []).map((p) => hideName(p, rules)),
+      openDue: (stats.openDue ?? []).map((o) => openItem(o, rules)),
+    },
+  });
+}
 
 /**
  * - `snapshots`, `state`: src/traum/snapshot.js und src/traum/state.js.
@@ -97,10 +123,6 @@ export function createTraum({
   let current = null;
   let currentId = null;
 
-  // Zurückgesetzte Datei, deren Name selbst einen Deny-Begriff trägt: im Bericht ohne Namen.
-  let lastRules = null;
-  const hideName = (p) => (lastRules && deniedTerm(p, lastRules) ? 'Name ausgeblendet' : p);
-
   const writeJson = (file, data) => {
     mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.tmp`;
@@ -115,8 +137,7 @@ export function createTraum({
     } catch {
       throw new Error(`Traum-Policy ${POLICY_PATH} fehlt oder ist nicht lesbar – Lauf abgebrochen`);
     }
-    lastRules = parsePolicy(text);
-    return lastRules;
+    return parsePolicy(text);
   }
 
   /** Lauf-ID JJJJ-MM-TT-HHMM in der Zeitzone; belegt (gleiche Minute) → nächste Minute. */
@@ -229,7 +250,6 @@ export function createTraum({
 
   /** Agent-Ergebnis gegen Paket und tatsächlich geänderte Dateien filtern; Freitext mit Deny-Begriff fällt weg. */
   function digest(out, pkg, kept, steps, rules) {
-    const clean = (text) => (deniedTerm(text, rules) ? HIDDEN : oneLine(text, 600));
     const byId = new Map(pkg.entries.map((e) => [e.id, e]));
     const unknown = [];
     const known = (id) => byId.has(id) || (unknown.push(id), false);
@@ -238,17 +258,27 @@ export function createTraum({
     if (unknown.length) logStep(steps, `Unbekannte Eintrags-IDs ignoriert: ${unknown.join(', ')}`, now());
     const allIdeas = list(out?.ideen).filter((i) => IDEA.test(String(i?.path)) && kept.has(i.path));
     const ideen = allIdeas.slice(0, MAX_IDEAS);
-    const aenderungen = list(out?.aenderungen).filter((c) => kept.has(c?.path));
+    const aenderungen = list(out?.aenderungen).filter((c) => kept.has(c?.path) && ARTEN.includes(c?.art));
     // Was geändert, aber nicht (oder über der Höchstzahl) genannt wurde, steht trotzdem im Bericht.
     const named = new Set([...aenderungen, ...ideen].map((c) => c.path));
     const over = new Set(allIdeas.slice(MAX_IDEAS).map((i) => i.path));
     for (const p of kept) {
       if (!named.has(p)) aenderungen.push({ path: p, art: 'geändert', grund: over.has(p) ? `Idee über der Höchstzahl von ${MAX_IDEAS} je Nacht` : 'vom Agenten nicht genannt' });
     }
-    const scrub = (items) => items.map((x) => ({ ...x, grund: clean(x.grund) }));
+    // Offene Punkte nur aus dem Paket; `durch` ist Agenten-Text: eine Zeile, gekürzt, maskiert.
+    const offered = new Set([...pkg.openDue, ...pkg.legacyOpen].map((o) => o.id));
+    const resolvable = [];
+    for (const o of list(out?.offen_erledigt)) {
+      const id = String(o?.id);
+      if (!offered.has(id)) logStep(steps, `Unbekannter offener Punkt (nicht im Paket) ignoriert: ${mask(id, rules, 120)}`, now());
+      else if (typeof o.durch !== 'string') logStep(steps, `Offener Punkt ${id} ohne Text unter „durch“ ignoriert`, now());
+      else resolvable.push({ id, durch: mask(o.durch, rules, 200) });
+    }
+    const scrub = (items) => items.map((x) => ({ ...x, grund: mask(x.grund, rules) }));
     return {
       done: [...processed, ...rejected.map((v) => String(v.id))].map((id) => byId.get(id)),
-      result: { zusammenfassung: clean(out?.zusammenfassung), aenderungen: scrub(aenderungen), verworfen: scrub(rejected), offen_erledigt: [], ideen: scrub(ideen) },
+      resolvable,
+      result: { zusammenfassung: mask(out?.zusammenfassung, rules), aenderungen: scrub(aenderungen), verworfen: scrub(rejected), offen_erledigt: [], ideen: scrub(ideen) },
     };
   }
 
@@ -275,10 +305,13 @@ export function createTraum({
     let result = null;
     let openDue = [];
     let sealed = false;
+    let rules = null;
+    let waiting = 0;
     try {
-      writeJson(markerFile, marker);
       logStep(steps, `Traum ${runId} startet`, now());
-      const rules = loadRules();
+      // Zuerst die Regeln: ohne sie kann nur loadRules geworfen haben (eigene Meldung ohne Rohtext).
+      rules = loadRules();
+      writeJson(markerFile, marker);
       pkg = await collectInput({
         vaultPath, index, search, state, rules, today: day, quota: cfg.quota ?? 40, includeConflicts: cfg.conflicts === true,
         // Nur Paare: Blockbefunde ohne Gegenseite kann der Agent nicht entscheiden.
@@ -294,6 +327,10 @@ export function createTraum({
       let resolvable = [];
       if (quiet) {
         logStep(steps, 'Ruhige Nacht: nichts für den Agenten', now());
+      } else if (!claude.available?.()) {
+        // Ohne Token kein Lauf (kein begin, kein Versiegeln); das Material bleibt für die nächste Nacht liegen.
+        waiting = pkg.entries.length + pkg.drafts.length + pkg.conflicts.length + pkg.ideas.length;
+        logStep(steps, noAccess(waiting), now());
       } else {
         snapshots.begin(runId);
         // Vor der ersten Änderung je Datei: Deny-Zählung des Vorher-Stands (auch in der Markierung, für den Neustart).
@@ -347,19 +384,18 @@ export function createTraum({
           if (agentError) throw agentError;
         });
         const kept = new Set([...guarded.touched].filter((p) => !stats.zurueckgesetzt.includes(p)));
-        ({ done, result } = digest(out, pkg, kept, steps, rules));
-        resolvable = list(out?.offen_erledigt);
+        ({ done, result, resolvable } = digest(out, pkg, kept, steps, rules));
       }
 
       // Festschreiben, erst nach dem Versiegeln.
       for (const o of resolvable) {
-        if (state.resolveOpen(String(o?.id), String(o?.durch ?? ''))) result.offen_erledigt.push(o);
-        else logStep(steps, `Unbekannter offener Punkt ignoriert: ${oneLine(o?.id, 120)}`, now());
+        if (state.resolveOpen(o.id, o.durch)) result.offen_erledigt.push(o);
+        else logStep(steps, `Unbekannter offener Punkt ignoriert: ${o.id}`, now());
       }
       const resolved = new Set((result?.offen_erledigt ?? []).map((o) => String(o.id)));
       state.markDone([...done, ...pkg.denied]);
       const legacy = pkg.legacyOpen.filter((o) => !resolved.has(o.id));
-      stats.legacyAdded = legacy.length ? appendLegacy(legacy) : 0;
+      stats.legacyAdded = legacy.length ? appendLegacy(legacy.map((o) => openItem(o, rules))) : 0;
       if (pkg.legacyOpen.length) state.markLegacyEmitted(pkg.legacyOpen.map((o) => o.id));
       openDue = openDue.filter((o) => !resolved.has(o.id));
       stats.openDue = openDue;
@@ -385,7 +421,8 @@ export function createTraum({
         }
       }
     } catch (err) {
-      failed = oneLine(err.message, 500) || 'unbekannter Fehler';
+      // Die Meldung kann Text des Agenten oder rohe Pfade tragen: maskiert wie der Freitext.
+      failed = (rules ? mask(err.message, rules, 500) : oneLine(err.message, 500)) || 'unbekannter Fehler';
       logger.warn?.(`Traum ${runId}: ${failed}`);
       logStep(steps, `Abgebrochen: ${failed}`, now());
       // Policy-Treffer sind entschieden; Agent-Ergebnisse zählen beim Abbruch nicht.
@@ -399,7 +436,8 @@ export function createTraum({
     }
 
     try {
-      report = writeReport(day, renderReport({ runId, day, result, stats: { ...stats, zurueckgesetzt: stats.zurueckgesetzt.map(hideName) }, failed, undo: sealed }));
+      const shown = result ?? (waiting ? { zusammenfassung: noAccess(waiting) } : null);
+      report = writeReport(day, renderMasked({ runId, day, result: shown, stats, failed, undo: sealed }, rules));
       logStep(steps, `Bericht ${report}`, now());
       if (!failed) {
         for (const o of openDue) state.reportedOpen(o.id);
@@ -419,7 +457,11 @@ export function createTraum({
     return { ok: true, runId, report, failed };
   }
 
-  /** Nach einem Neustart mitten im Lauf: Datenschutz-Scan nachholen, Abbruch berichten, nie versiegeln. */
+  /**
+   * Nach einem Neustart mitten im Lauf: Datenschutz-Scan nachholen, Abbruch berichten, nie versiegeln.
+   * Fail-closed: ohne lesbare Policy wird jede Datei des Laufs zurückgesetzt. Scheitert ein
+   * Zurücksetzen, bleibt die Markierung liegen und der nächste Start versucht es erneut.
+   */
   function recover() {
     let m;
     try {
@@ -431,30 +473,62 @@ export function createTraum({
     const steps = [];
     const stats = { zurueckgesetzt: [] };
     const reasons = ['Lauf durch Neustart abgebrochen'];
+    // Auch Dateien mit Vorher-Zählung, aber ohne touched-Eintrag (Abbruch zwischen before und Schreiben).
+    const paths = [...new Set([...Object.keys(m.baseline ?? {}), ...list(m.touched)])];
     const sealed = snapshots.list().find((r) => r.runId === m.runId)?.sealedAt;
-    if (!sealed && m.touched?.length) {
+    let rules = null;
+    let retry = false;
+    if (paths.length) {
       try {
-        const { reset, errors } = denyScan(loadRules(), m.runId, m.touched, m.baseline, steps);
-        stats.zurueckgesetzt = reset;
-        reasons.push(...errors);
-      } catch (err) {
-        reasons.push(`Datenschutz-Prüfung nicht möglich: ${err.message}`);
+        rules = loadRules();
+      } catch {
+        /* unten fail-closed */
       }
     }
-    const kept = list(m.touched).filter((p) => !stats.zurueckgesetzt.includes(p));
-    writeReport(m.day, renderReport({ runId: m.runId, day: m.day, result: abortedResult(kept), stats: { zurueckgesetzt: stats.zurueckgesetzt.map(hideName) }, failed: reasons.join('; '), undo: false }));
+    if (!sealed && paths.length) {
+      if (rules) {
+        const { reset, errors } = denyScan(rules, m.runId, paths, m.baseline, steps);
+        stats.zurueckgesetzt = reset;
+        reasons.push(...errors.map((e) => mask(e, rules, 500)));
+        retry = errors.length > 0;
+      } else {
+        reasons.push('Traum-Policy nicht lesbar: alle Dateien des Laufs werden zurückgesetzt');
+        for (const p of paths) {
+          try {
+            if (snapshots.revertFile(m.runId, p) !== 'unchanged') stats.zurueckgesetzt.push(p);
+          } catch {
+            retry = true;
+          }
+        }
+      }
+      if (retry) reasons.push('Nicht alles zurückgesetzt – der nächste Start versucht es erneut');
+    }
+    const kept = paths.filter((p) => !stats.zurueckgesetzt.includes(p));
+    writeReport(m.day, renderMasked({ runId: m.runId, day: m.day, result: abortedResult(kept), stats, failed: reasons.join('; '), undo: false }, rules));
     logger.warn?.(`Traum ${m.runId}: ${reasons.join('; ')}`);
-    rmSync(markerFile, { force: true });
+    if (!retry) rmSync(markerFile, { force: true });
   }
 
-  try {
-    recover();
-  } catch (err) {
-    logger.error?.(`Traum: Wiederherstellung nach Neustart fehlgeschlagen: ${err.message}`);
-  }
+  const safeRecover = () => {
+    try {
+      recover();
+    } catch (err) {
+      logger.error?.(`Traum: Wiederherstellung nach Neustart fehlgeschlagen: ${err.message}`);
+    }
+  };
+  safeRecover();
 
   function runNow() {
     if (current) return Promise.resolve({ ok: false, reason: 'Traum läuft schon' });
+    // Liegt die Markierung noch (Zurücksetzen gescheitert), erst erneut versuchen; ein neuer Lauf würde sie überschreiben.
+    if (existsSync(markerFile)) {
+      safeRecover();
+      if (existsSync(markerFile)) {
+        const reason = 'Vorheriger Lauf ist noch nicht vollständig zurückgesetzt';
+        logger.warn?.(`Traum: ${reason}`);
+        return Promise.resolve({ ok: false, reason });
+      }
+    }
     current = runOnce()
       .catch((err) => {
         logger.error?.(`Traum: ${err.message}`);

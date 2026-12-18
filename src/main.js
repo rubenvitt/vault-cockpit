@@ -538,7 +538,15 @@ const TRAUM_DIR = join(DATA_DIR, 'traum');
 const traumClaude = createClaudeWriter({ model: () => cockpitSettings.get().traum.model });
 let traum = null;
 try {
-  const traumSnapshots = createSnapshots({ dir: join(TRAUM_DIR, 'runs'), vaultPath: VAULT_PATH, onRestore: (path) => index.refresh(path) });
+  // Ein Indexfehler darf ein gelungenes Zurücksetzen nicht zum Fehlschlag machen; der nächste Indexlauf holt es nach.
+  const onRestore = (path) => {
+    try {
+      index.refresh(path);
+    } catch (err) {
+      console.warn(`Traum: Index für ${path} nicht aktualisiert: ${err.message}`);
+    }
+  };
+  const traumSnapshots = createSnapshots({ dir: join(TRAUM_DIR, 'runs'), vaultPath: VAULT_PATH, onRestore });
   traum = createTraum({
     vaultPath: VAULT_PATH,
     dataDir: TRAUM_DIR,
