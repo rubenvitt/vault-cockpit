@@ -24,3 +24,426 @@ test('agent lock runs jobs one after another and survives failures', async () =>
   assert.equal(await b, 'b');
   assert.deepEqual(seen, ['a:start', 'a:end', 'b:start', 'b:end']);
 });
+
+// ---------------------------------------------------------------------------
+// Traum-Lauf (src/traum/run.js): echter Index, Editor, Wächter, Snapshots und
+// MCP-Loopback; nur claude.agent, lint und mycel sind Fakes.
+
+import { beforeEach, afterEach } from 'node:test';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildIndex, openIndex } from '../src/vault/index.js';
+import { compilePolicy } from '../src/vault/policy.js';
+import { createEditor } from '../src/vault/edit.js';
+import { parseNote } from '../src/vault/markdown.js';
+import { createVaultMcpHandler } from '../src/mcp/server.js';
+import { createSnapshots } from '../src/traum/snapshot.js';
+import { createTraumState } from '../src/traum/state.js';
+import { createTraum } from '../src/traum/run.js';
+
+const quiet = { info() {}, warn() {}, error() {} };
+const NOW = new Date('2026-12-18T02:30:00Z'); // 03:30 in Berlin
+const RUN = '2026-12-18-0330';
+const ID = 'privat/2026-12-17/s1/09:00';
+const DENIED_ID = 'arbeit/2026-12-17/w1/10:00';
+const LOOPS = 'wiki/concepts/loops.md';
+const PAGE = "---\ntype: concept\ntitle: Loops\nsummary: Schleifen\nstatus: active\nupdated: '2026-01-01'\n---\n\n# Loops\n\nLoops tragen.\n\n## Quellen\n\n- [[alt]]\n";
+const NEW_PAGE = '---\ntype: concept\ntitle: Kleine Schritte\nsummary: Kleine Schritte tragen\nstatus: draft\nconfidence: low\ntags: [traum]\n---\n\n# Kleine Schritte\n\nQuelle: [[2026-12-17]]\n';
+const REPORT = '_System/traeume/2026-12-18.md';
+
+let root, dataDir, idx, editor, snapshots, state, lock, clock, agentRun, agentCalls, logs, mycelCalls, policy;
+
+const read = (p) => readFileSync(join(root, p), 'utf8');
+const fm = (p) => parseNote(read(p)).frontmatter;
+const put = (p, text) => {
+  mkdirSync(join(root, p, '..'), { recursive: true });
+  writeFileSync(join(root, p), text);
+};
+const manifest = (run = RUN) => JSON.parse(readFileSync(join(dataDir, 'runs', run, 'manifest.json'), 'utf8'));
+const until = async (f) => {
+  for (let i = 0; i < 400 && !f(); i += 1) await new Promise((r) => setTimeout(r, 5));
+};
+const entry = (start, title, { session = 's1', insight = '', open = '' } = {}) =>
+  `### ${start} · ${title}\n- **Projekt:** P · **Session:** \`${session}\` · auto\n` +
+  (insight ? `- 💡 **Erkenntnis:** ${insight}\n` : '') + (open ? `- ⏳ **Offen:** ${open}\n` : '') + '\n';
+function journal() {
+  put('_System/journal/privat/2026-12-17.md', `# Journal\n\n${entry('09:00', 'Loops geübt', { insight: 'Kleine Schritte tragen weiter beim Loop', open: 'Doku nachziehen' })}`);
+  put('_System/journal/arbeit/2026-12-17.md', `# Journal\n\n${entry('10:00', 'Geheimkunde Workshop', { session: 'w1', insight: 'Geheim' })}`);
+  reindex();
+}
+
+/** MCP über HTTP, wie die CLI es täte. */
+async function mcpCall(mcp, name, args) {
+  const res = await fetch(mcp.url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${mcp.token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  });
+  const text = await res.text();
+  const line = text.split('\n').find((l) => l.startsWith('data: '));
+  return JSON.parse(line ? line.slice(6) : text).result;
+}
+
+const claude = {
+  available: () => true,
+  async agent(job) {
+    agentCalls.push(job);
+    return agentRun(job);
+  },
+};
+const result = (o = {}) => ({ zusammenfassung: 'Nichts.', aenderungen: [], verarbeitet: [], verworfen: [], offen_erledigt: [], ideen: [], ...o });
+
+function reindex() {
+  idx?.close();
+  buildIndex({ vaultPath: root, dbPath: ':memory:', policy, logger: quiet, persist: (db, vp) => (idx = openIndex(db, { vaultPath: vp, policy })) });
+  editor = createEditor({ vaultPath: root, index: idx });
+}
+
+function make(o = {}) {
+  return createTraum({
+    vaultPath: root,
+    dataDir,
+    index: idx,
+    search: async () => [],
+    editor,
+    claude,
+    mcp: (opts) => createVaultMcpHandler({ index: idx, policy, ...opts }),
+    settings: { get: () => ({ tz: 'Europe/Berlin', traum: { quota: 40, maxPages: 30, conflicts: false } }) },
+    log: (e) => logs.push(e),
+    snapshots,
+    state,
+    lint: async () => ({ conflicts: [], drafts: [] }),
+    mycel: async (args) => {
+      mycelCalls.push(args);
+      return '';
+    },
+    agentLock: lock,
+    now: () => clock,
+    logger: quiet,
+    ...o,
+  });
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'traum-run-vault-'));
+  dataDir = mkdtempSync(join(tmpdir(), 'traum-run-data-'));
+  put(LOOPS, PAGE);
+  put('wiki/concepts/fremd.md', '---\ntype: concept\ntitle: Fremd\n---\n\n# Fremd\n\nText.\n');
+  put('wiki/log.md', '# Log\n');
+  put('_System/traum-policy.md', '---\ntitle: Policy\n---\n\n## Deny-Begriffe\n\nACME, Geheimkunde\n');
+  for (const n of ['A', 'B', 'C', 'D']) put(`00-inbox/Ideen/${n}.md`, `# Idee ${n}\n\nText.\n`);
+  policy = compilePolicy({});
+  idx = null;
+  reindex();
+  snapshots = createSnapshots({ dir: join(dataDir, 'runs'), vaultPath: root, now: () => clock });
+  state = createTraumState({ file: join(dataDir, 'state.json') });
+  lock = createAgentLock();
+  clock = NOW;
+  agentCalls = [];
+  logs = [];
+  mycelCalls = [];
+  agentRun = async () => result();
+});
+afterEach(() => {
+  idx.close();
+  rmSync(root, { recursive: true, force: true });
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('quiet night writes report without agent', async () => {
+  const r = await make().runNow();
+  assert.equal(r.ok, true);
+  assert.equal(agentCalls.length, 0);
+  assert.match(read(REPORT), /Ruhige Nacht/);
+  assert.equal(fm(REPORT).type, 'traum');
+  assert.equal(state.lastRun(), NOW.toISOString());
+  assert.deepEqual(mycelCalls, []);
+  assert.equal(existsSync(join(dataDir, 'runs', RUN)), false, 'ruhige Nacht legt keinen Lauf an');
+});
+
+test('quiet night with legacy items appends altbestand and commits', async () => {
+  state.upsertOpen([
+    { id: 'privat/2026-10-01/s9/09:00#o0', entryId: 'privat/2026-10-01/s9/09:00', sphere: 'privat', day: '2026-10-01', text: 'Altes Ding', status: 'altbestand' },
+    { id: 'privat/2026-12-01/s8/09:00#o0', entryId: 'privat/2026-12-01/s8/09:00', sphere: 'privat', day: '2026-12-01', text: 'Backup prüfen', status: 'offen' },
+  ]);
+  put('_System/traeume/altbestand-offen.md', '---\ntype: traum-altbestand\n---\n# Altbestand offener Punkte\n\n- [x] 2026-09-01 · Schon erledigt\n');
+  reindex();
+  const traum = make();
+  await traum.runNow();
+  assert.equal(agentCalls.length, 0);
+  const legacy = read('_System/traeume/altbestand-offen.md');
+  assert.match(legacy, /- \[x\] 2026-09-01 · Schon erledigt\n/, 'Rubens Haken bleibt');
+  assert.match(legacy, /### 2026-10-01\n- \[ \] 2026-10-01 · Altes Ding/);
+  const items = Object.fromEntries(state.openItems().map((o) => [o.text, o]));
+  assert.equal(items['Altes Ding'].legacyEmitted, true);
+  assert.equal(items['Backup prüfen'].status, 'gemeldet');
+  assert.match(read(REPORT), /## ⏳ Seit über 14 Tagen offen\n- 01\.12\. · Backup prüfen/);
+
+  clock = new Date(NOW.getTime() + 3_600_000);
+  await traum.runNow();
+  assert.doesNotMatch(read('_System/traeume/2026-12-18-2.md'), /Backup prüfen/, 'genau einmal gemeldet');
+  assert.equal(read('_System/traeume/altbestand-offen.md'), legacy, 'Altbestand nicht doppelt');
+});
+
+test('second run same day does not overwrite report', async () => {
+  const traum = make();
+  await traum.runNow();
+  const first = read(REPORT);
+  clock = new Date(NOW.getTime() + 60_000);
+  await traum.runNow();
+  clock = new Date(NOW.getTime() + 120_000);
+  await traum.runNow();
+  assert.equal(read(REPORT), first);
+  assert.match(read('_System/traeume/2026-12-18-2.md'), /lauf: 2026-12-18-0331/);
+  assert.match(read('_System/traeume/2026-12-18-3.md'), /lauf: 2026-12-18-0332/);
+});
+
+test('applies result and writes report', async () => {
+  journal();
+  let journalRead;
+  agentRun = async (job) => {
+    journalRead = await mcpCall(job.mcp, 'vault_read', { path: '_System/journal/privat/2026-12-17.md' });
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- Kleine Schritte [[2026-12-17]]', heading: 'Quellen' });
+    await mcpCall(job.mcp, 'vault_create', { folder: 'wiki/concepts', name: 'kleine-schritte', content: NEW_PAGE });
+    return result({
+      zusammenfassung: 'Zwei Seiten gepflegt.',
+      aenderungen: [
+        { path: LOOPS, art: 'ergaenzt', grund: 'Beleg aus dem Journal' },
+        { path: 'wiki/concepts/kleine-schritte.md', art: 'neu', grund: 'trägt allein' },
+      ],
+      verarbeitet: [ID],
+    });
+  };
+  const r = await make().runNow();
+  assert.equal(r.ok, true);
+  assert.equal(r.failed, null);
+  const job = agentCalls[0];
+  assert.match(job.input, new RegExp(ID));
+  assert.doesNotMatch(job.input, /Geheimkunde/);
+  assert.ok(job.tools.includes('vault_create'));
+  assert.ok(!job.tools.includes('vault_move'));
+  assert.match(job.system, /wiki-traum|Traum/);
+  assert.equal(journalRead.isError, true, 'Journal ist für den Agenten gesperrt');
+
+  assert.match(read(LOOPS), /- Kleine Schritte \[\[2026-12-17\]\]/);
+  assert.equal(String(fm(LOOPS).updated), '2026-12-18');
+  assert.equal(String(fm('wiki/concepts/kleine-schritte.md').updated), '2026-12-18');
+  assert.match(state.done(ID), /^[0-9a-f]{64}$/);
+  assert.match(state.done(DENIED_ID), /^[0-9a-f]{64}$/, 'Policy-Treffer sind entschieden');
+  assert.equal(manifest().sealed, true);
+  assert.deepEqual(Object.keys(manifest().files).sort(), ['wiki/concepts/kleine-schritte.md', LOOPS]);
+
+  const report = read(REPORT);
+  assert.match(report, /1 ergänzt · 1 neu/);
+  assert.match(report, /lauf: 2026-12-18-0330/);
+  assert.match(report, /1 aus `arbeit\/` per Policy/);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /^## \[2026-12-18\] traum \(cockpit\) \| Zwei Seiten gepflegt\./);
+  assert.match(logs[0], /2026-12-18-0330/);
+  assert.deepEqual(mycelCalls, [['index', root, '--write']]);
+  assert.equal(state.lastRun(), NOW.toISOString());
+  assert.ok(make().worklog(RUN).length > 0, 'Worklog bleibt nach dem Lauf');
+});
+
+test('filters reported pages to touched', async () => {
+  journal();
+  put('wiki/concepts/still.md', '---\ntype: concept\ntitle: Still\n---\n\n# Still\n\nText.\n');
+  reindex();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- mehr', heading: 'Quellen' });
+    await mcpCall(job.mcp, 'vault_append', { path: 'wiki/concepts/still.md', text: '- leise' });
+    return result({
+      aenderungen: [
+        { path: LOOPS, art: 'bestaetigt', grund: 'passt' },
+        { path: 'wiki/concepts/fremd.md', art: 'ergaenzt', grund: 'behauptet' },
+      ],
+      verarbeitet: [ID],
+    });
+  };
+  await make().runNow();
+  const report = read(REPORT);
+  assert.match(report, /bestaetigt \[\[loops\]\]/);
+  assert.doesNotMatch(report, /\[\[fremd\]\]/);
+  assert.match(report, /\[\[still\]\]/, 'auch Ungenanntes, das geändert wurde, steht im Bericht');
+  assert.doesNotMatch(report, /ergänzt/);
+});
+
+test('ideas capped at two and only touched', async () => {
+  journal();
+  agentRun = async (job) => {
+    for (const n of ['A', 'B', 'C']) await mcpCall(job.mcp, 'vault_append', { path: `00-inbox/Ideen/${n}.md`, text: '- [[loops]]' });
+    return result({
+      verarbeitet: [ID],
+      ideen: ['D', 'A', 'B', 'C'].map((n) => ({ path: `00-inbox/Ideen/${n}.md`, grund: `passt wieder ${n}` })),
+    });
+  };
+  await make().runNow();
+  const report = read(REPORT);
+  assert.match(report, /## 💭 Ideen, die wieder passen\n- \[\[A\]\]: passt wieder A\n- \[\[B\]\]: passt wieder B\n/);
+  assert.doesNotMatch(report, /passt wieder [CD]/);
+  assert.ok(!read('00-inbox/Ideen/A.md').startsWith('---'), 'Ideen bekommen kein updated');
+});
+
+test('deny hit is rolled back and reported', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- Bei acme gelernt', heading: 'Quellen' });
+    await mcpCall(job.mcp, 'vault_create', { folder: 'wiki/concepts', name: 'leck', content: NEW_PAGE.replace('Kleine Schritte tragen', 'ACME-Kunde') });
+    await mcpCall(job.mcp, 'vault_append', { path: 'wiki/concepts/fremd.md', text: '- sauber' });
+    return result({ aenderungen: [{ path: LOOPS, art: 'ergaenzt', grund: 'x' }], verarbeitet: [ID] });
+  };
+  await make().runNow();
+  assert.equal(read(LOOPS), PAGE);
+  assert.equal(existsSync(join(root, 'wiki/concepts/leck.md')), false);
+  assert.match(read('wiki/concepts/fremd.md'), /- sauber/);
+  assert.deepEqual(Object.keys(manifest().files), ['wiki/concepts/fremd.md']);
+  assert.equal(manifest().sealed, true);
+  const report = read(REPORT);
+  assert.match(report, /2 Seiten wegen Datenschutz-Treffer zurückgesetzt: \[\[loops\]\], \[\[leck\]\]/);
+  assert.doesNotMatch(report, /ergaenzt \[\[loops\]\]/);
+});
+
+test('failed run keeps watermark for unprocessed entries', async () => {
+  journal();
+  state.upsertOpen([{ id: 'privat/2026-10-01/s9/09:00#o0', entryId: 'x', sphere: 'privat', day: '2026-10-01', text: 'Altes Ding', status: 'altbestand' }]);
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- halb fertig', heading: 'Quellen' });
+    await mcpCall(job.mcp, 'vault_append', { path: 'wiki/concepts/fremd.md', text: '- ACME halb' });
+    throw new Error('Claude hat nach 15 Minuten nicht geantwortet');
+  };
+  const r = await make().runNow();
+  assert.equal(r.ok, true);
+  assert.match(r.failed, /15 Minuten/);
+  assert.equal(state.done(ID), null);
+  assert.match(state.done(DENIED_ID), /^[0-9a-f]{64}$/);
+  assert.equal(state.lastRun(), null);
+  assert.equal(manifest().sealed, false);
+  assert.match(read(LOOPS), /- halb fertig/, 'Geschriebenes bleibt, Vorher-Stand liegt bereit');
+  assert.ok(existsSync(join(dataDir, 'runs', RUN, 'vorher', LOOPS)));
+  assert.doesNotMatch(read('wiki/concepts/fremd.md'), /ACME/, 'auch beim Abbruch kein Leck');
+  assert.deepEqual(mycelCalls, []);
+  const report = read(REPORT);
+  assert.match(report, /⚠️ Abgebrochen: Claude hat nach 15 Minuten nicht geantwortet/);
+  assert.match(report, /\[\[loops\]\]/);
+});
+
+test('aborted run does not seal and keeps legacy unemitted', async () => {
+  journal();
+  state.upsertOpen([{ id: 'privat/2026-10-01/s9/09:00#o0', entryId: 'x', sphere: 'privat', day: '2026-10-01', text: 'Altes Ding', status: 'altbestand' }]);
+  agentRun = async () => {
+    throw new Error('CLI kaputt');
+  };
+  await make().runNow();
+  assert.equal(manifest().sealed, false);
+  assert.equal(state.openItems().find((o) => o.text === 'Altes Ding').legacyEmitted, undefined);
+  assert.equal(existsSync(join(root, '_System/traeume/altbestand-offen.md')), false);
+  assert.deepEqual(logs, []);
+});
+
+test('unknown ids from agent are ignored', async () => {
+  journal();
+  agentRun = async () => result({
+    verarbeitet: [ID, 'privat/2099-01-01/x/00:00'],
+    verworfen: [{ id: 'fremd/1', grund: 'zu speziell' }],
+    offen_erledigt: [{ id: 'gibt-es-nicht', durch: ID }],
+  });
+  const traum = make();
+  await traum.runNow();
+  assert.match(state.done(ID), /^[0-9a-f]{64}$/);
+  assert.equal(state.done('privat/2099-01-01/x/00:00'), null);
+  assert.equal(state.done('fremd/1'), null);
+  const report = read(REPORT);
+  assert.doesNotMatch(report, /Offen-Punkte erledigt/);
+  assert.doesNotMatch(report, /zu speziell/);
+  assert.ok(traum.worklog(RUN).some((s) => /unbekannt/i.test(JSON.stringify(s))));
+});
+
+test('resolved open items are not reported as due', async () => {
+  journal();
+  const due = { id: 'privat/2026-12-01/s8/09:00#o0', entryId: 'privat/2026-12-01/s8/09:00', sphere: 'privat', day: '2026-12-01', text: 'Backup prüfen', status: 'offen' };
+  state.upsertOpen([due]);
+  agentRun = async () => result({ verarbeitet: [ID], offen_erledigt: [{ id: due.id, durch: ID }] });
+  await make().runNow();
+  assert.equal(state.openItems().find((o) => o.id === due.id).status, 'erledigt');
+  assert.doesNotMatch(read(REPORT), /Backup prüfen/);
+  assert.match(read(REPORT), /1 Offen-Punkte erledigt/);
+});
+
+test('missing policy aborts with report', async () => {
+  journal();
+  rmSync(join(root, '_System/traum-policy.md'));
+  const r = await make().runNow();
+  assert.match(r.failed, /Policy/);
+  assert.equal(agentCalls.length, 0);
+  assert.match(read(REPORT), /⚠️ Abgebrochen: .*Policy/);
+  assert.equal(state.lastRun(), null);
+  assert.equal(state.done(DENIED_ID), null);
+});
+
+test('runNow while running is refused', async () => {
+  journal();
+  let release;
+  agentRun = () => new Promise((r) => (release = () => r(result({ verarbeitet: [ID] }))));
+  const traum = make();
+  const first = traum.runNow();
+  assert.deepEqual(await traum.runNow(), { ok: false, reason: 'Traum läuft schon' });
+  await until(() => release);
+  assert.equal(traum.status().running, true);
+  release();
+  assert.equal((await first).ok, true);
+  assert.equal(traum.status().running, false);
+  assert.equal(traum.status().lastRun, NOW.toISOString());
+  assert.deepEqual(traum.status().runs.map((x) => x.runId), [RUN]);
+});
+
+test('never runs concurrently with planter', async () => {
+  journal();
+  let releasePlanter;
+  const planter = lock.run(() => new Promise((r) => (releasePlanter = r)));
+  const run = make().runNow();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(agentCalls.length, 0, 'Traum wartet auf das Einpflanzen');
+  releasePlanter();
+  await planter;
+  await run;
+  assert.equal(agentCalls.length, 1);
+});
+
+test('undo restores run', async () => {
+  journal();
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    await mcpCall(job.mcp, 'vault_create', { folder: 'wiki/concepts', name: 'kleine-schritte', content: NEW_PAGE });
+    return result({ verarbeitet: [ID] });
+  };
+  const traum = make();
+  await traum.runNow();
+  const out = traum.undo(RUN);
+  assert.deepEqual(out.restored, [LOOPS]);
+  assert.deepEqual(out.removed, ['wiki/concepts/kleine-schritte.md']);
+  assert.equal(read(LOOPS), PAGE);
+});
+
+test('restart during a run leaves an aborted report and no leak', async () => {
+  journal();
+  let gate;
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- ACME mitten im Lauf', heading: 'Quellen' });
+    await new Promise((r) => (gate = r));
+    throw new Error('beendet');
+  };
+  const dead = make();
+  const running = dead.runNow();
+  await until(() => gate);
+  // Neustart: eine neue Instanz findet den angefangenen Lauf.
+  make();
+  assert.equal(read(LOOPS), PAGE, 'Datenschutz-Prüfung auch nach dem Neustart');
+  assert.match(read(REPORT), /⚠️ Abgebrochen: .*Neustart/);
+  assert.equal(manifest().sealed, false);
+  assert.equal(state.done(ID), null);
+  assert.equal(state.lastRun(), null);
+  gate();
+  await running;
+  assert.equal(readdirSync(join(root, '_System/traeume')).length, 2, 'beide Abbrüche stehen im Bericht');
+});
