@@ -14,7 +14,7 @@ RUN apk add --no-cache wget && mkdir -p /data && chown node:node /data
 # Unter /tmp installieren: Als root nach / hängt die Installation sonst manchmal.
 WORKDIR /tmp
 RUN if [ -n "$CLAUDE_CODE_VERSION" ]; then \
-      apk add --no-cache libgcc libstdc++ ripgrep && \
+      apk add --no-cache libgcc libstdc++ ripgrep python3 && \
       npm install -g --no-audit --no-fund "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" && \
       npm cache clean --force; \
     fi
@@ -22,6 +22,7 @@ RUN if [ -n "$CLAUDE_CODE_VERSION" ]; then \
 ENV USE_BUILTIN_RIPGREP=0 DISABLE_UPDATES=1
 WORKDIR /app
 COPY --from=build --chown=node:node /app /app
+COPY --chown=node:node vendor/mycel.py /app/vendor/mycel.py
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
