@@ -568,7 +568,7 @@ test('Neustart: ein angefangener Entwurf wird wieder eingereiht und fertig', asy
 test('Policy: nichts in vertraulichen Ordnern, weder vorgeschlagen noch geschrieben', async () => {
   policy = compilePolicy({ exclude: ['^wiki/log\\.md$'], sensitive: { 'wiki/privat': 'privat', 'wiki/entities': 'personen' } });
   reindex();
-  const { ingest, row } = await drafted();
+  const { row } = await drafted();
   const d = row.draft;
   assert.ok(!d.items.some((i) => i.kind === 'entity' || String(i.path ?? i.to ?? '').startsWith('wiki/entities/')));
   assert.ok(d.hinweise.includes('„Robert Glaser“ nicht vorgeschlagen: wiki/entities ist vertraulich oder ausgeschlossen'));
@@ -580,7 +580,7 @@ test('Policy: nichts in vertraulichen Ordnern, weder vorgeschlagen noch geschrie
   reindex();
   await assert.rejects(make().apply(doc.id, { items: ['v1'] }), (e) => e.status === 409 && /wiki\/sources/.test(e.message));
   assert.deepEqual(readdirSync(join(root, 'wiki/sources')), ['mueller-agenten-loop.md'], 'keine Source-Page geschrieben');
-  assert.equal(ingest.get(doc.id).status, 'bereit');
+  assert.equal(make().get(doc.id).status, 'bereit');
 });
 
 // --- Absicherung: Prompt-Injection, Doppel-Ingest, Kollisionen -------------------------
@@ -663,6 +663,36 @@ test('Doppel-Ingest: kein `ingest: offen` nach einem Abbruch; schon ingestierte 
     assert.match(row.error, mark === 'übersprungen' ? /übersprungen/ : /Schon im Wiki \(ingest: 2026-10-20\)/);
     assert.equal(calls.length, before);
   }
+});
+
+test('Doppel-Ingest: Entwurf nimmt `ingest: offen` zurück, Verwerfen gibt es wieder frei', async () => {
+  const raw = exporter.save(doc.id, { read: true, fullText: true }).path;
+  assert.equal(fm(raw).ingest, 'offen');
+  const { ingest, row } = await drafted();
+  assert.equal(fm(raw).ingest, undefined, 'der Skill holt den Text nicht parallel');
+  assert.equal(row.draft.claimed_raw, true);
+  ingest.discard(doc.id);
+  assert.equal(fm(raw).ingest, 'offen', 'nach dem Verwerfen darf der Skill wieder');
+});
+
+test('Doppel-Ingest: ein bereiter Entwurf, den der Skill inzwischen überholt hat, verschwindet aus den bereiten', async () => {
+  const { ingest } = await drafted();
+  const raw = exporter.save(doc.id, { read: true, fullText: true, markIngest: false }).path;
+  assert.equal(ingest.counts().bereit, 1);
+  editor.setFrontmatter({ path: raw, set: { ingest: '2026-12-06' } });
+  assert.equal(ingest.counts().bereit, 0);
+  assert.deepEqual(ingest.list({ status: 'bereit' }), []);
+  const row = ingest.get(doc.id);
+  assert.equal(row.status, 'verworfen');
+  assert.match(row.error, /Schon im Wiki \(ingest: 2026-12-06\) – Entwurf überholt/);
+});
+
+test('Doppel-Ingest: Übernehmen eines überholten Entwurfs lehnt ab und legt ihn beiseite', async () => {
+  const { ingest } = await drafted();
+  const raw = exporter.save(doc.id, { read: true, fullText: true, markIngest: false }).path;
+  editor.setFrontmatter({ path: raw, set: { ingest: '2026-12-06' } });
+  await assert.rejects(ingest.apply(doc.id, { items: [] }), (e) => e.status === 409 && /doppelt/.test(e.message));
+  assert.equal(store.getIngest(doc.id).status, 'verworfen');
 });
 
 test('Doppel-Ingest: liegt am gemerkten Pfad der Source-Page inzwischen eine fremde Seite, bekommt die eigene einen neuen Namen', async () => {
