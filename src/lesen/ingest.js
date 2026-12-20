@@ -42,7 +42,10 @@ import { NO_INGEST_MESSAGE } from './store.js';
  * an bestehenden Seiten, Eintrag in `wiki/log.md`, Frontmatter der Rohquelle,
  * Dokument archivieren. Bricht ein Schritt ab, setzt der nächste Versuch dort fort.
  * Steht in der Rohquelle schon `ingest: <Datum>` (der Skill `wiki-ingest` war
- * schneller) oder `übersprungen`, entsteht kein Entwurf und Übernehmen lehnt ab.
+ * schneller) oder `übersprungen`, entsteht kein Entwurf und Übernehmen lehnt ab;
+ * ein schon bereiter Entwurf gilt dann als überholt und wird verworfen. Solange
+ * das Cockpit entwirft, nimmt es ein `ingest: offen` der Rohquelle zurück (der
+ * Skill holt den Text nicht parallel); Verwerfen setzt es wieder.
  *
  * Supersession und Widersprüche löst das Cockpit nicht auf; sie stehen nur als
  * Hinweis im Entwurf („per /wiki-lint“). Nach dem Übernehmen ruft der Dienst
@@ -625,6 +628,43 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
   }
   const alreadyText = (v) => (/^\d/.test(v) ? `Schon im Wiki (ingest: ${v.slice(0, 10)})` : 'Vom Ingest-Skill übersprungen (ingest: übersprungen)');
 
+  /**
+   * `ingest: offen` der Rohquelle zurücknehmen, solange das Cockpit selbst entwirft: Sonst holt der Skill
+   * den Text parallel ins Wiki, und der Entwurf wäre beim Übernehmen schon überholt. true, wenn zurückgenommen.
+   */
+  function claimRaw(docId) {
+    const path = exporter.notePath?.(docId);
+    const v = path ? index.getNote(path)?.frontmatter?.ingest : null;
+    if (typeof v !== 'string' || v.trim().toLowerCase() !== 'offen') return false;
+    editor.setFrontmatter({ path, set: { ingest: null } });
+    return true;
+  }
+
+  /** Nach dem Verwerfen: Der Skill darf den Text wieder holen, wenn das Cockpit ihn ihm abgenommen hatte. */
+  function releaseRaw(docId) {
+    const path = exporter.notePath?.(docId);
+    if (path && index.getNote(path)?.frontmatter?.ingest == null) editor.setFrontmatter({ path, set: { ingest: 'offen' } });
+  }
+
+  /**
+   * Bereite Entwürfe, deren Rohquelle inzwischen `ingest: <Datum>` oder `übersprungen` trägt (der Skill war
+   * schneller): verworfen, mit Grund. Sie ließen sich ohnehin nicht mehr übernehmen. Angefangenes bleibt.
+   */
+  function settleStale() {
+    for (const row of store.listIngests({ status: 'bereit' })) {
+      if (row.applied?.steps?.length || applying.has(row.doc_id)) continue;
+      let done = null;
+      try {
+        done = ingestedAs(row.doc_id);
+      } catch (err) {
+        logger.warn?.(`Ingest: Rohquelle nicht geprüft: ${err.message}`);
+      }
+      if (!done) continue;
+      store.saveIngest(row.doc_id, { status: 'verworfen', draft: null, error: `${alreadyText(done)} – Entwurf überholt` });
+      logger.info?.(`Ingest „${row.doc_title || row.doc_url}“: ${alreadyText(done)}, Entwurf überholt`);
+    }
+  }
+
   async function draftOne(docId) {
     const row = store.getIngest(docId);
     if (!row || row.status !== 'wartet') return;
@@ -636,6 +676,13 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
       store.saveIngest(docId, { status: 'verworfen', draft: null, error: `${alreadyText(done)} – kein Entwurf` });
       logger.info?.(`Ingest „${doc.title || doc.url}“: ${alreadyText(done)}, kein Entwurf`);
       return;
+    }
+    // Ab jetzt entwirft das Cockpit: Der Skill soll den Text nicht auch holen (beim Verwerfen wieder frei).
+    let claimed = false;
+    try {
+      claimed = claimRaw(docId);
+    } catch (err) {
+      logger.warn?.(`Ingest „${doc.title || doc.url}“: ingest: offen nicht zurückgenommen: ${err.message}`);
     }
     const model = settings.get().ingest?.model ?? null;
     const log = [];
@@ -661,6 +708,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
       const draft = shape(out, { doc, candidates, text });
       logStep(log, `Entwurf geprüft: ${draft.items.length} ${draft.items.length === 1 ? 'Vorschlag' : 'Vorschläge'}`, now());
       draft.log = log;
+      if (claimed) draft.claimed_raw = true;
       // Inzwischen verworfen oder gelöscht: nichts überschreiben.
       if (store.getIngest(docId)?.status !== 'entwirft') return;
       logs.delete(docId);
@@ -929,7 +977,11 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
 
     // Der Skill war schneller (oder hat übersprungen): nicht doppelt. Das eigene Datum aus Schritt (f) zählt nicht.
     const done = row.applied?.steps?.includes('raw_frontmatter') ? null : ingestedAs(id);
-    if (done) throw new IngestError(`${alreadyText(done)}; Übernehmen würde den Text doppelt ins Wiki bringen`, 409);
+    if (done) {
+      // Überholt: aus der Liste der bereiten Entwürfe, sonst bleibt er dort hängen.
+      if (!row.applied?.steps?.length) store.saveIngest(id, { status: 'verworfen', draft: null, error: `${alreadyText(done)} – Entwurf überholt` });
+      throw new IngestError(`${alreadyText(done)}; Übernehmen würde den Text doppelt ins Wiki bringen`, 409);
+    }
 
     const applied = row.applied ?? { steps: [], items: {}, written: [], linked: [], extended: [] };
     // Ältere Stände kennen keine Ergänzungen.
@@ -1149,6 +1201,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
   const worklog = (docId) => logs.get(docId) ?? store.getIngest(docId)?.draft?.log ?? null;
 
   const get = (docId) => {
+    if (store.getIngest(docId)?.status === 'bereit') settleStale();
     const row = store.getIngest(docId);
     return row ? view(row, docInfo(store.get(row.doc_id)), { full: true }) : null;
   };
@@ -1169,6 +1222,13 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
     const at = queue.indexOf(id);
     if (at >= 0) queue.splice(at, 1);
     store.saveIngest(id, { status: 'verworfen', draft: null, error: null });
+    if (cur?.draft?.claimed_raw) {
+      try {
+        releaseRaw(id);
+      } catch (err) {
+        logger.warn?.(`Ingest verworfen, ingest: offen nicht zurückgesetzt: ${err.message}`);
+      }
+    }
     if (done) {
       const doc = store.get(id);
       store.setStatus(id, ['archiv', 'abgelegt'].includes(doc.status) ? doc.status : 'weg', { read: true });
@@ -1190,15 +1250,20 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
     get,
     worklog,
     list({ status = null } = {}) {
+      settleStale();
       return store.listIngests({ status }).map((r) =>
         view(r, { id: r.doc_id, title: r.doc_title, url: r.doc_url, site: r.doc_site, reading_minutes: r.doc_reading_minutes, status: r.doc_status }, { full: false }),
       );
     },
     counts() {
+      settleStale();
       const c = store.ingestCounts();
       return { wartet: c.wartet, entwirft: c.entwirft, bereit: c.bereit, fehler: c.fehler };
     },
-    statusFor: (docIds) => store.ingestStatuses(docIds),
+    statusFor: (docIds) => {
+      settleStale();
+      return store.ingestStatuses(docIds);
+    },
     apply,
     discard,
     nightly,
