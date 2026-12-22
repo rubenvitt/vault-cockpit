@@ -148,6 +148,7 @@ struct SheetScreen: View {
                 .buttonStyle(InkButton(wide: true))
             }
             Button(sheet.free ? "Festhalten" : submitTitle) {
+                if !sheet.free, kind == .plan || kind == .weekPlan { UsageDays().note(.planned) }
                 Task { await store.submit(sheet) }
             }
             .buttonStyle(InkButton(filled: true, wide: true))

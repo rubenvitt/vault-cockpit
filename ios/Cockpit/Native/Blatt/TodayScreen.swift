@@ -9,6 +9,7 @@ struct TodayScreen: View {
     let model: AppModel
     let session: CockpitSession
 
+    @Environment(\.scenePhase) private var scenePhase
     @FocusState private var captureFocused: Bool
 
     private var store: SheetStore { session.sheets }
@@ -52,6 +53,7 @@ struct TodayScreen: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar { toolbar }
         .task { if store.day == nil { await store.load() } }
+        .task(id: scenePhase) { if scenePhase == .active { UsageDays().note(.seen) } }
         .task { if session.week.model == nil { await session.week.load() } }
         // Zurück aus den Einstellungen: vielleicht ist der Tagesbogen jetzt an.
         .onChange(of: model.pageSheet == nil) { _, closed in
@@ -83,6 +85,9 @@ struct TodayScreen: View {
                 Button("Suche", systemImage: "magnifyingglass") { model.open(page: .search("")) }
                 Button("Hinzufügen", systemImage: "plus") { model.showsAdd = true }
                 Button("Einstellungen", systemImage: "gearshape") { model.open(page: .settings(section: nil)) }
+                Section("Letzte 7 Tage auf diesem Gerät") {
+                    Text("An \(UsageDays().count(.seen)) angesehen, an \(UsageDays().count(.planned)) geplant")
+                }
             } label: {
                 Image(systemName: "ellipsis")
             }
