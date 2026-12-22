@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { ActionError } from '../cockpit/actions.js';
 import { addDays, localDate, zonedParts } from '../cockpit/week.js';
+import { CAPTURE_ID } from '../capture/router.js';
 import { answerText, cleanAnswers, cleanSheet, fallbackSheet, line, plain, sheetSchema } from './blocks.js';
 import { createApplier, H, planEntries } from './apply.js';
-import { sectionText } from './collect.js';
+import { clock, sectionText } from './collect.js';
 import { createRequest, evaluateRequest, evaluationSchema } from './prompts.js';
 import { sheetId } from './store.js';
 
@@ -18,7 +19,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIMEOUT_MS = 3 * 60_000;
 const HISTORY = 6;
 
-export function createSheets({ store, collector, claude, editor, settings, zunder, flameCalendar = () => null, now = () => new Date(), logger = console }) {
+export function createSheets({ store, collector, claude, editor, settings, zunder, state, flameCalendar = () => null, now = () => new Date(), logger = console }) {
   const applier = createApplier({ collector, editor, settings, zunder, flameCalendar, now });
   // Je Bogen läuft immer nur eins; ein zweiter Auftrag wartet auf den ersten.
   const queues = new Map();
@@ -265,6 +266,42 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
           throw err instanceof ActionError ? err : new ActionError(err.message, 409);
         }
       }));
+    },
+
+    /**
+     * Erlebtes in die Tagesnotiz des Tages, an dem es erfasst wurde. `state` merkt sich die
+     * Erfassungs-ID: Nachsenden legt nichts doppelt an, auch nach dem Zurücknehmen nicht.
+     */
+    jot({ text, cid, at }) {
+      checkOn();
+      const body = String(text ?? '').trim().slice(0, 10_000);
+      if (!body) throw new ActionError('Der Text ist leer');
+      if (!CAPTURE_ID.test(String(cid ?? ''))) throw new ActionError('Ungültige Capture-ID');
+      const key = `erlebtes:${cid}`;
+      const known = state.get(key);
+      if (known) return { ...known, duplicate: true };
+      const time = new Date(at ?? NaN);
+      const when = Number.isNaN(time.getTime()) || time > now() ? now() : time;
+      const { tz } = settings.get();
+      let done;
+      try {
+        done = applier.jot(localDate(when, tz), clock(when, tz), body);
+      } catch (err) {
+        throw new ActionError(err.message, 409);
+      }
+      state.set(key, done);
+      return done;
+    },
+
+    unjot(cid) {
+      const known = state.get(`erlebtes:${cid}`);
+      if (!known || known.undone) throw new ActionError('Diesen Eintrag gibt es nicht mehr', 404);
+      try {
+        applier.unjot(known);
+      } catch (err) {
+        throw new ActionError(err.message, 409);
+      }
+      state.set(`erlebtes:${cid}`, { ...known, undone: true });
     },
 
     /** Übernimmt eine vorgeschlagene Aufgabe nach Zunder. */

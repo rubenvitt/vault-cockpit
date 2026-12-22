@@ -70,16 +70,25 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
     return t;
   };
 
-  function noteText(sheet) {
-    const { date, day } = sheet;
+  function noteText(date, feuer) {
     const [y, m, d] = date.split('-');
     const week = weekOf(dayStart(date, tz()), tz());
     return [
       '---', 'type: daily-note', `date: ${date}`, 'tags:', '  - daily-note', '  - phönix-progression',
-      ...(day.feuer ? [`feuer: "${linkTo(day.feuer.path)}"`] : []), `kw: ${weekId(week)}`, '---', '',
+      ...(feuer ? [`feuer: "${linkTo(feuer.path)}"`] : []), `kw: ${weekId(week)}`, '---', '',
       `# ${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}, ${d}.${m}.${y}`, '',
       `## ${H.notes}`, '', `## ${H.review}`, '',
     ].join('\n');
+  }
+
+  /** Pfad der Tagesnotiz; legt sie an, wenn es sie noch nicht gibt. */
+  function ensureNote(date, feuer = null) {
+    const path = collector.notePath(date);
+    if (collector.noteOf(date) === null) {
+      const at = path.lastIndexOf('/');
+      editor.create({ folder: path.slice(0, at), name: path.slice(at + 1), content: noteText(date, feuer) });
+    }
+    return path;
   }
 
   /** Abschnitte der Tagesnotiz, die dieser Bogen schreibt: Überschrift → (bisher → neu). */
@@ -228,11 +237,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
     },
     note: {
       async prepare(e, sheet) {
-        const path = collector.notePath(sheet.date);
-        if (collector.noteOf(sheet.date) === null) {
-          const at = path.lastIndexOf('/');
-          editor.create({ folder: path.slice(0, at), name: path.slice(at + 1), content: noteText(sheet) });
-        }
+        const path = ensureNote(sheet.date, sheet.day.feuer);
         return { path, sections: previewSections(path, sections(sheet)) };
       },
       async run(e) {
@@ -295,6 +300,23 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
   }
 
   return {
+    /** Hängt Erlebtes als Zeile mit Uhrzeit an „Notizen“ der Tagesnotiz an. */
+    jot(date, time, text) {
+      const path = ensureNote(date);
+      const before = editor.sectionOf({ path, heading: H.notes });
+      const added = `- ${time} ${quote(text).replace(/\n+/g, '\n  ')}`;
+      writeSection(path, H.notes, [before ?? '', added].filter(Boolean).join('\n'), before);
+      return { path, added };
+    },
+    /** Nimmt genau diese Zeile wieder heraus; wurde sie geändert, bleibt sie. */
+    unjot({ path, added }) {
+      const before = editor.sectionOf({ path, heading: H.notes });
+      const at = `\n${before ?? ''}\n`.indexOf(`\n${added}\n`);
+      if (at === -1) throw new Error('Der Eintrag wurde seitdem geändert und bleibt, wie er ist');
+      const rest = `${before.slice(0, at)}${before.slice(at + added.length)}`.replace(/^\n|\n$/g, '').replace(/\n\n/, '\n');
+      writeSection(path, H.notes, rest, before);
+    },
+
     /** Führt aus, was noch nicht gilt. `save` hält jeden Zwischenstand fest. */
     async run(sheet, save) {
       for (const e of sheet.entries) {
