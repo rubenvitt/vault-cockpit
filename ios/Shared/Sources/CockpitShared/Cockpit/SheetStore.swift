@@ -281,7 +281,8 @@ public final class SheetStore {
             if let i = remote.model?.inbox?.firstIndex(where: { $0.id == item.id }) {
                 if reply.item.state == .removed { remote.model?.inbox?.remove(at: i) } else { remote.model?.inbox?[i] = reply.item }
             }
-            if !quiet { context.toasts.show(reply.message) }
+            // Das neue Ziel steht schon in der Zeile.
+            if !quiet { context.toasts.signal(reply.item.error == nil ? .success : .error) }
         } catch {
             if !quiet { context.report(error) }
         }
