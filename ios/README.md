@@ -529,7 +529,8 @@ diesem Gerät geplant wurde (`UsageDays`). Die Zahlen bleiben auf dem Gerät. Da
 
 ## Widget und Aufnahmeknopf
 
-> Noch nicht in der ausgelieferten App: Der API-Key darf die App-ID nicht anlegen. Einmalig im
+> Noch nicht in der ausgelieferten App: Das automatische Anlegen der App-ID scheitert mit dem API-Key
+> („Authentication failed“). Einmalig im
 > Developer-Portal unter „Identifiers“ `dev.rubeen.cockpit.widgets` anlegen, „App Groups“ einschalten und
 > `group.dev.rubeen.cockpit` zuordnen. Dann in `project.yml` die Abhängigkeit `Widgets` wieder einschalten.
 
