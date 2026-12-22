@@ -1,6 +1,7 @@
 import { DEFAULT_HIDDEN_EVENTS, MAX_CALENDARS, SettingsError } from '../cockpit/settings.js';
 import { MIN_PASSPHRASE } from '../cockpit/backup.js';
 import { maskSecrets } from '../health/mask.js';
+import { calendarChoice } from '../sheet/lichtung.js';
 import { EPISODE_LANGUAGES, DEFAULT_EPISODE_LANGUAGE } from '../lesen/languages.js';
 
 /**
@@ -142,7 +143,7 @@ export const languageOptions = (d) => [
 ];
 
 /** Felder und Einleitung je Abschnitt des großen Formulars. */
-function formSections(stored, d) {
+function formSections(stored, d, flameCalendars) {
   const tts = stored.tts ?? { provider: null, key: null, voice: null, model: null };
   const ttsDefault = (d.ttsProvider ?? (d.elevenlabsKey ? 'elevenlabs' : 'geraet')) === 'elevenlabs' ? 'ElevenLabs' : 'Gerät';
   const s = stored.session ?? {};
@@ -216,7 +217,7 @@ function formSections(stored, d) {
           field('sheet.notesFolder', 'Ordner der Tagesnotizen', { value: stored.sheet?.notesFolder, placeholder: d.sheetNotesFolder ?? 'daily-notes' }),
           field('sheet.lichtungUrl', 'Lichtung-Adresse', { kind: 'url', hint: 'für Flammen im Kalender, leer = aus', value: stored.sheet?.lichtungUrl }),
           field('sheet.lichtungToken', 'Lichtung-Token', { kind: 'secret', placeholder: stored.sheet?.lichtungToken ? SET : '', set: stored.sheet?.lichtungToken, clear: stored.sheet?.lichtungToken ? 'sheet.clear' : null, clearLabel: 'Token löschen' }),
-          field('sheet.flameCalendar', 'Kalender für Flammen', { hint: 'ID aus Lichtung; nur dorthin wird geschrieben', value: stored.sheet?.flameCalendar }),
+          field('sheet.flameCalendar', 'Kalender für Flammen', { kind: 'select', value: stored.sheet?.flameCalendar ?? '', ...calendarChoice(stored.sheet?.flameCalendar, flameCalendars) }),
         ].map((f) => ({ ...f, group: 'Tagesbogen' })),
         ...[
           field('jev.key', 'Jev-API-Key', { kind: 'secret', hint: 'TypeSafe AI, leer = aus', placeholder: stored.jev?.key ? SET : '', set: stored.jev?.key, clear: stored.jev?.key ? 'jev.clear' : null, clearLabel: 'Key löschen, Vorsortieren aus' }),
@@ -329,10 +330,10 @@ export const backupJson = (status) => ({
  * Alles, was die Einstellungsseite zeigt, als JSON. `checks` aus `calendars.check`,
  * `tokens` aus `tokens.list()` (oder null ohne Tokens), `backup` aus `backup.status()`.
  */
-export function settingsJson({ stored, defaults, checks = {}, tokens = null, currentToken = null, shortcuts = [], captureEnabled = false, backup = null }) {
+export function settingsJson({ stored, defaults, checks = {}, tokens = null, currentToken = null, shortcuts = [], captureEnabled = false, backup = null, flameCalendars = null }) {
   const states = sectionStates({ stored, defaults, checks });
   const forms = {
-    ...formSections(stored, defaults),
+    ...formSections(stored, defaults, flameCalendars),
     tokens: { intro: TOKENS_INTRO },
     kurzbefehle: { intro: shortcutsIntro(captureEnabled) },
     sicherung: { intro: backup ? backupIntro(backup).intro : null },

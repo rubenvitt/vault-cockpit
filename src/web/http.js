@@ -18,6 +18,7 @@ import { shadowMarkdown, GRACE_MS } from '../sync/shadow-report.js';
 import { describeWeek, weekOf } from '../cockpit/week.js';
 import { ActionError, SETTABLE } from '../cockpit/actions.js';
 import { BackupError, MAX_BACKUP, checkPassphrase } from '../cockpit/backup.js';
+import { writableCalendars } from '../sheet/lichtung.js';
 import { settingsJson, mergeSettingsForm, tokensJson, scopesJson, shortcutsJson, shortcutsIntro, backupJson, SCOPE_LABELS } from './settings-json.js';
 import { readMultipart, readLimited, FormError } from './multipart.js';
 import { restoredMessage } from './backup-render.js';
@@ -257,7 +258,7 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  * Die Sitzung ist ein signiertes Cookie und nur für diese Routen gültig; die
  * MCP-Schnittstelle prüft weiter ausschließlich Bearer-Tokens.
  */
-export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, traum = null, sheets = null, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
+export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, traum = null, sheets = null, listCalendars = writableCalendars, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
   const signer = createCookieSigner(sessionSecret);
   const secure = publicUrl.startsWith('https://');
   const sessions = createSessions({ signer, settings, allowedSubjects, secure, now });
@@ -783,9 +784,22 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
     }
   }
 
+  /** Schreibbare Kalender aus Lichtung; null ohne Zugang, `{ error }`, wenn Lichtung nicht antwortet. */
+  async function flameCalendars() {
+    const { lichtungUrl: url, lichtungToken: token } = settings.stored().sheet ?? {};
+    if (!url || !token) return null;
+    try {
+      return await listCalendars({ url, token });
+    } catch (err) {
+      logger.warn?.(`Kalender aus Lichtung für die Einstellungen nicht geladen: ${err.message}`);
+      return { error: true };
+    }
+  }
+
   async function settingsPage(req, res, session, { status = 200, notice = null, error = null, created = null } = {}) {
-    const [checks, areas] = await Promise.all([calendarChecks(), zunderAreas()]);
+    const [checks, areas, calendarList] = await Promise.all([calendarChecks(), zunderAreas(), flameCalendars()]);
     const html = renderSettings({
+      flameCalendars: calendarList,
       areas,
       stored: settings.stored(),
       defaults: settings.defaults(),
@@ -1047,10 +1061,12 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
 
   /** `GET /api/einstellungen`: alles, was die Einstellungsseite zeigt (Felder, Stände, Kalender, Tokens, Kurzbefehle, Sicherung). */
   async function settingsApi(req, res, url, session) {
+    const [checks, calendarList] = await Promise.all([calendarChecks(), flameCalendars()]);
     return json(res, 200, settingsJson({
       stored: settings.stored(),
       defaults: settings.defaults(),
-      checks: await calendarChecks(),
+      checks,
+      flameCalendars: calendarList,
       tokens: tokens?.list() ?? null,
       currentToken: session.tokenId ?? null,
       shortcuts,

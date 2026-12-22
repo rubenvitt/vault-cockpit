@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/http/app.js';
+import { writableCalendars } from '../src/sheet/lichtung.js';
 import { createWebHttp } from '../src/web/http.js';
 import { createCookieSigner } from '../src/web/session.js';
 import { createSettingsStore, validateSettings, SettingsError } from '../src/cockpit/settings.js';
@@ -61,7 +62,7 @@ const keep = (name, body) => {
  * Feeds, Kalender-Attrappe und den Kurzbefehlen aus dem Repo; die App fragt mit
  * Geräte-Token, `cookie` ist eine Sitzung des Browsers.
  */
-async function withSettingsApp(run, { defaults = {} } = {}) {
+async function withSettingsApp(run, { defaults = {}, listCalendars = async () => [] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'app-settings-'));
   const settings = createSettingsStore({ file: join(dir, 'cockpit-settings.json'), defaults: { tz: 'Europe/Berlin', ...defaults }, logger: quiet });
   const tokens = createTokenStore({ file: join(dir, 'api-tokens.json'), logger: quiet, now: () => NOW });
@@ -76,6 +77,7 @@ async function withSettingsApp(run, { defaults = {} } = {}) {
     settings,
     tokens,
     calendars,
+    listCalendars,
     shortcuts: loadShortcuts(),
     captureEnabled: () => tokens.has('capture'),
     backup: createBackup({ dir, cost, now: () => NOW }),
@@ -718,4 +720,29 @@ test('sheet settings: off by default, token never leaves, calendar only when com
     await post('/api/einstellungen', { 'sheet.clear': '1' });
     assert.equal(live.get().sheet.lichtung, null);
   });
+});
+
+test('sheet settings: calendars come from Lichtung as a choice, the stored one never gets lost', async () => {
+  let answer = async () => [{ value: 'c1', label: 'Blöcke (Post)' }];
+  await withSettingsApp(async ({ post, get }) => {
+    const field = async () => (await get('/api/einstellungen')).body.sections.flatMap((s) => s.fields).find((f) => f.name === 'sheet.flameCalendar');
+    const labels = async () => (await field()).options.map((o) => o.label);
+    assert.deepEqual([(await field()).kind, await labels()], ['select', ['keiner']], 'ohne Zugang keine Abfrage');
+    await post('/api/einstellungen', { 'sheet.lichtungUrl': 'https://cal.test', 'sheet.lichtungToken': 'lt_x' });
+    assert.deepEqual(await labels(), ['keiner', 'Blöcke (Post)']);
+    await post('/api/einstellungen', { 'sheet.flameCalendar': 'c1' });
+    answer = async () => { throw new Error('weg'); };
+    assert.deepEqual((await field()).options, [{ value: '', label: 'keiner' }, { value: 'c1', label: 'wie gespeichert' }]);
+    answer = async () => [];
+    assert.deepEqual(await labels(), ['keiner', 'c1 (nicht gefunden)']);
+  }, { listCalendars: () => answer() });
+});
+
+test('writable calendars: only those Lichtung lets the token write to', async () => {
+  const calendars = [
+    { id: 'c1', name: 'Blöcke', account: { name: 'Post' }, mcp_writable: true },
+    { id: 'c2', name: 'Arbeit', account: { name: 'Post' }, mcp_writable: false },
+  ];
+  const fetch = async () => Response.json({ result: { structuredContent: { calendars } } });
+  assert.deepEqual(await writableCalendars({ url: 'https://cal.test', token: 't', fetch }), [{ value: 'c1', label: 'Blöcke (Post)' }]);
 });
