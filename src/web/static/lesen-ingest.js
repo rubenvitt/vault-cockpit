@@ -9,13 +9,15 @@
 // (`[data-ingest-plant]`, Stand `plant` statt `status`). Der Worklog
 // (`[data-ingest-worklog]`) läuft bei jeder Abfrage mit.
 //
-// Prüfansicht: „alle/keine“ je Gruppe (auch „Zu entscheiden“), die Zahl am Knopf
+// Prüfansicht: „Ins Wiki übernehmen“ bleibt aus, bis jeder offene Vorschlag
+// entschieden ist. Dazu „alle/keine“ je Gruppe (auch „Zu entscheiden“), die Zahl am Knopf
 // „Ins Wiki übernehmen“, an „Wird übernommen“ der Hinweis, wenn dort etwas
 // abgewählt ist, die Zeile der Source-Page mit Titel und Slug aus den Feldern,
 // der Zähler der Summary (bis 80) und Nachfragen vor „Neu entwerfen“ und
 // „Entwurf verwerfen“. Tasten: J/K nächster/voriger Entwurf, Enter zweimal =
 // übernehmen (das erste macht den Knopf scharf), E = ohne Wiki erledigen,
-// Escape nimmt das Scharfmachen zurück. Das Häkchen schaltet die Leertaste.
+// Escape nimmt das Scharfmachen zurück. Ist etwas offen, springt
+// Enter zum ersten offenen Vorschlag.
 (() => {
   'use strict';
 
@@ -121,7 +123,9 @@
   const apply = form.querySelector('[data-ingest-apply]');
   const count = form.querySelector('[data-ingest-n]');
   const sum = form.querySelector('[data-ingest-sum]');
-  const boxes = () => [...form.querySelectorAll('input[name=item]')];
+  const PICK = 'input[name=item], .ingest-choice input[value=aufnehmen]';
+  const boxes = () => [...form.querySelectorAll(PICK)];
+  const open = () => [...form.querySelectorAll('.ingest-item.is-pending')].filter((li) => !li.querySelector('.ingest-choice input:checked'));
 
   // „Wird übernommen“ ist meist zugeklappt: Die Zeile sagt, wenn dort etwas abgewählt ist.
   const routine = form.querySelector('[data-ingest-routine]');
@@ -130,7 +134,9 @@
   function update() {
     const n = boxes().filter((b) => b.checked).length;
     count.textContent = String(n + 1);
-    sum.textContent = n ? `Source-Page und ${n} ${n === 1 ? 'Vorschlag' : 'Vorschläge'}` : 'Nur die Source-Page';
+    const left = open().length;
+    sum.textContent = left ? `Noch ${left} zu entscheiden` : n ? `Source-Page und ${n} ${n === 1 ? 'Vorschlag' : 'Vorschläge'}` : 'Nur die Source-Page';
+    apply.disabled = left > 0;
     if (picked) {
       const all = [...routine.querySelectorAll('input[name=item]')];
       const on = all.filter((b) => b.checked).length;
@@ -156,7 +162,9 @@
     all.addEventListener('click', (e) => {
       const b = e.target.closest('[data-select]');
       if (!b) return;
-      for (const box of group.querySelectorAll('input[name=item]')) box.checked = b.dataset.select === 'all';
+      const all = b.dataset.select === 'all';
+      for (const box of group.querySelectorAll('input[name=item]')) box.checked = all;
+      for (const radio of group.querySelectorAll(`.ingest-choice input[value=${all ? 'aufnehmen' : 'weglassen'}]`)) radio.checked = true;
       update();
     });
   }
@@ -197,6 +205,7 @@
     form.classList.remove('busy');
     for (const b of form.querySelectorAll('button[type=submit]:not(.ingest-guard)')) b.disabled = false;
     disarm();
+    update();
   });
 
   // Enter zweimal: das erste macht „Ins Wiki übernehmen“ scharf.
@@ -225,13 +234,19 @@
   document.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.repeat) return;
     const t = e.target instanceof Element ? e.target : null;
-    if (t?.closest('input:not([type=checkbox]), textarea, select, [contenteditable]')) return;
+    if (t?.closest('input:not([type=checkbox], [type=radio]), textarea, select, [contenteditable]')) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (key === 'Escape') return disarm();
     if (key === 'Enter') {
       // Enter auf einem anderen Knopf, Link oder Aufklapper bleibt dessen Sache.
       if (t?.closest('a, summary') || (t?.closest('button') && t !== apply)) return;
       e.preventDefault();
+      const [first] = open();
+      if (first) {
+        first.scrollIntoView({ block: 'center' });
+        first.querySelector('.ingest-choice input').focus({ preventScroll: true });
+        return;
+      }
       if (armed) {
         disarm();
         form.requestSubmit(apply);

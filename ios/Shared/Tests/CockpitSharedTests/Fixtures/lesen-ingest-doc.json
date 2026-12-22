@@ -427,6 +427,7 @@
         "kind": "synthesis",
         "action": "neu",
         "label": "Synthese · Vergleich",
+        "empfehlung": { "aufnehmen": true, "grund": "Verbindet zwei Quellen" },
         "title": "Gedächtnis statt RAG?",
         "default": false,
         "open": null,

@@ -256,6 +256,8 @@ public final class IngestReviewStore {
     public let docID: String
     /// Gewählte Vorschläge (IDs).
     public private(set) var selection: Set<String> = []
+    /// Offene Vorschläge, über die entschieden ist (aufgenommen oder weggelassen).
+    public private(set) var decided: Set<String> = []
     /// Felder der Source-Page (Titel, Summary, Slug, Tags durch Komma getrennt).
     public var title = ""
     public var summary = ""
@@ -271,6 +273,8 @@ public final class IngestReviewStore {
     private let pollInterval: UInt64
     /// Entwurf, dessen Auswahl und Felder übernommen sind (Kennung aus Zeitpunkten und Sperren).
     @ObservationIgnored private var adopted: String?
+    /// Entwurf, zu dem Auswahl und Entscheidungen gehören; ein abgebrochenes Übernehmen ändert ihn nicht.
+    @ObservationIgnored private var adoptedDraft: String?
     @ObservationIgnored private var wantsPolling = false
     @ObservationIgnored private var active = true
     @ObservationIgnored private var pollTask: Task<Void, Never>?
@@ -327,20 +331,27 @@ public final class IngestReviewStore {
     private func adopt() {
         guard let model = remote.model, let view = model.view else {
             adopted = nil
+            adoptedDraft = nil
             return
         }
         let ids = Set(view.items.map(\.id))
         let source = view.source
-        let key = [model.ingest?.requestedAt ?? "-", model.ingest?.draftedAt ?? "-", source.locked ? "fest" : "frei", source.slugLocked ? source.slug : "-"].joined(separator: "|")
-        if key != adopted {
+        let draft = "\(model.ingest?.requestedAt ?? "-")|\(model.ingest?.draftedAt ?? "-")"
+        let key = [draft, source.locked ? "fest" : "frei", source.slugLocked ? source.slug : "-"].joined(separator: "|")
+        if draft != adoptedDraft {
             selection = Set(model.selected).intersection(ids)
+            decided = []
+            adoptedDraft = draft
+        } else {
+            selection.formIntersection(ids)
+            decided.formIntersection(ids)
+        }
+        if key != adopted {
             title = source.title
             summary = source.summary
             slug = source.slug
             tags = source.tags.joined(separator: ", ")
             adopted = key
-        } else {
-            selection.formIntersection(ids)
         }
     }
 
@@ -355,6 +366,19 @@ public final class IngestReviewStore {
         guard view?.item(id) != nil else { return }
         if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
         context.toasts.signal(.selection)
+    }
+
+    /// „Aufnehmen“ oder „Weglassen“ an einem offenen Vorschlag.
+    public func decide(_ id: String, take: Bool) {
+        guard view?.item(id) != nil else { return }
+        if take { selection.insert(id) } else { selection.remove(id) }
+        decided.insert(id)
+        context.toasts.signal(.selection)
+    }
+
+    /// Offene Vorschläge ohne Entscheidung; solange es welche gibt, geht Übernehmen nicht.
+    public var undecided: [String] {
+        (model?.pendingGroup.ids ?? []).filter { view?.item($0) != nil && !decided.contains($0) }
     }
 
     /// „alle“ einer Gruppe.
@@ -423,9 +447,9 @@ public final class IngestReviewStore {
         return slug.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
     }
 
-    /// Übernehmen geht mit bereitem Entwurf, Titel und gültigem Slug, einmal zugleich.
+    /// Übernehmen geht mit bereitem Entwurf, wenn über alles entschieden ist, mit Titel und gültigem Slug, einmal zugleich.
     public var canApply: Bool {
-        guard model?.isReady == true, busy.isEmpty else { return false }
+        guard model?.isReady == true, busy.isEmpty, undecided.isEmpty else { return false }
         if fieldsLocked { return true }
         return !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (slugLocked || slugProblem == nil)
     }
@@ -444,6 +468,9 @@ public final class IngestReviewStore {
         context.toasts.signal(.selection)
         var pairs: [(String, String)] = [("id", docID)]
         pairs += chosen.map { ("item", $0) }
+        // Der Server prüft damit selbst, dass nichts offen blieb.
+        pairs.append(("pruefung", "1"))
+        pairs += (model?.pendingGroup.ids ?? []).filter(decided.contains).map { ("wahl-\($0)", isSelected($0) ? "aufnehmen" : "weglassen") }
         pairs += [
             ("title", fieldsLocked ? source.title : title.trimmingCharacters(in: .whitespacesAndNewlines)),
             ("summary", fieldsLocked ? source.summary : summary.trimmingCharacters(in: .whitespacesAndNewlines)),

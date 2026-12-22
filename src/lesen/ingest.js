@@ -205,6 +205,8 @@ const SYSTEM = [
   'Du lieferst ausschließlich das verlangte JSON.',
 ].join('\n');
 
+const ADVICE_RULES = 'aufnehmen nur, wenn der Punkt dem Wiki dauerhaft nützt: Er trägt über diesen einen Text hinaus, ist belegt und nicht schon abgedeckt; sonst weglassen. Sei ehrlich, auch gegen eigene Vorschläge: Im Zweifel weglassen.';
+
 const PROMPT = [
   'Auf stdin stehen ein Text aus dem Lesestapel (<text>), die Markierungen des Lesers (<markierungen>), Kandidaten aus dem Wiki (<wiki-kandidaten>, je Pfad, Typ, Titel und Summary) und Synthesen und Quellen aus dem Wiki mit einem Auszug ihres Texts (<synthesen-und-quellen>, ebenfalls Kandidaten). Entwirf den Ingest:',
   '- `digest.kernaussagen`: 3–5 Sätze, was der Text sagt.',
@@ -217,9 +219,26 @@ const PROMPT = [
   '- `neu`: neue Seiten (kind entity, concept, synthesis oder question) mit Slug, Titel, Summary, kurzem Body (Markdown, Deutsch, ohne Überschrift erster Ordnung) und `warum`. Entity mit `entity_type`, Synthese mit `art` und `beteiligte` (Pfade der Kandidaten). Fragen als Frage formuliert. Leer lassen, wenn nichts davon trägt.',
   '- Synthese-Schritt: Gehe die Synthesen und Quellen unter <synthesen-und-quellen> einzeln durch. Bildet der Text mit einer anderen Quelle eine Querverbindung, lässt er sich mit ihr vergleichen oder widerspricht er ihr? Daraus 0–2 neue Synthesen in `neu` (kind synthesis): `art` querverbindung, vergleich oder widerspruch (bei einem erkannten Widerspruch bevorzugt eine Synthese mit art widerspruch), `beteiligte` mit mindestens einem Pfad einer anderen Quelle oder Synthese aus den Kandidaten (sonst wird sie verworfen), der Body benennt, was erst aus beiden zusammen sichtbar wird.',
   '- `ergaenzungen`: 0–2 bestehende Synthesen (`path` exakt wie angegeben, nur Kandidaten vom Typ synthesis), zu denen der Text inhaltlich etwas beiträgt. `body` ist der neue Abschnitt: Markdown, Deutsch, ohne Überschriften, 2–6 Sätze, was diese Quelle zur Synthese beiträgt, bestätigt, verschiebt oder widerlegt, mit Wikilinks wie oben; `warum` ein Satz. Passt der Text zu einer bestehenden Synthese, ergänze sie, statt eine ähnliche neue vorzuschlagen. Leer lassen, wenn nichts trägt.',
+  `- \`empfehlung\` an jedem Punkt in \`neu\` und \`ergaenzungen\`: Der Leser entscheidet jeden einzeln, du rätst. ${ADVICE_RULES} \`empfehlung_grund\` begründet das in einem kurzen Satz.`,
   '- `relationen`: typisierte Beziehungen von der Source-Page zu Kandidaten (`to` = Pfad), nur wenn der Text die Beziehung trägt.',
   '- `hinweise`: was der Leser vor dem Übernehmen wissen sollte (z. B. Text sehr kurz oder hinter einer Paywall, Widerspruch zu [[slug]] – Auflösung per /wiki-lint).',
 ].join('\n');
+
+const ADVICE = {
+  empfehlung: { type: 'string', enum: ['aufnehmen', 'weglassen'] },
+  empfehlung_grund: { type: 'string', description: 'ein kurzer Satz, der die Empfehlung begründet, ohne den Vorschlag zu wiederholen' },
+};
+/** Claudes Rat zu einem offenen Vorschlag; entscheiden muss der Leser. Unbrauchbares → nichts. */
+const adviceOf = (x) => (ADVICE.empfehlung.enum.includes(x?.empfehlung) ? { empfehlung: x.empfehlung, empfehlung_grund: oneLine(x.empfehlung_grund, 300) } : {});
+
+/** Rat für Entwürfe von vor der Empfehlung, nur aus dem Entwurf selbst. */
+const ADVICE_PROMPT = `Auf stdin steht ein fertiger Ingest-Entwurf für das Wiki als JSON: worum es im Text geht (digest, source) und die offenen Vorschläge (items). Empfiehl zu jedem Vorschlag, ob der Leser ihn aufnehmen oder weglassen soll. ${ADVICE_RULES} Antworte für jede id genau einmal.`;
+const ADVICE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['items'],
+  properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', ...Object.keys(ADVICE)], properties: { id: { type: 'string' }, ...ADVICE } } } },
+};
 
 const pathRef = { type: 'string', description: 'Pfad eines Kandidaten, exakt wie angegeben' };
 const SCHEMA = {
@@ -261,8 +280,9 @@ const SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['kind', 'slug', 'title', 'summary', 'tags', 'body', 'warum'],
+        required: ['kind', 'slug', 'title', 'summary', 'tags', 'body', 'warum', ...Object.keys(ADVICE)],
         properties: {
+          ...ADVICE,
           kind: { type: 'string', enum: NEW_KINDS },
           slug: { type: 'string' },
           title: { type: 'string' },
@@ -278,7 +298,7 @@ const SCHEMA = {
     },
     ergaenzungen: {
       type: 'array',
-      items: { type: 'object', additionalProperties: false, required: ['path', 'body', 'warum'], properties: { path: { ...pathRef, description: 'Pfad einer Synthese unter den Kandidaten, exakt wie angegeben' }, body: { type: 'string' }, warum: { type: 'string' } } },
+      items: { type: 'object', additionalProperties: false, required: ['path', 'body', 'warum', ...Object.keys(ADVICE)], properties: { ...ADVICE, path: { ...pathRef, description: 'Pfad einer Synthese unter den Kandidaten, exakt wie angegeben' }, body: { type: 'string' }, warum: { type: 'string' } } },
     },
     relationen: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['type', 'to'], properties: { type: { type: 'string', enum: RELATION_TYPES }, to: pathRef } } },
     hinweise: { type: 'array', items: { type: 'string' } },
@@ -489,11 +509,11 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
     const items = [];
     const linked = new Set();
     // Source-Pages nie: Bezüge zwischen Quellen nur als Wikilink im Body oder als Relation.
-    const verknuepfen = (p, warum, def = true) => {
+    const verknuepfen = (p, warum, def = true, advice = {}) => {
       if (isSource(p) || linked.has(p.path) || items.filter((i) => i.action === 'verknuepfen').length >= LIMITS.verknuepfen) return;
       linked.add(p.path);
       // `entity_type` aus dem Frontmatter, damit die Oberfläche „Person“ oder „Werkzeug“ statt „Entity“ zeigt.
-      items.push({ id: nextId('v'), kind: kindOf(p.type), action: 'verknuepfen', path: p.path, title: p.title, ...(p.entity_type ? { entity_type: p.entity_type } : {}), warum: oneLine(warum, 500), default: def });
+      items.push({ id: nextId('v'), kind: kindOf(p.type), action: 'verknuepfen', path: p.path, title: p.title, ...(p.entity_type ? { entity_type: p.entity_type } : {}), warum: oneLine(warum, 500), default: def, ...advice });
     };
 
     const dockt = [];
@@ -528,7 +548,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
         links.set(oneLine(n.title).toLowerCase(), stemOf(existing.path));
         links.set(String(n.slug ?? '').trim().toLowerCase(), stemOf(existing.path));
         links.set(slug, stemOf(existing.path));
-        verknuepfen(existing, n.warum, known.has(existing.path));
+        verknuepfen(existing, n.warum, known.has(existing.path), known.has(existing.path) ? {} : adviceOf(n));
         continue;
       }
       // Derselbe Dateiname sonst im Vault (vertraulich, außerhalb des Wikis, mehrdeutig): [[slug]] zeigte nicht eindeutig auf die neue Seite.
@@ -550,7 +570,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
       }
       const tags = cleanTags(n.tags ?? []);
       if (tags.length) item.tags = tags;
-      Object.assign(item, { body: String(n.body ?? '').trim(), warum: oneLine(n.warum, 500), default: false });
+      Object.assign(item, { body: String(n.body ?? '').trim(), warum: oneLine(n.warum, 500), default: false, ...adviceOf(n) });
       items.push(item);
     }
 
@@ -561,7 +581,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
       if (items.filter((i) => i.action === 'ergaenzen').length >= LIMITS.ergaenzen) break;
       const body = String(e.body ?? '').trim();
       if (!body) continue;
-      items.push({ id: nextId('e'), kind: 'synthesis', action: 'ergaenzen', path: p.path, title: p.title, body, warum: oneLine(e.warum, 500), default: false });
+      items.push({ id: nextId('e'), kind: 'synthesis', action: 'ergaenzen', path: p.path, title: p.title, body, warum: oneLine(e.warum, 500), default: false, ...adviceOf(e) });
     }
 
     const bestaetigt = [];
@@ -723,6 +743,37 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
         /* Dokument inzwischen weg */
       }
     }
+  }
+
+  /**
+   * Rat für offene Vorschläge nachtragen, denen er fehlt (Entwürfe von früher), ein Entwurf nach dem
+   * anderen. Ergänzt nur `empfehlung`. Beim ersten Fehler ist Schluss, der nächste Start macht weiter.
+   */
+  async function adviseMissing() {
+    if (!available().ok) return 0;
+    const missing = (draft) => (draft?.items ?? []).filter((i) => i.default !== true && !i.empfehlung);
+    let count = 0;
+    for (const { doc_id: id } of store.listIngests({ status: 'bereit' }).reverse()) {
+      const row = store.getIngest(id);
+      const items = missing(row?.draft);
+      if (row?.status !== 'bereit' || !items.length) continue;
+      try {
+        const { digest, source } = row.draft;
+        const input = JSON.stringify({ digest, source: { title: source?.title, tldr: source?.tldr, body: source?.body }, items });
+        const out = await writer.write({ system: SYSTEM, prompt: ADVICE_PROMPT, input, schema: ADVICE_SCHEMA });
+        const advice = new Map((out?.items ?? []).map((x) => [x.id, adviceOf(x)]));
+        // Inzwischen neu entworfen, übernommen oder verworfen: nichts überschreiben.
+        const now = store.getIngest(id);
+        if (now?.status !== 'bereit' || now.drafted_at !== row.drafted_at || applying.has(id)) continue;
+        store.saveIngest(id, { draft: { ...now.draft, items: now.draft.items.map((i) => (i.default === true ? i : { ...i, ...advice.get(i.id) })) } });
+        count += 1;
+      } catch (err) {
+        logger.warn?.(`Ingest: Empfehlungen nicht nachgetragen: ${err.message}`);
+        break;
+      }
+    }
+    if (count) logger.info?.(`Ingest: Empfehlungen für ${count} Entwürfe nachgetragen`);
+    return count;
   }
 
   /** Arbeitet die Warteschlange ab, ein Entwurf zugleich; liefert das Ende des Laufs. */
@@ -1267,6 +1318,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
     apply,
     discard,
     nightly,
+    adviseMissing,
     /** Eintrag ans Ende von `wiki/log.md` (für das Einpflanzen). */
     log: (entry) => appendLog(entry),
     /** Wartet, bis die Warteschlange leer ist (Tests, Herunterfahren). */
