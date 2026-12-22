@@ -83,7 +83,7 @@ struct SpokenStrip: View {
                 .font(.callout)
                 .lineLimit(4)
             HStack(spacing: 6) {
-                ForEach(CapturePlace.allCases, id: \.self) { place in
+                ForEach(CapturePlace.targets, id: \.self) { place in
                     InkChip(text: place.title, isOn: entry.place == place) { capture.move(entry, to: place) }
                 }
                 Spacer(minLength: 0)

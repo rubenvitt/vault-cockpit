@@ -162,6 +162,59 @@ final class SheetStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testInboxAnswerLandsInTheDraftOnceAndRedirectUpdatesTheRow() async throws {
+        var object = try JSONSerialization.jsonObject(with: dayJSON()) as! [String: Any]
+        var plan = object["plan"] as! [String: Any]
+        plan["state"] = "open"
+        object["plan"] = plan
+        let blocks = plan["blocks"] as! [[String: Any]]
+        let block = blocks[0]["id"] as! String
+        object["inbox"] = [
+            ["id": "a", "text": "Die Karte", "at": "2026-02-10T07:00:00Z", "state": "answer", "where": "Was brauchst du?", "answer": ["sheet": plan["id"]!, "block": block]],
+            ["id": "b", "text": "Fenster putzen", "at": "2026-02-10T07:01:00Z", "state": "open"],
+        ]
+        let day = try JSONSerialization.data(withJSONObject: object)
+        let transport = FakeTransport { request in
+            switch request.url?.path() {
+            case "/aktion/eingang/uebernommen": (200, json(#"{"ok":true,"message":"","item":{"id":"a","text":"Die Karte","at":"2026-02-10T07:00:00Z","state":"filed","target":"answer","where":"Was brauchst du?"}}"#))
+            case "/aktion/eingang/umlenken": (200, json(#"{"ok":true,"message":"Liegt jetzt hier: Aufgabe","item":{"id":"b","text":"Fenster putzen","at":"2026-02-10T07:01:00Z","state":"filed","target":"task","where":"Aufgabe"}}"#))
+            default: (200, day)
+            }
+        }
+        let directory = try temporaryDirectory()
+        let store = SheetStore(context: makeContext(transport, directory: directory), drafts: SheetDrafts(directory: directory.appending(path: "Boegen")))
+        await store.load(object["date"] as? String)
+        await store.refresh()
+        let sheet = try XCTUnwrap(store.sheet(.plan))
+        XCTAssertEqual(store.draft(for: sheet)?.answers[block]?.value.text, "Die Karte")
+        let open = try XCTUnwrap(store.day?.inbox?.first { $0.id == "b" })
+        await store.move(open, to: .task)
+        XCTAssertEqual(store.day?.inbox?.first { $0.id == "b" }?.place, .task)
+        store.stop()
+    }
+
+    @MainActor
+    func testCaptureWithoutChoiceIsSortedByTheServer() async throws {
+        let transport = FakeTransport { _ in (200, json(#"{"ok":true,"message":"Angekommen"}"#)) }
+        let context = makeContext(transport, directory: try temporaryDirectory())
+        let store = CaptureStore(context: context, retryInterval: 3600)
+        store.standard = .auto
+        var sorted = 0
+        store.onSorting = { sorted += 1 }
+        store.text = "Fenster putzen"
+        XCTAssertEqual(store.place, .auto)
+        await store.submit()
+        store.text = "! Fenster putzen"
+        XCTAssertEqual(store.place, .task)
+        await store.submit()
+        store.text = "> https://example.com/a"
+        await store.submit()
+        XCTAssertEqual(transport.requests.map { $0.url?.path() }, ["/aktion/eingang", "/aktion/erfassen", "/aktion/erfassen"])
+        XCTAssertEqual(sorted, 1)
+        store.stop()
+    }
+
+    @MainActor
     func testSpokenTextIsHeldThenSentOnceToChosenPlace() async throws {
         let transport = FakeTransport { _ in (200, json(#"{"ok":true,"message":"Steht in der Tagesnotiz","undo":{"action":"/aktion/blatt/erlebtes/zurueck","fields":{"cid":"r1"}}}"#)) }
         let context = makeContext(transport, directory: try temporaryDirectory())

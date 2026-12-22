@@ -58,6 +58,8 @@ final class CockpitSession {
         health = HealthStore(context: context)
         sheets = SheetStore(context: context, drafts: .applicationSupport())
         dictation = DictationStore(engine: DictationEngines.current(), directory: DictationStore.defaultDirectory)
+        week.capture.standard = .auto
+        week.capture.onSorting = { [sheets] in Task { await sheets.refresh() } }
         dictation.deliver = { [sheets, capture = week.capture] item, text in
             // Ist der Bogen inzwischen abgeschickt, landet das Gesprochene in der Schnelleingabe statt nirgends.
             if let draft = item.draftID, let block = item.blockID, sheets.append(text, recording: item.id, toBlock: block, draftID: draft) { return true }

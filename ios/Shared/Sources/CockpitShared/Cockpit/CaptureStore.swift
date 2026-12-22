@@ -55,10 +55,16 @@ public enum CaptureText {
 
 /// Wohin eine Erfassung geht. Aufgaben erkennt der Server am `!` vorne.
 public enum CapturePlace: String, CaseIterable, Sendable {
+    /// Der Server ordnet selbst ein; das Ergebnis steht danach unter „Eingang“.
+    case auto
     case note, task, moment
+
+    /// Ziele, unter denen man selbst wählt.
+    public static let targets: [CapturePlace] = [.note, .task, .moment]
 
     public var title: String {
         switch self {
+        case .auto: "Von selbst"
         case .note: "Notiz"
         case .task: "Aufgabe"
         case .moment: "Erlebtes"
@@ -104,11 +110,15 @@ public final class CaptureStore {
 
     /// Neue Aufgabe oder Notiz ist angelegt (für die Inbox der Woche), mit dem gesendeten Text.
     @ObservationIgnored public var onCaptured: (@MainActor (CaptureResult, String) -> Void)?
+    /// Der Server ordnet gerade etwas ein (das Blatt sieht nach).
+    @ObservationIgnored public var onSorting: (@MainActor () -> Void)?
     /// Einträge aus dem Puffer sind angekommen (die Woche lädt neu).
     @ObservationIgnored public var onFlushed: (@MainActor () -> Void)?
 
     private var storedText = ""
-    private var isMoment = false
+    private var chosen: CapturePlace?
+    /// Ziel ohne eigene Wahl.
+    @ObservationIgnored public var standard: CapturePlace = .note
     private let context: CockpitContext
     private let previewDelay: UInt64
     private let retryInterval: UInt64
@@ -135,15 +145,21 @@ public final class CaptureStore {
     public var isTask: Bool { place == .task }
     /// Ziel des Textes im Feld; ein `!` vorne macht immer eine Aufgabe daraus.
     public var place: CapturePlace {
-        get { CaptureText.isTask(storedText) ? .task : isMoment ? .moment : .note }
+        get { CaptureText.isTask(storedText) ? .task : chosen ?? standard }
         set {
-            isMoment = newValue == .moment
+            chosen = newValue == .task ? nil : newValue
             text = CapturePlace.text(storedText, for: newValue)
         }
     }
     /// Beschriftung des Feldes: „Aufgabe“, „Notiz“ oder „Erlebtes“.
     public var label: String { place.title }
-    public var buttonTitle: String { place == .moment ? "Erlebtes festhalten" : "\(place.title) anlegen" }
+    public var buttonTitle: String {
+        switch place {
+        case .auto: "Festhalten"
+        case .moment: "Erlebtes festhalten"
+        case .note, .task: "\(place.title) anlegen"
+        }
+    }
 
     /// Sendet den Text. Leer: nur `nudge`. Ohne Netz: in den Puffer, das Feld wird frei.
     /// Lehnt der Server ab, bleibt der Text mit derselben `cid` im Feld.
@@ -157,7 +173,7 @@ public final class CaptureStore {
         isSending = true
         defer { isSending = false }
         do {
-            let entry = CaptureOutbox.Entry(id: cid, text: sent, created: context.now(), isMoment: place == .moment ? true : nil)
+            let entry = CaptureOutbox.Entry(id: cid, text: sent, created: context.now()).moved(to: place, holdUntil: nil)
             let response = try await deliver(entry)
             reset()
             context.toasts.signal(.success)
@@ -180,7 +196,7 @@ public final class CaptureStore {
 
     /// Text mit seiner `cid` in den Puffer; das Feld wird frei für den nächsten.
     private func park(_ sent: String, unauthorized: Bool) {
-        let entry = CaptureOutbox.Entry(id: cid, text: sent, created: context.now(), isMoment: place == .moment ? true : nil)
+        let entry = CaptureOutbox.Entry(id: cid, text: sent, created: context.now()).moved(to: place, holdUntil: nil)
         do {
             try context.outbox.put(entry)
         } catch {
@@ -201,10 +217,18 @@ public final class CaptureStore {
     }
 
     private func deliver(_ entry: CaptureOutbox.Entry) async throws -> ActionResponse {
-        guard entry.isMoment == true else {
-            return try await context.api.action("/aktion/erfassen", fields: ["text": entry.text, "cid": entry.id])
+        let fields = ["text": entry.text, "cid": entry.id]
+        let time = ["zeit": entry.created.formatted(.iso8601)]
+        switch entry.place {
+        case .auto where !CaptureText.isArticle(entry.text):
+            let response = try await context.api.action("/aktion/eingang", fields: fields.merging(time) { $1 })
+            onSorting?()
+            return response
+        case .moment:
+            return try await context.api.action("/aktion/blatt/erlebtes", fields: fields.merging(time) { $1 })
+        case .auto, .note, .task:
+            return try await context.api.action("/aktion/erfassen", fields: fields)
         }
-        return try await context.api.action("/aktion/blatt/erlebtes", fields: ["text": entry.text, "cid": entry.id, "zeit": entry.created.formatted(.iso8601)])
     }
 
     /// Meldung mit „Rückgängig“, wenn der Server es anbietet (Erlebtes).
@@ -267,9 +291,8 @@ public final class CaptureStore {
     }
 
     private func reset() {
-        isMoment = false
+        chosen = nil
         text = ""
-
         cid = UUID().uuidString
     }
 
@@ -421,7 +444,7 @@ public final class CaptureStore {
     /// Holt einen abgelehnten Eintrag zurück ins Feld (das sicher nicht angekommen ist) und
     /// nimmt ihn aus dem Puffer. Steht schon Text im Feld, fragt die Oberfläche vorher.
     public func backToField(_ entry: CaptureOutbox.Entry) {
-        isMoment = entry.isMoment == true
+        place = entry.place
         text = entry.text
         context.outbox.remove(entry.id)
         entries = context.outbox.all()
