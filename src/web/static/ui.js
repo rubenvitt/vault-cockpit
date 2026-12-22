@@ -134,8 +134,6 @@
     { href: '/lesen/eingang', label: 'Eingang', area: 'Lesen', hint: 'Neues aus den Feeds sortieren', words: 'Neues Feeds sortieren Inbox' },
     { href: '/lesen/stapel', label: 'Stapel', area: 'Lesen', hint: 'Texte zum Lesen', words: 'Lesestapel Texte Artikel' },
     { href: '/lesen/ingest', label: 'Ingest', area: 'Lesen', hint: 'Entwürfe fürs Wiki abhaken', words: 'Entwürfe Wiki prüfen Claude', optional: true },
-    { href: '/lesen/markiert', label: 'Markiert', area: 'Lesen', hint: 'Alle Markierungen', words: 'Markierungen Highlights Zitate' },
-    { href: '/lesen/wiedersehen', label: 'Wiedersehen', area: 'Lesen', hint: 'Markierungen wiederholen', words: 'Markierungen wiederholen Karten' },
     { href: '/lesen/feeds', label: 'Feeds', area: 'Lesen', hint: 'Abos verwalten', words: 'Abos RSS Newsletter Quellen' },
     { href: '/graph', label: 'Suche', hint: 'Vault durchsuchen, Graph', words: 'Vault Graph Notizen finden' },
     { href: '/wissen', label: 'Wissen', area: 'Suche', hint: 'Synthesen', words: 'Synthesen Thesen' },

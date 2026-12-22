@@ -10,8 +10,7 @@
 // Die Leseansicht (lesen-doc.js) legt über `cockpitPuffer.queue` Aktionen in
 // denselben Puffer (VCP-80): `{ id, action, fields, label, quiet? }`. Die ID
 // ist der Schlüssel, ein neuer Eintrag mit derselben ID ersetzt den alten
-// (Fortschritt, Status, Notiz: der letzte Stand gilt); neue Markierungen
-// tragen ihre ID als `cid`, damit der Server sie nur einmal anlegt.
+// (Fortschritt, Status: der letzte Stand gilt).
 // Das CSRF-Token holt jeder Lauf frisch von `/api/sitzung`, nie ohne Netz.
 //
 // Abmelden leert den Puffer (VCP-87): Zitate und Notizen bleiben nicht auf
@@ -367,7 +366,7 @@
   function banner() {
     let text = null;
     let hint = document.querySelector('.lesen-reader')
-      ? ' Markieren, Notizen, Fortschritt, Entfernen, In Inbox und die Entscheidungen warten auf dem Gerät und gehen raus, sobald wieder Netz da ist.'
+      ? ' Fortschritt und die Entscheidungen warten auf dem Gerät und gehen raus, sobald wieder Netz da ist.'
       : ' Schnelleingabe und Einsortieren (Abhaken, Status, Fälligkeit, Zuordnen, Ablegen, Eingang) warten auf dem Gerät und gehen raus, sobald wieder Netz da ist.';
     if (stale && net) {
       text = 'Wieder online.';

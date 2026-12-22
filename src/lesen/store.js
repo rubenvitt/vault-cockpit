@@ -24,7 +24,6 @@ import { urlCarriesSecret } from './fetch.js';
 
 export const STATUSES = ['eingang', 'stapel', 'archiv', 'abgelegt', 'weg'];
 export const KINDS = ['artikel', 'newsletter', 'feed', 'pdf'];
-export const REVIEW_STATES = ['aktiv', 'losgelassen'];
 
 /** Neue Fassung: Eintrag hier anhängen, `user_version` zählt mit. */
 export const MIGRATIONS = [
@@ -188,7 +187,6 @@ export class ReadingError extends Error {}
 export const NO_INGEST_MESSAGE = 'Aus einem Feed „nur lesen“: kein Ingest';
 
 const DOC_FIELDS = ['url', 'canonical_url', 'comments_url', 'title', 'author', 'site', 'kind', 'origin', 'client_id', 'excerpt', 'content_html', 'content_text', 'word_count', 'reading_minutes', 'status', 'topics'];
-const HIGHLIGHT_EDIT = ['quote', 'prefix', 'suffix', 'start_hint', 'note', 'color', 'review_box', 'review_due', 'review_state', 'reviewed_at', 'review_prev'];
 const FEED_EDIT = ['url', 'site_url', 'title', 'icon', 'paused', 'to_stack', 'keyword_filter', 'interval_minutes', 'etag', 'last_modified', 'last_fetch_at', 'last_error', 'error_count', 'next_fetch_at', 'group_id', 'icon_checked_at', 'no_ingest'];
 const GROUP_EDIT = ['name', 'paused', 'to_stack', 'no_ingest'];
 /** Filter `group` für `list`/`counts`: Gruppen-ID oder `ohne` (nicht aus einem Feed: Gespeichertes, Mail). */
@@ -483,7 +481,7 @@ export function createReadingStore({ path, now = () => Date.now(), secrets = nul
     },
 
     /**
-     * Früher von den Folgen benutzt, heute nur noch, um in Tests alte Werte anzulegen: setzt `heard_at` auf `at` (Standard jetzt); ein älterer
+     * Nur noch Tests legen damit alte Werte an: setzt `heard_at` auf `at` (Standard jetzt); ein älterer
      * Wert weicht dem neueren, ein neuerer bleibt. Unbekannte IDs fallen weg;
      * liefert die Dokumente.
      */
@@ -517,51 +515,30 @@ export function createReadingStore({ path, now = () => Date.now(), secrets = nul
     // --- Markierungen ---------------------------------------------------------
 
     /**
+     * Neue Markierungen legt das Cockpit nicht mehr an; nur Tests schreiben hier gespeicherte.
      * `{ doc_id, quote, prefix, suffix, start_hint, note, color }`; Anker = Zitat mit Umgebung.
-     * `id` optional: die ID vom Gerät (Offline-Puffer), sonst eine neue.
      */
     addHighlight(fields) {
       must(get(fields?.doc_id), 'Dieses Dokument');
       if (!fields.quote) throw new ReadingError('Zitat fehlt');
       const t = iso();
-      const id = fields.id ?? randomUUID();
-      // Wiedersehen (src/lesen/review.js): erstmals einen Tag später fällig.
-      const due = new Date(Date.parse(t) + 24 * 60 * 60 * 1000).toISOString();
-      db.prepare('INSERT INTO highlights (id, doc_id, quote, prefix, suffix, start_hint, note, color, created_at, updated_at, review_due) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(
-        id, fields.doc_id, fields.quote, fields.prefix ?? '', fields.suffix ?? '', fields.start_hint ?? null, fields.note ?? null, fields.color ?? 'gelb', t, t, due,
+      const id = randomUUID();
+      db.prepare('INSERT INTO highlights (id, doc_id, quote, prefix, suffix, start_hint, note, color, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(
+        id, fields.doc_id, fields.quote, fields.prefix ?? '', fields.suffix ?? '', fields.start_hint ?? null, fields.note ?? null, fields.color ?? 'gelb', t, t,
       );
       return getHighlight(id);
     },
     getHighlight,
     /**
      * Mit `docId` die eines Dokuments in Lesereihenfolge, sonst alle neuesten
-     * zuerst samt Titel, Adresse, Quelle (`doc_site`) und Themen (`doc_topics`);
-     * `site` und `topic` filtern danach.
+     * zuerst samt Titel und Adresse des Dokuments.
      */
-    listHighlights({ docId = null, site = null, topic = null, limit = 200 } = {}) {
+    listHighlights({ docId = null, limit = 200 } = {}) {
       if (docId) return db.prepare('SELECT * FROM highlights WHERE doc_id = ? ORDER BY start_hint, created_at').all(docId);
       return db
-        .prepare(
-          `SELECT h.*, d.title AS doc_title, d.url AS doc_url, d.site AS doc_site, d.topics AS doc_topics FROM highlights h JOIN documents d ON d.id = h.doc_id
-           WHERE (? IS NULL OR d.site = ?) AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(d.topics) WHERE value = ?))
-           ORDER BY h.created_at DESC, h.rowid DESC LIMIT ?`,
-        )
-        .all(site, site, topic, topic, limit)
-        .map((h) => ({ ...h, doc_topics: JSON.parse(h.doc_topics ?? '[]') }));
+        .prepare('SELECT h.*, d.title AS doc_title, d.url AS doc_url FROM highlights h JOIN documents d ON d.id = h.doc_id ORDER BY h.created_at DESC, h.rowid DESC LIMIT ?')
+        .all(limit);
     },
-    /** Quellen und Themen der Dokumente mit Markierungen, für die Filter unter „Markiert“. */
-    highlightFacets() {
-      const rows = db.prepare('SELECT DISTINCT d.site, d.topics FROM highlights h JOIN documents d ON d.id = h.doc_id').all();
-      const sorted = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
-      return { sites: sorted(rows.map((r) => r.site)), topics: sorted(rows.flatMap((r) => JSON.parse(r.topics ?? '[]'))) };
-    },
-    updateHighlight(id, patch) {
-      must(getHighlight(id), 'Diese Markierung');
-      if (patch.review_state && !REVIEW_STATES.includes(patch.review_state)) throw new ReadingError(`Unbekannter Zustand ${patch.review_state}`);
-      update('highlights', id, { ...patch, updated_at: iso() }, [...HIGHLIGHT_EDIT, 'updated_at']);
-      return getHighlight(id);
-    },
-    deleteHighlight: (id) => db.prepare('DELETE FROM highlights WHERE id = ?').run(String(id ?? '')).changes > 0,
 
     // --- Export in den Vault (src/lesen/vault-export.js) -------------------------
 

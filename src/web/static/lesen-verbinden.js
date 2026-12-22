@@ -2,8 +2,8 @@
 // Übernimmt „Verbinden“ (Ereignis `lesen:verbinden` aus /static/lesen-doc.js),
 // holt ähnliche Stellen aus `/api/lesen/verbindungen` und zeigt sie in der
 // Seitenleiste, auf schmalen Bildschirmen als Blatt von unten. „Verknüpfen“
-// schreibt einen Wikilink in die Lesestapel-Notiz; eine Auswahl ohne Markierung
-// wird vorher markiert. Ohne Script bleibt der Hinweis in der Seitenleiste.
+// schreibt einen Wikilink unter eine gespeicherte Markierung in der
+// Lesestapel-Notiz; zu einer Auswahl gibt es nur die Treffer. Ohne Script bleibt der Hinweis in der Seitenleiste.
 (() => {
   'use strict';
 
@@ -11,14 +11,13 @@
   const { toast, send, csrf } = window.cockpit;
   // `{ req, open, loading?, error?, data? }`; `req` ist das `detail` von `lesen:verbinden`.
   let state = null;
-  // lesen-doc.js tauscht die Seitenleiste nach jeder Änderung aus: immer frisch holen.
+  // cockpit.js tauscht nach einem Formular `main` aus: immer frisch holen.
   const box = () => document.querySelector('[data-verbindungen]');
 
   document.addEventListener('lesen:verbinden', (e) => {
     e.preventDefault();
     load(e.detail);
   });
-  document.addEventListener('lesen:markierung', () => state && render());
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state?.open) close();
   });
@@ -113,7 +112,7 @@
       li.append(meta);
       if (hit.text) li.append(el('blockquote', 'lesen-quote', short(hit.text)));
       if (hit.linked) li.append(el('span', 'meta lesen-links-linked', 'Schon verknüpft'));
-      else {
+      else if (state.data.highlightId) {
         const b = el('button', 'btn quiet', 'Verknüpfen');
         b.type = 'button';
         b.addEventListener('click', () => connect(hit, kind, b));
@@ -128,16 +127,7 @@
     const s = state;
     button.disabled = true;
     try {
-      let id = s.req.highlightId ?? s.data.highlightId;
-      if (!id) {
-        // Auswahl ohne Markierung: erst markieren, dann verknüpfen.
-        const marked = await send('/aktion/lesen/markierung/neu', new URLSearchParams({ id: s.req.docId, ...s.req.anchor, csrf: csrf() }));
-        id = marked.highlight.id;
-        s.data.highlightId = id;
-        getSelection().removeAllRanges();
-        await refresh();
-        document.dispatchEvent(new CustomEvent('lesen:markierung', { detail: { action: '/aktion/lesen/markierung/neu', ...marked } }));
-      }
+      const id = s.data.highlightId;
       const fields = kind === 'note' ? { pfad: hit.path, abschnitt: hit.heading ?? '' } : { zu: hit.id };
       const data = await send('/aktion/lesen/verbinden', new URLSearchParams({ markierung: id, ...fields, csrf: csrf() }));
       toast(data.message, data.undo ? { action: { label: 'Rückgängig', run: () => unlink(data.undo) } } : {});
@@ -159,21 +149,6 @@
       if (state?.open && current === undo.fields.markierung) await load({ ...state.req, highlightId: current, anchor: null });
     } catch (err) {
       toast(err.message, { kind: 'error' });
-    }
-  }
-
-  /** Lesetext und Seitenleiste neu vom Server, damit die neue Markierung im Text steht (wie in lesen-doc.js). */
-  async function refresh() {
-    try {
-      const res = await fetch(location.href, { headers: { accept: 'text/html' }, credentials: 'same-origin' });
-      if (!res.ok) return;
-      const fresh = new DOMParser().parseFromString(await res.text(), 'text/html');
-      for (const sel of ['.lesen-text', '.lesen-side']) {
-        const next = fresh.querySelector(sel);
-        if (next) document.querySelector(sel)?.replaceWith(document.adoptNode(next));
-      }
-    } catch {
-      /* Die Verknüpfung kommt trotzdem; beim nächsten Laden steht die Markierung im Text. */
     }
   }
 })();

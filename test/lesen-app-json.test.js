@@ -18,7 +18,7 @@ const DAY = 24 * 60 * 60 * 1000;
  * `get` liest JSON mit dem Token, `act` schickt eine Aktion wie die App
  * (Formular, `Accept: application/json`, ohne Cookie und CSRF).
  */
-async function withApp(run, { embedder = () => null } = {}) {
+async function withApp(run) {
   const clock = { t: Date.now() };
   const store = createReadingStore({ path: ':memory:', now: () => clock.t });
   const tokens = createTokenStore({ logger: quiet });
@@ -26,7 +26,7 @@ async function withApp(run, { embedder = () => null } = {}) {
     cockpit: { week: async () => null },
     settings: createSettingsStore({ defaults: { tz: 'Europe/Berlin' }, logger: quiet }),
     tokens,
-    reading: readingRoutes({ store, logger: quiet, capture: async () => ({ path: 'Inbox/x.md', duplicate: false }), review: { now: () => clock.t, embedder } }),
+    reading: readingRoutes({ store, logger: quiet }),
     oidc: {},
     sessionSecret: 'x'.repeat(40),
     publicUrl: 'https://vault.test',
@@ -71,7 +71,7 @@ async function withApp(run, { embedder = () => null } = {}) {
 test('Lesen-JSON: nur mit Geräte-Token oder Sitzung, die HTML-Seiten bleiben beim Cookie', async () => {
   await withApp(async ({ raw, tokens }) => {
     const search = tokens.create('Suche', 'search').token;
-    for (const path of ['/api/lesen/eingang', '/api/lesen/stapel', '/api/lesen/doc?id=x', '/api/lesen/markiert', '/api/lesen/wiedersehen', '/api/lesen/wiedersehen.md']) {
+    for (const path of ['/api/lesen/eingang', '/api/lesen/stapel', '/api/lesen/doc?id=x']) {
       assert.equal((await raw(path, { token: null })).status, 401, path);
       assert.equal((await raw(path, { token: search })).status, 401, `${path}: nur Recht „App“`);
       assert.notEqual((await raw(path)).status, 401, path);
@@ -200,7 +200,7 @@ test('Lesetext als Blöcke: Überschriften, Listen, Zitat, Code, Bild, Tabelle; 
   }
 });
 
-test('Lesen-JSON Leseansicht: Blöcke und Markierungen stimmen mit dem Web überein, auch für neue Markierungen der App', async () => {
+test('Lesen-JSON Leseansicht: Blöcke und Markierungen stimmen mit dem Web überein', async () => {
   await withApp(async ({ get, act, store }) => {
     const content = sanitizeHtml(`<h2>Anfang &amp; Ende</h2>
 <p>Der Stapel <em>wächst  und
@@ -249,17 +249,6 @@ test('Lesen-JSON Leseansicht: Blöcke und Markierungen stimmen mit dem Web über
     assert.deepEqual([byId[existing.id].start, byId[existing.id].end, byId[existing.id].lost, byId[existing.id].note], [start, end, false, 'Wichtig']);
     assert.deepEqual([byId[lost.id].start, byId[lost.id].lost], [null, true], 'Stelle nicht mehr im Text');
 
-    // Die App markiert eine Auswahl über zwei Läufe (Link und Text danach) aus den Stellen der Blöcke.
-    const link = item.runs.find((r) => r.link);
-    const from = link.start;
-    const to = item.end;
-    const anchor = anchorAt(text, from, to);
-    const made = await act('/aktion/lesen/markierung/neu', { id: doc.id, quote: anchor.quote, prefix: anchor.prefix, suffix: anchor.suffix, start: String(from), cid: 'app-1' });
-    assert.equal(made.status, 200);
-    const again = (await get(`/api/lesen/doc?id=${doc.id}`)).body;
-    assert.deepEqual(again.ranges.find((r) => r.id === made.body.highlight.id), { id: made.body.highlight.id, start: from, end: to, note: null });
-    assert.equal(text.slice(from, to), 'Punkt mit 😀 Emoji');
-
     // Ohne Lesetext: der Anriss als Absatz, Markierungen ohne Stelle.
     const bare = store.addDocument({ url: 'https://blatt.test/b', title: 'Leer', excerpt: 'Nur ein Anriss.' }).doc;
     const empty = (await get(`/api/lesen/doc?id=${bare.id}`)).body;
@@ -267,50 +256,4 @@ test('Lesen-JSON Leseansicht: Blöcke und Markierungen stimmen mit dem Web über
     store.setStatus(bare.id, 'weg');
     assert.deepEqual((await get(`/api/lesen/doc?id=${bare.id}`)).body.decisions, { fertig: false, vault: false, zurueck: true });
   });
-});
-
-test('Lesen-JSON Markiert und Wiedersehen: Filter, fällige Karten, Woche mit Häufungen und Export', async () => {
-  const embedder = () => ({ model: 'm', embed: async (texts) => texts.map(() => Float32Array.from([1, 0])) });
-  await withApp(
-    async ({ get, act, raw, store, clock }) => {
-      const a = store.addDocument({ url: 'https://a.test/1', title: 'Erster', site: 'A', topics: ['Lernen'] }).doc;
-      const b = store.addDocument({ url: 'https://b.test/2', title: 'Zweiter', site: 'B' }).doc;
-      const h1 = store.addHighlight({ doc_id: a.id, quote: 'Zitat eins', note: 'Notiz' });
-      const h2 = store.addHighlight({ doc_id: b.id, quote: 'Zitat zwei' });
-
-      let { body } = await get('/api/lesen/markiert');
-      assert.deepEqual(body.facets, { sites: ['A', 'B'], topics: ['Lernen'] });
-      assert.deepEqual(body.items.map((h) => h.id).sort(), [h1.id, h2.id].sort());
-      ({ body } = await get('/api/lesen/markiert?quelle=A'));
-      assert.deepEqual(body.filter, { quelle: 'A', thema: null });
-      assert.deepEqual(body.items.map((h) => [h.id, h.quote, h.note, h.docTitle, h.docSite, h.docTopics]), [[h1.id, 'Zitat eins', 'Notiz', 'Erster', 'A', ['Lernen']]]);
-
-      ({ body } = await get('/api/lesen/wiedersehen'));
-      assert.deepEqual([body.cards.length, body.seen, body.left, body.later, body.limit, body.maxBox, body.canCapture], [0, 0, 0, 0, 20, 5, true]);
-      assert.deepEqual(body.week.stats, { highlights: 2, texts: 2, topics: 2 });
-      assert.deepEqual(body.week.topics, [{ label: 'B', count: 1 }, { label: 'Lernen', count: 1 }]);
-      assert.equal(body.week.clusters.length, 1);
-      assert.deepEqual(body.week.clusters[0].ids.sort(), [h1.id, h2.id].sort());
-      assert.match(body.week.export, /^\/api\/lesen\/wiedersehen\.md\?woche=\d{4}-W\d\d$/);
-      assert.ok(body.week.prev.id < body.week.id && body.week.next.id > body.week.id);
-      assert.equal(body.week.prev.week, Number(body.week.prev.id.slice(6)));
-      const md = await raw(body.week.export);
-      assert.equal(md.status, 200);
-      assert.match(await md.text(), /^# Markierungen KW \d+/);
-
-      clock.t += DAY + 1000;
-      ({ body } = await get('/api/lesen/wiedersehen'));
-      assert.deepEqual([body.cards.length, body.left, body.total], [2, 2, 2]);
-      assert.deepEqual([body.cards[0].box, typeof body.cards[0].dueAt], [1, 'string']);
-      const kept = await act('/aktion/lesen/wiedersehen', { id: body.cards[0].id, ziel: 'behalten' });
-      assert.equal(kept.body.undo.action, '/aktion/lesen/wiedersehen/zurueck');
-      ({ body } = await get('/api/lesen/wiedersehen'));
-      assert.deepEqual([body.seen, body.left, body.total, body.cards.length], [1, 1, 2, 1]);
-
-      ({ body } = await get('/api/lesen/wiedersehen?woche=2020-W01'));
-      assert.deepEqual([body.week.id, body.week.prev.id, body.week.next.id], ['2020-W01', '2019-W52', '2020-W02']);
-      assert.deepEqual([body.week.stats.highlights, body.week.topics, body.week.clusters, body.week.export], [0, [], [], null]);
-    },
-    { embedder },
-  );
 });

@@ -1323,7 +1323,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
    * steht nur, welche davon es in dieser Installation gibt. Planen (ohne Zunder),
    * Ingest, Fragen und Zustand sind eigene Routen und fehlen sonst.
    */
-  const PALETTE_PAGES = ['/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/einstellungen', '/zustand'];
+  const PALETTE_PAGES = ['/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/einstellungen', '/zustand'];
   ROUTES.add('/api/palette');
 
   return {

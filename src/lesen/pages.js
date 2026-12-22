@@ -12,10 +12,9 @@ import { hidden, flashToast } from '../web/render.js';
  * Unternavigation unter der Kopfzeile: drei Reiter für den Ablauf eines Textes
  * (Weiter · Eingang · Stapel), der Rest unter „Mehr“ (ein `<details>`,
  * geht ohne JavaScript). Steht man auf einer Seite aus „Mehr“, trägt der Knopf
- * ihren Namen (auf dem iPhone bleibt es bei „Mehr“, hervorgehoben: Für lange
- * Namen wie „Wiedersehen“ reicht der Platz neben den Reitern nicht). Auf breiten Bildschirmen stehen die Einträge aus „Mehr“ als
- * eigene Reiter daneben, in Gruppen mit Trennstrich (Verarbeiten · Behalten ·
- * Feeds), und das Menü fällt weg (CSS, `.subnav-weit`).
+ * ihren Namen (auf dem iPhone bleibt es bei „Mehr“, hervorgehoben:
+ * Dort ist wenig Platz neben den Reitern). Auf breiten Bildschirmen stehen die Einträge aus „Mehr“ als
+ * eigene Reiter daneben, in Gruppen mit Trennstrich (Verarbeiten · Feeds), und das Menü fällt weg (CSS, `.subnav-weit`).
  * Wissen und Fragen stehen unter „Suche“ (`searchNav` in src/web/layout.js).
  */
 const MAIN = [
@@ -25,8 +24,6 @@ const MAIN = [
 ];
 const INGEST = ['ingest', '/lesen/ingest', 'Ingest', 'Entwürfe fürs Wiki abhaken', 'verarbeiten'];
 const MORE = [
-  ['markiert', '/lesen/markiert', 'Markiert', 'Alle Markierungen nach Quelle und Thema', 'behalten'],
-  ['wiedersehen', '/lesen/wiedersehen', 'Wiedersehen', 'Markierungen wiederholen', 'behalten'],
   ['feeds', '/lesen/feeds', 'Feeds', 'Abos verwalten', 'feeds'],
 ];
 
