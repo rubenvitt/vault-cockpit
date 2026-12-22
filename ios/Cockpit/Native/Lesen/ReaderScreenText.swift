@@ -5,7 +5,7 @@ import UIKit
 // MARK: Anzeige und Lesetext
 
 /// Ordnet den angezeigten Text (Kopf, Blöcke mit Listenmarken und Zeilenenden, alles UTF-16 wie
-/// `NSRange`) dem Lesetext zu, in dem Anker und Markierungen zählen. Je Block steht fest, wo sein
+/// `NSRange`) dem Lesetext zu, in dem die Lesestelle zählt. Je Block steht fest, wo sein
 /// Absatz und wo seine Läufe in der Anzeige beginnen; innerhalb der Läufe rechnet `ReaderBlock`.
 struct ReaderDisplayMap: Equatable {
     let blocks: [ReaderBlock]
@@ -33,65 +33,23 @@ struct ReaderDisplayMap: Equatable {
         return low
     }
 
-    /// Stelle im Lesetext zu einer Stelle der Anzeige. Anfang einer Auswahl (`isEnd` false) in
-    /// Marke oder Zeilenende nimmt den Anfang des Blocks bzw. des nächsten, ein Ende das Ende des
-    /// Blocks bzw. des vorigen. nil im Kopf.
-    func documentOffset(atDisplay display: Int, isEnd: Bool) -> Int? {
+    /// Stelle im Lesetext zu einer Stelle der Anzeige. Marke oder Zeilenende nimmt den Anfang des
+    /// Blocks bzw. des nächsten. nil im Kopf.
+    func documentOffset(atDisplay display: Int) -> Int? {
         guard let index = blockIndex(atDisplay: display) else { return nil }
         let local = display - textStarts[index]
-        if local <= 0 {
-            if isEnd, index > 0 { return end(of: index - 1) }
-            return blocks[index].documentOffset(atDisplay: 0, preferNext: true)
+        if local > 0, local >= lengths[index], index + 1 < blocks.count {
+            return blocks[index + 1].documentOffset(atDisplay: 0)
         }
-        if local >= lengths[index] {
-            if !isEnd, index + 1 < blocks.count { return blocks[index + 1].documentOffset(atDisplay: 0, preferNext: true) }
-            return end(of: index)
-        }
-        return blocks[index].documentOffset(atDisplay: local, preferNext: !isEnd)
-    }
-
-    private func end(of index: Int) -> Int {
-        blocks[index].documentOffset(atDisplay: lengths[index], preferNext: false)
-    }
-
-    /// Bereich im Lesetext zu einer Auswahl der Anzeige; nil, wenn sie nur im Kopf liegt oder leer ist.
-    func documentRange(forDisplay range: NSRange) -> Range<Int>? {
-        let upperDisplay = range.location + range.length
-        guard range.length > 0, upperDisplay > textStart else { return nil }
-        guard let lower = documentOffset(atDisplay: max(range.location, textStart), isEnd: false),
-              let upper = documentOffset(atDisplay: upperDisplay, isEnd: true),
-              lower < upper
-        else { return nil }
-        return lower..<upper
-    }
-
-    /// Stücke der Anzeige, die ein Bereich des Lesetexts abdeckt (je Block eins), zum Malen.
-    func displaySegments(for range: Range<Int>) -> [NSRange] {
-        guard !range.isEmpty, !blocks.isEmpty else { return [] }
-        // Erster Block, der hinter dem Anfang endet (die Blöcke sind nach `start` geordnet).
-        var low = 0
-        var high = blocks.count
-        while low < high {
-            let mid = (low + high) / 2
-            if blocks[mid].end <= range.lowerBound { low = mid + 1 } else { high = mid }
-        }
-        var out: [NSRange] = []
-        var index = low
-        while index < blocks.count, blocks[index].start < range.upperBound {
-            if let local = blocks[index].displayRange(for: range) {
-                out.append(NSRange(location: textStarts[index] + local.lowerBound, length: local.count))
-            }
-            index += 1
-        }
-        return out
+        return blocks[index].documentOffset(atDisplay: min(max(0, local), lengths[index]))
     }
 
     /// Stelle der Anzeige zu einer Stelle im Lesetext (zum Hinscrollen); zwischen Blöcken der
     /// Anfang des nächsten, hinter dem letzten das Ende.
     func displayLocation(forDocument offset: Int) -> Int {
-        guard let index = ReaderText.blockIndex(containing: offset, in: blocks) else { return length }
+        guard let index = ReaderBlock.index(containing: offset, in: blocks) else { return length }
         let block = blocks[index]
-        let local = block.displayOffset(atDocument: max(offset, block.start), preferNext: true) ?? 0
+        let local = block.displayOffset(atDocument: max(offset, block.start)) ?? 0
         return textStarts[index] + local
     }
 }
@@ -131,16 +89,10 @@ enum ReaderPalette {
     static let text2 = UIColor(light: 0x5F5A52, dark: 0xAAA398)
     static let text3 = UIColor(light: 0x8B857B, dark: 0x7C766C)
     static let sunk = UIColor(light: 0xEFEBE4, dark: 0x0E0D0C)
-    static let warn = UIColor(light: 0xB45309, dark: 0xFBBF24)
     static let accent = UIColor.cockpitAccent
-    /// `mark.hl`: #facc15 zu 38 %, wartende zu 22 %, angetippte kräftiger.
-    static let mark = UIColor(red: 0.980, green: 0.800, blue: 0.082, alpha: 0.38)
-    static let markPending = UIColor(red: 0.980, green: 0.800, blue: 0.082, alpha: 0.22)
-    static let markFocus = UIColor(red: 0.980, green: 0.800, blue: 0.082, alpha: 0.68)
 }
 
-/// Was die Textansicht zeigt; ändert es sich, wird der Text neu gesetzt (Markierungen nicht:
-/// die malt sie über den gesetzten Text).
+/// Was die Textansicht zeigt; ändert es sich, wird der Text neu gesetzt.
 struct ReaderDocument: Equatable {
     let docID: String
     let title: String
@@ -443,12 +395,7 @@ final class ReaderImageLoader {
 
 // MARK: Textansicht
 
-/// Kommandos der Auswahl (Leiste unten und Menü an der Auswahl).
-enum ReaderCommand: Equatable {
-    case mark, note, connect, inbox, delete
-}
-
-/// Gewünschter Sprung im Text (Lesestelle, Markierung, „Weiterlesen“); jede Anfrage einmal.
+/// Gewünschter Sprung im Text (Lesestelle, „Weiterlesen“); jede Anfrage einmal.
 struct ReaderScrollRequest: Equatable {
     let id = UUID()
     let offset: Int
@@ -457,21 +404,13 @@ struct ReaderScrollRequest: Equatable {
 
 /// Was die Textansicht meldet.
 struct ReaderTextActions {
-    /// Auswahl im Lesetext (UTF-16), nil = keine.
-    var select: @MainActor (Range<Int>?) -> Void
-    /// Markierung angetippt (ohne Auswahl).
-    var tapMark: @MainActor (String) -> Void
-    /// Tipp auf Text ohne Markierung.
-    var tapText: @MainActor () -> Void
     /// Vom Finger gescrollt: Anteil bis zum unteren Rand und erster sichtbarer Block.
     var scrolled: @MainActor (Double, Int?) -> Void
     /// Link angetippt (auch „Original“).
     var open: @MainActor (URL) -> Void
-    /// Kommando aus dem Menü an der Auswahl.
-    var command: @MainActor (ReaderCommand, Range<Int>) -> Void
 }
 
-/// `UITextView` mit TextKit 1 (feste Geometrie für Fortschritt, Sprünge und Antippen), das nach
+/// `UITextView` mit TextKit 1 (feste Geometrie für Fortschritt und Sprünge), das nach
 /// jedem Layout Bescheid gibt.
 final class ReaderUITextView: UITextView {
     var onLayout: (@MainActor () -> Void)?
@@ -485,17 +424,11 @@ final class ReaderUITextView: UITextView {
 }
 
 /// Der ganze Lesetext in einer Textansicht: auswählbar, nicht bearbeitbar. Auswahl über Absätze
-/// hinweg, Markierungen als Hintergrund (mit Notiz gepunktet unterstrichen, wartende gestrichelt),
-/// Bilder als Anhang, Fortschritt aus der Scrollposition.
+/// hinweg, Bilder als Anhang, Fortschritt aus der Scrollposition.
 @MainActor
 struct ReaderTextView: UIViewRepresentable {
     let document: ReaderDocument
-    let ranges: [HighlightRange]
-    let focusedMark: String?
     let scrollRequest: ReaderScrollRequest?
-    /// Zählt hoch, wenn die Auswahl weg soll (nach einem Kommando).
-    let clearSelection: Int
-    let canMark: Bool
     /// Höhe der schwebenden Leiste unten (ohne den Rand des Geräts), damit das Textende frei bleibt.
     let bottomBar: CGFloat
     let images: ReaderImageLoader
@@ -531,13 +464,6 @@ struct ReaderTextView: UIViewRepresentable {
             .underlineColor: ReaderPalette.accent.withAlphaComponent(0.4),
         ]
         view.delegate = context.coordinator
-        context.coordinator.textView = view
-
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
-        tap.cancelsTouchesInView = false
-        tap.delegate = context.coordinator
-        view.addGestureRecognizer(tap)
-
         view.onLayout = { [weak coordinator = context.coordinator, weak view] in
             guard let coordinator, let view else { return }
             coordinator.didLayout(view)
@@ -548,18 +474,8 @@ struct ReaderTextView: UIViewRepresentable {
     func updateUIView(_ view: ReaderUITextView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
-        // Ohne Lesetext (nur Anriss) gibt es nichts zu markieren.
-        view.accessibilityHint = canMark ? "Text auswählen, um zu markieren, eine Notiz anzulegen oder zu verbinden." : nil
         if coordinator.document != document {
             coordinator.rebuild(view, document)
-        }
-        let focus = focusedMark
-        if coordinator.ranges != ranges || coordinator.focused != focus {
-            coordinator.paint(view, ranges, focus: focus)
-        }
-        if clearSelection != coordinator.clearSelection {
-            coordinator.clearSelection = clearSelection
-            coordinator.dropSelection(view)
         }
         if coordinator.bottomBar != bottomBar {
             coordinator.bottomBar = bottomBar
@@ -580,28 +496,17 @@ struct ReaderTextView: UIViewRepresentable {
     // MARK: Coordinator
 
     @MainActor
-    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ReaderTextView
-        weak var textView: ReaderUITextView?
 
         private(set) var document: ReaderDocument?
         private(set) var map = ReaderDisplayMap.empty
-        /// Gesetzter Text ohne Markierungen, um gemalte Stellen zurückzusetzen.
-        private var base = NSAttributedString(string: "")
-        private(set) var ranges: [HighlightRange] = []
-        private(set) var focused: String?
-        private var painted: [NSRange] = []
-        /// Gemalte Stücke je Markierung, für das Antippen.
-        private var marks: [(range: NSRange, id: String)] = []
         private var imageSlots: [(attachment: ReaderImageAttachment, location: Int)] = []
         private var imageTasks: [Task<Void, Never>] = []
 
-        var clearSelection = 0
         var bottomBar: CGFloat = 0
         var lastRequest: UUID?
         var pending: ReaderScrollRequest?
-        /// Eigene Änderungen an Text oder Auswahl melden keine Auswahl.
-        private var applying = false
         private var lastWidth: CGFloat = 0
         private var lastProgress = -1.0
         private var lastBlock: Int?
@@ -610,72 +515,20 @@ struct ReaderTextView: UIViewRepresentable {
             self.parent = parent
         }
 
-        // MARK: Setzen und Malen
+        // MARK: Setzen
 
         /// Setzt den Text neu (Dokument, Schrift, Dynamic Type) und bleibt an der Stelle im Lesetext.
         func rebuild(_ view: ReaderUITextView, _ document: ReaderDocument) {
             let keep = self.document == nil ? nil : topDocumentOffset(view)
             let build = ReaderTypesetter(level: document.level, sans: document.sans, typeSize: document.typeSize).build(document)
-            applying = true
             view.attributedText = build.text
-            applying = false
-            base = build.text
             map = build.map
             imageSlots = build.images
-            painted = []
-            marks = []
-            ranges = []
-            focused = nil
             self.document = document
             if let keep, pending == nil {
                 pending = ReaderScrollRequest(offset: keep)
             }
-            // Der neue Text hat keine Auswahl mehr; gemeldet nach dem laufenden Update.
-            let report = parent.actions.select
-            Task { report(nil) }
             loadImages(view)
-        }
-
-        /// Malt die Markierungen: erst die alten Stellen zurück auf den gesetzten Text, dann neu.
-        func paint(_ view: ReaderUITextView, _ ranges: [HighlightRange], focus: String?) {
-            let storage = view.textStorage
-            storage.beginEditing()
-            for range in painted where NSMaxRange(range) <= base.length && NSMaxRange(range) <= storage.length {
-                base.enumerateAttributes(in: range, options: []) { attributes, sub, _ in
-                    storage.setAttributes(attributes, range: sub)
-                }
-            }
-            painted = []
-            marks = []
-            for mark in ranges {
-                var attributes: [NSAttributedString.Key: Any] = [
-                    .backgroundColor: mark.id == focus ? ReaderPalette.markFocus : mark.isPending ? ReaderPalette.markPending : ReaderPalette.mark,
-                ]
-                if mark.isPending {
-                    attributes[.underlineStyle] = NSUnderlineStyle.single.union(.patternDash).rawValue
-                    attributes[.underlineColor] = ReaderPalette.warn
-                } else if let note = mark.note, !note.isEmpty {
-                    attributes[.underlineStyle] = NSUnderlineStyle.thick.union(.patternDot).rawValue
-                    attributes[.underlineColor] = ReaderPalette.accent
-                }
-                for segment in map.displaySegments(for: mark.range) where NSMaxRange(segment) <= storage.length {
-                    storage.addAttributes(attributes, range: segment)
-                    painted.append(segment)
-                    marks.append((segment, mark.id))
-                }
-            }
-            storage.endEditing()
-            self.ranges = ranges
-            focused = focus
-        }
-
-        func dropSelection(_ view: ReaderUITextView) {
-            guard view.selectedRange.length > 0 else { return }
-            let offset = view.contentOffset
-            applying = true
-            view.selectedTextRange = nil
-            applying = false
-            view.setContentOffset(offset, animated: false)
         }
 
         // MARK: Layout und Sprünge
@@ -748,7 +601,7 @@ struct ReaderTextView: UIViewRepresentable {
             guard view.textStorage.length > 0, view.bounds.width > 0 else { return nil }
             let location = topDisplayLocation(view)
             guard location >= map.textStart else { return nil }
-            return map.documentOffset(atDisplay: location, isEnd: false)
+            return map.documentOffset(atDisplay: location)
         }
 
         // MARK: Bilder
@@ -808,60 +661,12 @@ struct ReaderTextView: UIViewRepresentable {
             parent.actions.scrolled(progress, block)
         }
 
-        // MARK: Auswahl und Antippen
-
-        func textViewDidChangeSelection(_ textView: UITextView) {
-            guard !applying else { return }
-            let range = textView.selectedRange
-            parent.actions.select(range.length > 0 ? map.documentRange(forDisplay: range) : nil)
-        }
-
-        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            guard parent.canMark, let selection = map.documentRange(forDisplay: range) else { return nil }
-            let command = parent.actions.command
-            let items: [(String, String, ReaderCommand)] = [
-                ("Markieren", "highlighter", .mark),
-                ("Notiz", "note.text", .note),
-                ("Verbinden", "point.3.connected.trianglepath.dotted", .connect),
-                ("In Inbox", "tray.and.arrow.down", .inbox),
-            ]
-            let own = items.map { title, image, kind in
-                UIAction(title: title, image: UIImage(systemName: image)) { _ in command(kind, selection) }
-            }
-            return UIMenu(children: [UIMenu(title: "", options: .displayInline, children: own)] + suggestedActions)
-        }
+        // MARK: Links
 
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
             guard case .link(let url) = textItem.content else { return defaultAction }
             let open = parent.actions.open
             return UIAction { _ in open(url) }
-        }
-
-        @objc func tapped(_ gesture: UITapGestureRecognizer) {
-            guard gesture.state == .ended, let view = textView else { return }
-            // Ein Tipp bei Auswahl hebt sie auf; das macht die Textansicht selbst.
-            guard view.selectedRange.length == 0 else { return }
-            if let index = characterIndex(view, at: gesture.location(in: view)),
-               let hit = marks.first(where: { NSLocationInRange(index, $0.range) }) {
-                parent.actions.tapMark(hit.id)
-            } else {
-                parent.actions.tapText()
-            }
-        }
-
-        /// Zeichen unter dem Finger, nur wenn der Finger wirklich auf ihm liegt.
-        private func characterIndex(_ view: UITextView, at point: CGPoint) -> Int? {
-            guard view.textStorage.length > 0 else { return nil }
-            let inner = CGPoint(x: point.x - view.textContainerInset.left, y: point.y - view.textContainerInset.top)
-            let layout = view.layoutManager
-            let glyph = layout.glyphIndex(for: inner, in: view.textContainer)
-            let rect = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: view.textContainer)
-            guard rect.insetBy(dx: -6, dy: -6).contains(inner) else { return nil }
-            return layout.characterIndexForGlyph(at: glyph)
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            true
         }
     }
 }

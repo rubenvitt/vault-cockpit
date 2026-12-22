@@ -25,28 +25,11 @@ struct PageSheet: Identifiable, Equatable {
     let root: PageRoute
 }
 
-/// Anmeldestand der App: Login, Abmelden, Reiter, Wunsch nach dem Player.
+/// Anmeldestand der App: Login, Abmelden, Reiter.
 @MainActor
 @Observable
 final class AppModel {
     enum Phase { case loggedOut, loggedIn }
-
-    /// Wunsch der Seite `/lesen/hoeren`, den nativen Player zu öffnen.
-    struct ListenRequest: Identifiable {
-        let id = UUID()
-        let minutes: Int
-    }
-
-    /// Wunsch der Seite `/lesen/folgen`, eine fertige Folge im nativen Player abzuspielen.
-    struct EpisodeRequest: Identifiable {
-        let id = UUID()
-        let episodeID: String
-        let title: String
-        let kind: String
-        /// Laut Server, 0 = unbekannt.
-        var seconds: Double = 0
-        var bytes: Int = 0
-    }
 
     let config: AppConfiguration
     private let keychain: KeychainStore
@@ -60,38 +43,16 @@ final class AppModel {
     var notice: String?
     /// Pfad, den die App nach dem nächsten Login öffnet (dort, wo die Sitzung ablief).
     var startPath = "/"
-    /// Wunsch nach „Unterwegs hören“; startet den Player (`nowPlaying`) und zeigt ihn groß.
-    var listening: ListenRequest? {
-        didSet { if let listening { play(listening) } }
-    }
-    /// Wunsch nach einer Folge; startet den Player (`nowPlaying`) und zeigt ihn groß.
-    var episode: EpisodeRequest? {
-        didSet { if let episode { play(episode) } }
-    }
-    /// Was spielt oder angehalten bereitliegt. Bleibt, wenn man den großen Player schließt, und
-    /// steht als Zubehör der Tableiste (`NowPlayingAccessory`), bis man ihn beendet (`closePlayer()`).
-    private(set) var nowPlaying: NowPlaying?
-    /// Großer Player als Blatt über allem.
-    var showsPlayer = false
-    /// Baut die Player; Tests setzen eigene ein, damit kein Ton und kein Netz anläuft.
-    @ObservationIgnored var players = PlayerFactory.live
-
     /// Gewählter Reiter; die App beginnt mit dem Blatt.
     var tab: AppTab = .today
     /// Stapel des Reiters „Heute“ (Bögen).
     var todayPath: [TodayDestination] = []
     /// Bereich des Reiters „Lesen“.
     var readingSection: LesenSection = .eingang
-    /// Stapel des Reiters „Lesen“ (Leseansicht, Neue Folge, Prüfansicht).
+    /// Stapel des Reiters „Lesen“ (Leseansicht, Prüfansicht).
     var libraryPath: [ReadingRoute] = []
-    /// Woche für „Wiedersehen“ (`/lesen/wiedersehen?woche=`), nil = laufende Woche.
-    var reviewWeek: String?
-    /// Filter für „Markiert“ (`/lesen/markiert?quelle=&thema=`).
-    var highlightQuery = HighlightQuery()
     /// Auswahl für „Wissen“ (`/wissen?q=&art=&status=&lesen=1`).
     var wissenQuery = WissenQuery()
-    /// Zeitfenster für „Neue Folge“ (`/lesen/folgen/neu?zeit=`), nil = 30 Min.
-    var newEpisodeZeit: Int?
     /// Blatt „Hinzufügen“ (Adresse oder PDF) über allen Reitern.
     var showsAdd = false
     /// Notiz, Graph, Suche, Zustand oder Einstellungen als Blatt, mit eigenem Stapel.
@@ -110,54 +71,12 @@ final class AppModel {
         phase = token == nil ? .loggedOut : .loggedIn
         if let token { startCockpit(token: token) }
         #if DEBUG
-        // Player ohne Anmeldung im Simulator vorführen (`-PlayerDemo`, siehe ios/README.md).
-        // Im `init` läuft `didSet` nicht, deshalb ausdrücklich.
         // Simulator gegen einen lokalen Server: `-DeviceToken vct_…`, dort fehlt die Keychain-Gruppe.
         if token == nil, let token = UserDefaults.standard.string(forKey: "DeviceToken") {
             phase = .loggedIn
             startCockpit(token: token)
         }
-        if DemoListenService.isRequested { play(ListenRequest(minutes: 15)) }
         #endif
-    }
-
-    // MARK: Player
-
-    /// „Unterwegs hören“: Läuft dasselbe Zeitfenster schon, nur den großen Player zeigen.
-    private func play(_ request: ListenRequest) {
-        if case .listening(let player) = nowPlaying, player.minutes == request.minutes {
-            showsPlayer = true
-            return
-        }
-        let player = players.listening(request.minutes)
-        player.onUnauthorized = { [weak self] in self?.apiUnauthorized() }
-        replacePlayer(with: .listening(player))
-        Task { await player.start() }
-    }
-
-    /// Folge: Ist es dieselbe, nur den großen Player zeigen (er spielt weiter oder steht auf Pause).
-    private func play(_ request: EpisodeRequest) {
-        if case .episode(let player) = nowPlaying, player.id == request.episodeID {
-            showsPlayer = true
-            return
-        }
-        let player = players.episode(request)
-        replacePlayer(with: .episode(player))
-        Task { await player.start() }
-    }
-
-    /// Immer nur ein Player: Der alte hält an und meldet sich beim System ab.
-    private func replacePlayer(with next: NowPlaying) {
-        nowPlaying?.close()
-        nowPlaying = next
-        showsPlayer = true
-    }
-
-    /// Wiedergabe beenden (× in der Leiste, „Beenden“ im großen Player, Abmelden).
-    func closePlayer() {
-        nowPlaying?.close()
-        nowPlaying = nil
-        showsPlayer = false
     }
 
     /// Adresse eines Pfads auf dem Server, z. B. `/lesen`.
@@ -183,8 +102,8 @@ final class AppModel {
             do {
                 try keychain.save(token: result.token.token)
             } catch {
-                // Die Bildschirme laufen auch so (Token aus der Antwort); Share Extension und Player
-                // brauchen ihn aus der Keychain. Im Simulator ohne Signieren fehlt die Keychain-Gruppe (-34018).
+                // Die Bildschirme laufen auch so (Token aus der Antwort); die Share Extension
+                // braucht ihn aus der Keychain. Im Simulator ohne Signieren fehlt die Keychain-Gruppe (-34018).
                 log.error("Geräte-Token nicht gespeichert: \(error.localizedDescription, privacy: .public)")
             }
             // Die nativen Bildschirme nehmen den Token aus der Antwort, auch wenn die Keychain fehlt.
@@ -224,6 +143,7 @@ final class AppModel {
         session.context.openURL = { [weak self] url in self?.open(url: url) }
         session.context.openPath = { [weak self] path in self?.open(path: path) }
         session.ingest.onReview = { [weak self] id in self?.open(reading: .ingestReview(id: id)) }
+        session.reading.adoptPlayerProgress(from: config.appGroup.isEmpty ? .standard : UserDefaults(suiteName: config.appGroup) ?? .standard)
         session.start()
         cockpit = session
     }
@@ -237,13 +157,10 @@ final class AppModel {
     }
 
     /// Link auf eine Seite des Lesens: Bereich wählen und laden, Leseansicht oder
-    /// „Neue Folge“ auf den Stapel legen, „Hinzufügen“ als Blatt, „Unterwegs hören“ im nativen Player.
+    /// Prüfansicht auf den Stapel legen, „Hinzufügen“ als Blatt.
     func open(reading route: ReadingRoute) {
         closePageSheet()
         switch route {
-        case .listen(let zeit):
-            // Der Player liegt über allen Reitern; der Reiter bleibt.
-            listening = ListenRequest(minutes: zeit ?? 15)
         case .weiter:
             show(.weiter)
             if let cockpit { Task { await cockpit.weiter.refresh() } }
@@ -253,14 +170,6 @@ final class AppModel {
         case .stack(let query):
             show(.stapel)
             if let cockpit { Task { await cockpit.stack.load(query) } }
-        case .highlights(let query):
-            highlightQuery = query
-            show(.markiert)
-        case .review(let week):
-            reviewWeek = week
-            show(.wiedersehen)
-        case .episodes:
-            show(.folgen)
         case .ingest:
             // Lädt beim Erscheinen (`IngestScreen`).
             show(.ingest)
@@ -268,8 +177,7 @@ final class AppModel {
             // Gespeichertes landet im Eingang; aus Heute heraus dorthin.
             if tab != .reading { show(.eingang) }
             showsAdd = true
-        case .reader, .newEpisode, .ingestReview:
-            if case .newEpisode(let zeit) = route { newEpisodeZeit = zeit }
+        case .reader, .ingestReview:
             // Aus dem Lesen heraus obendrauf (zurück führt dorthin), aus Heute frisch.
             if tab == .reading {
                 if libraryPath.last != route { libraryPath.append(route) }
@@ -346,7 +254,6 @@ final class AppModel {
         guard let cockpit else { return }
         open(.today())
         guard cockpit.dictation.recording == nil else { return }
-        if nowPlaying?.isPlaying == true { nowPlaying?.toggle() }
         await cockpit.dictation.toggle()
     }
 
@@ -385,19 +292,6 @@ final class AppModel {
         }
     }
 
-    /// Fortschritt und Markierungen aus „Unterwegs hören“, die ohne Netz liegen blieben, auch ohne
-    /// offenen Player nachsenden (Start, Vordergrund). Läuft einer, sendet er seinen Puffer selbst.
-    func sendPendingListening() async {
-        if case .listening(let player) = nowPlaying {
-            await player.flush()
-            return
-        }
-        // Ein Player nur zum Senden: Er startet nicht, spielt also nichts und meldet sich nirgends an.
-        let sender = players.listening(15)
-        sender.onUnauthorized = { [weak self] in self?.apiUnauthorized() }
-        await sender.flush()
-    }
-
     /// Geräte-Token auf dem Server widerrufen, dann Website-Daten (Cookies, Service Worker und
     /// Offline-Puffer früherer Versionen mit Web-Hülle) und Token löschen. Ohne Netz wird
     /// trotzdem lokal gelöscht, mit Hinweis.
@@ -421,7 +315,6 @@ final class AppModel {
         // Gespeicherte Stände gehören zum Konto. Der Puffer der Schnelleingabe bleibt und geht nach dem nächsten Login raus.
         cockpit?.stop()
         cockpit = nil
-        closePlayer()
         SnapshotStore.applicationSupport().removeAll()
         GlanceLoader.snapshots(appGroup: config.appGroup)?.removeAll()
         WidgetCenter.shared.reloadAllTimelines()
@@ -429,10 +322,7 @@ final class AppModel {
         todayPath = []
         readingSection = .eingang
         libraryPath = []
-        reviewWeek = nil
-        highlightQuery = HighlightQuery()
         wissenQuery = WissenQuery()
-        newEpisodeZeit = nil
         showsAdd = false
         closePageSheet()
         startPath = "/"

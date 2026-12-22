@@ -282,7 +282,7 @@ public struct ReadingInboxModel: Decodable, Equatable, Sendable {
 
 // MARK: Stapel
 
-/// Dokument auf dem Stapel mit Restzeit (`stackItemJson`); bei „Neue Folge“ mit `chars`.
+/// Dokument auf dem Stapel mit Restzeit (`stackItemJson`).
 @dynamicMemberLookup
 public struct StackItem: Decodable, Equatable, Identifiable, Sendable {
     public var doc: ReadingDoc
@@ -290,8 +290,6 @@ public struct StackItem: Decodable, Equatable, Identifiable, Sendable {
     public let remaining: Int?
     /// Angefangen („Weiterlesen“).
     public let started: Bool
-    /// Zeichen fürs Vorlesen (nur „Neue Folge“; 0 = schon gehört, kostet nichts).
-    public let chars: Int?
     /// Stand des Ingest-Entwurfs (`bereit`, `entwirft` …), nil ohne Entwurf oder ohne Ingest.
     public var ingest: String?
 
@@ -308,14 +306,13 @@ public struct StackItem: Decodable, Equatable, Identifiable, Sendable {
         return CockpitFormat.meta(parts)
     }
 
-    enum CodingKeys: String, CodingKey { case remaining, started, chars, ingest }
+    enum CodingKeys: String, CodingKey { case remaining, started, ingest }
 
     public init(from decoder: Decoder) throws {
         doc = try ReadingDoc(from: decoder)
         let c = try decoder.container(keyedBy: CodingKeys.self)
         remaining = try c.decodeIfPresent(Int.self, forKey: .remaining)
         started = try c.decodeIfPresent(Bool.self, forKey: .started) ?? doc.isStarted
-        chars = try c.decodeIfPresent(Int.self, forKey: .chars)
         ingest = try? c.decodeIfPresent(String.self, forKey: .ingest)
     }
 }
@@ -351,16 +348,11 @@ public struct ReadingStackModel: Decodable, Equatable, Sendable {
     public let window: StackWindow?
     /// „Im Vault ablegen“ geht.
     public let vault: Bool
-    /// Folgen sind eingerichtet („Folge erzeugen“).
-    public let episodes: Bool
-    /// Zeitfenster für „Unterwegs hören“ und „Folge erzeugen“.
-    public let listenZeit: Int
-    public let episodeZeit: Int
     /// Ingest ist eingerichtet (dann trägt jeder Eintrag `ingest`); fehlt bei älteren Servern.
     public let ingest: Bool?
     /// Claude ist angebunden: „Ingest entwerfen“ geht.
     public let ingestAvailable: Bool?
-    /// Gelesen oder gehört, wartet unter „Weiter“ auf die Entscheidung (nicht in `items`).
+    /// Gelesen, wartet unter „Weiter“ auf die Entscheidung (nicht in `items`).
     public let decide: Int?
 }
 
@@ -415,7 +407,7 @@ public enum ReaderBlockKind: String, Sendable {
 }
 
 /// Block des Lesetexts (src/lesen/blocks.js). `start`/`end`: erstes sichtbares Zeichen und
-/// dahinter, als UTF-16-Stellen im Lesetext wie die Anker der Markierungen.
+/// dahinter, als UTF-16-Stellen im Lesetext wie die Lesestelle.
 public struct ReaderBlock: Decodable, Equatable, Hashable, Sendable {
     public let kind: ReaderBlockKind
     public let start: Int
@@ -471,19 +463,15 @@ public struct ReaderBlock: Decodable, Equatable, Hashable, Sendable {
     /// Text, wie die App ihn zeigt: alle Läufe hintereinander, auch `extra`.
     public var displayText: String { runs.map(\.text).joined() }
 
-    /// Stelle im Lesetext zu einer Stelle (UTF-16) in `displayText`, für die Auswahl. Jeder Lauf
+    /// Stelle im Lesetext zu einer Stelle (UTF-16) in `displayText`, für die Lesestelle. Jeder Lauf
     /// zählt ab seiner eigenen `start` (zusammengefasster Leerraum lässt Lücken), `extra`-Läufe
-    /// haben keine Länge. Genau zwischen zwei Läufen nimmt `preferNext` den Anfang des nächsten
-    /// (Anfang einer Auswahl), sonst das Ende des vorigen (Ende einer Auswahl).
-    public func documentOffset(atDisplay offset: Int, preferNext: Bool = true) -> Int {
+    /// haben keine Länge. Genau zwischen zwei Läufen gilt der Anfang des nächsten.
+    public func documentOffset(atDisplay offset: Int) -> Int {
         var local = 0
         var previousEnd: Int?
         for run in runs {
             let count = run.text.utf16.count
-            if offset <= local {
-                if !preferNext, let previousEnd { return previousEnd }
-                return run.start
-            }
+            if offset <= local { return run.start }
             if offset < local + count {
                 return run.start + (run.extra ? 0 : offset - local)
             }
@@ -493,181 +481,27 @@ public struct ReaderBlock: Decodable, Equatable, Hashable, Sendable {
         return previousEnd ?? start
     }
 
-    /// Bereich im Lesetext zu einer Auswahl in `displayText` (UTF-16).
-    public func documentRange(forDisplay range: Range<Int>) -> Range<Int> {
-        let lower = documentOffset(atDisplay: range.lowerBound, preferNext: true)
-        let upper = documentOffset(atDisplay: range.upperBound, preferNext: false)
-        return lower..<max(lower, upper)
-    }
-
     /// Stelle in `displayText` (UTF-16) zu einer Stelle im Lesetext; in einer Lücke (zusammengefasster
-    /// Leerraum) der Anfang des nächsten Laufs. Genau am Ende eines Laufs nimmt `preferNext` den
+    /// Leerraum) der Anfang des nächsten Laufs. Genau am Ende eines Laufs gilt der
     /// Anfang des nächsten (hinter einem Tab oder Umbruch). nil außerhalb des Blocks.
-    public func displayOffset(atDocument offset: Int, preferNext: Bool = false) -> Int? {
+    public func displayOffset(atDocument offset: Int) -> Int? {
         guard offset >= start, offset <= end else { return nil }
         var local = 0
         for run in runs {
             let count = run.text.utf16.count
             if !run.extra {
                 if offset < run.start { return local }
-                if offset < run.start + count || (offset == run.start + count && !preferNext) { return local + (offset - run.start) }
+                if offset < run.start + count { return local + (offset - run.start) }
             }
             local += count
         }
         return local
     }
 
-    /// Bereich in `displayText` (UTF-16) zu einem Bereich im Lesetext, auf den Block gekürzt;
-    /// nil, wenn er den Block nicht trifft (z. B. um Markierungen zu malen).
-    public func displayRange(for range: Range<Int>) -> Range<Int>? {
-        let lower = max(range.lowerBound, start)
-        let upper = min(range.upperBound, end)
-        guard lower < upper,
-              let from = displayOffset(atDocument: lower, preferNext: true),
-              let to = displayOffset(atDocument: upper, preferNext: false),
-              from < to
-        else { return nil }
-        return from..<to
-    }
-}
-
-/// Markierung (`highlightJson`). In Listen (Markiert, Wiedersehen) mit Titel, Adresse, Quelle und
-/// Themen des Dokuments; in der Leseansicht mit ihrer Stelle (`start`/`end`, nil wenn `lost`).
-public struct ReadingHighlight: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public let id: String
-    public let docId: String
-    public let quote: String
-    public let prefix: String
-    public let suffix: String
-    public let startHint: Int?
-    public var note: String?
-    public let createdAt: String
-    public let updatedAt: String?
-    public let reviewBox: Int
-    public let reviewDue: String?
-    /// `aktiv` oder `losgelassen`.
-    public let reviewState: String
-    public let docTitle: String?
-    public let docUrl: String?
-    public let docSite: String?
-    public let docTopics: [String]
-    /// Stelle im Lesetext (nur Leseansicht), ungekürzt.
-    public var start: Int?
-    public var end: Int?
-    /// „Stelle nicht mehr im Text“
-    public var lost: Bool
-    /// Wartet im Puffer auf Netz (nur in der App, nicht vom Server).
-    public var isPending: Bool
-
-    public init(id: String, docId: String, quote: String, prefix: String = "", suffix: String = "", startHint: Int? = nil, note: String? = nil, createdAt: String, updatedAt: String? = nil, reviewBox: Int = 0, reviewDue: String? = nil, reviewState: String = "aktiv", docTitle: String? = nil, docUrl: String? = nil, docSite: String? = nil, docTopics: [String] = [], start: Int? = nil, end: Int? = nil, lost: Bool = false, isPending: Bool = false) {
-        self.id = id
-        self.docId = docId
-        self.quote = quote
-        self.prefix = prefix
-        self.suffix = suffix
-        self.startHint = startHint
-        self.note = note
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
-        self.reviewBox = reviewBox
-        self.reviewDue = reviewDue
-        self.reviewState = reviewState
-        self.docTitle = docTitle
-        self.docUrl = docUrl
-        self.docSite = docSite
-        self.docTopics = docTopics
-        self.start = start
-        self.end = end
-        self.lost = lost
-        self.isPending = isPending
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, docId, quote, prefix, suffix, startHint, note, createdAt, updatedAt, reviewBox, reviewDue, reviewState
-        case docTitle, docUrl, docSite, docTopics, start, end, lost
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        docId = try c.decode(String.self, forKey: .docId)
-        quote = try c.decode(String.self, forKey: .quote)
-        prefix = try c.decodeIfPresent(String.self, forKey: .prefix) ?? ""
-        suffix = try c.decodeIfPresent(String.self, forKey: .suffix) ?? ""
-        startHint = try c.decodeIfPresent(Int.self, forKey: .startHint)
-        note = try c.decodeIfPresent(String.self, forKey: .note)
-        createdAt = try c.decode(String.self, forKey: .createdAt)
-        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
-        reviewBox = try c.decodeIfPresent(Int.self, forKey: .reviewBox) ?? 0
-        reviewDue = try c.decodeIfPresent(String.self, forKey: .reviewDue)
-        reviewState = try c.decodeIfPresent(String.self, forKey: .reviewState) ?? "aktiv"
-        docTitle = try c.decodeIfPresent(String.self, forKey: .docTitle)
-        docUrl = try c.decodeIfPresent(String.self, forKey: .docUrl)
-        docSite = try c.decodeIfPresent(String.self, forKey: .docSite)
-        docTopics = try c.decodeIfPresent([String].self, forKey: .docTopics) ?? []
-        start = try c.decodeIfPresent(Int.self, forKey: .start)
-        end = try c.decodeIfPresent(Int.self, forKey: .end)
-        lost = try c.decodeIfPresent(Bool.self, forKey: .lost) ?? false
-        isPending = false
-    }
-
-    /// Stelle im Lesetext, wenn bekannt.
-    public var range: Range<Int>? {
-        guard let start, let end, end > start else { return nil }
-        return start..<end
-    }
-
-    /// Titel des Dokuments, sonst seine Adresse (Listen).
-    public var docDisplayTitle: String { docTitle.flatMap { $0.isEmpty ? nil : $0 } ?? docUrl ?? "" }
-}
-
-/// Markierung, wie sie im Text erscheint: Überlappungen gekürzt, in Lesereihenfolge (die
-/// `<mark>` des Webs). Eine Markierung ganz innerhalb einer anderen hat keinen Bereich.
-public struct HighlightRange: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public let id: String
-    public var start: Int
-    public var end: Int
-    public var note: String?
-    /// Wartet im Puffer auf Netz (nur in der App).
-    public var isPending: Bool
-
-    public init(id: String, start: Int, end: Int, note: String? = nil, isPending: Bool = false) {
-        self.id = id
-        self.start = start
-        self.end = end
-        self.note = note
-        self.isPending = isPending
-    }
-
-    enum CodingKeys: String, CodingKey { case id, start, end, note }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        start = try c.decode(Int.self, forKey: .start)
-        end = try c.decode(Int.self, forKey: .end)
-        note = try c.decodeIfPresent(String.self, forKey: .note)
-        isPending = false
-    }
-
-    public var range: Range<Int> { start..<max(start, end) }
-
-    /// Bereiche wie `placeHighlights` in src/lesen/anchor.js: nach Anfang sortiert (stabil),
-    /// jede Stelle gehört höchstens einer Markierung, ganz verdeckte fallen weg.
-    public static func placed(_ highlights: [ReadingHighlight]) -> [HighlightRange] {
-        let found = highlights.enumerated().compactMap { index, h -> (Int, HighlightRange)? in
-            guard let start = h.start, let end = h.end, !h.lost else { return nil }
-            return (index, HighlightRange(id: h.id, start: start, end: end, note: h.note, isPending: h.isPending))
-        }
-        let sorted = found.sorted { $0.1.start != $1.1.start ? $0.1.start < $1.1.start : $0.0 < $1.0 }.map(\.1)
-        var edge = 0
-        var out: [HighlightRange] = []
-        for var r in sorted {
-            r.start = max(r.start, edge)
-            edge = max(edge, r.end)
-            if r.end > r.start { out.append(r) }
-        }
-        return out
+    /// Index des Blocks, in dem `offset` liegt (zwischen Blöcken: der nächste danach).
+    public static func index(containing offset: Int, in blocks: [ReaderBlock]) -> Int? {
+        if let index = blocks.firstIndex(where: { offset >= $0.start && offset < $0.end }) { return index }
+        return blocks.firstIndex { $0.start >= offset }
     }
 }
 
@@ -742,19 +576,11 @@ public struct ReaderDoc: Decodable, Equatable, Sendable {
 /// `GET /api/lesen/doc?id=`
 public struct ReadingDocModel: Decodable, Equatable, Sendable {
     public var doc: ReaderDoc
-    /// Ohne Lesetext zeigen die Blöcke den Anriss oder „Für diesen Artikel gibt es keinen Lesetext.“
-    public let hasText: Bool
-    /// Länge des Lesetexts (UTF-16).
-    public let length: Int
     /// Gespeicherte Lesestelle.
     public let anchor: Int
     /// Erstes sichtbares Zeichen ab `anchor` (Sprungmarke „Weiterlesen“).
     public let weiter: Int
     public let blocks: [ReaderBlock]
-    /// Alle Markierungen (Seitenleiste), auch verlorene.
-    public var highlights: [ReadingHighlight]
-    /// Markierungen im Text, gekürzt (wie die `<mark>` im Web).
-    public var ranges: [HighlightRange]
     public var counts: ReadingCounts
     public let stack: [ReaderStackEntry]
     /// Aus welchem Bereich das Dokument kommt (`eingang`, `stapel`), sonst nil.
@@ -763,659 +589,6 @@ public struct ReadingDocModel: Decodable, Equatable, Sendable {
     public var decisions: ReaderDecisions
     /// Ingest: Stand des Entwurfs und ob „Ingest entwerfen“ geht; nil ohne Ingest-Dienst.
     public var ingest: ReaderIngest?
-
-    public func highlight(_ id: String) -> ReadingHighlight? {
-        highlights.first { $0.id == id }
-    }
-
-    /// Markierung, die `range` ganz abdeckt (H auf einem ganz markierten Absatz entfernt sie).
-    public func highlight(covering range: Range<Int>) -> ReadingHighlight? {
-        highlights.first { h in
-            guard let r = h.range else { return false }
-            return r.lowerBound <= range.lowerBound && r.upperBound >= range.upperBound
-        }
-    }
-
-    /// Ändert eine Markierung und rechnet die Bereiche neu.
-    mutating func updateHighlights(_ change: (inout [ReadingHighlight]) -> Void) {
-        change(&highlights)
-        ranges = HighlightRange.placed(highlights)
-    }
-}
-
-// MARK: Markiert
-
-/// Filter von Markiert: Quelle (`quelle`) und Thema (`thema`).
-public struct HighlightFilter: Decodable, Equatable, Sendable {
-    public let quelle: String?
-    public let thema: String?
-}
-
-/// Werte für die Filter: Quellen und Themen.
-public struct HighlightFacets: Decodable, Equatable, Sendable {
-    public let sites: [String]
-    public let topics: [String]
-}
-
-/// `GET /api/lesen/markiert?quelle=&thema=` (neueste zuerst, höchstens 200).
-public struct HighlightListModel: Decodable, Equatable, Sendable {
-    public let filter: HighlightFilter
-    public let facets: HighlightFacets
-    public var items: [ReadingHighlight]
-}
-
-// MARK: Wiedersehen
-
-/// Fällige Karte: Markierung mit Box 1…5 und Fälligkeit.
-@dynamicMemberLookup
-public struct ReviewCard: Decodable, Equatable, Identifiable, Sendable {
-    public let highlight: ReadingHighlight
-    /// Box für die Anzeige („Box b von 5“).
-    public let box: Int
-    public let dueAt: String?
-
-    public var id: String { highlight.id }
-
-    public subscript<T>(dynamicMember keyPath: KeyPath<ReadingHighlight, T>) -> T { highlight[keyPath: keyPath] }
-
-    enum CodingKeys: String, CodingKey { case box, dueAt }
-
-    public init(from decoder: Decoder) throws {
-        highlight = try ReadingHighlight(from: decoder)
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        box = try c.decodeIfPresent(Int.self, forKey: .box) ?? max(1, highlight.reviewBox)
-        dueAt = try c.decodeIfPresent(String.self, forKey: .dueAt)
-    }
-}
-
-/// Letzte Entscheidung von heute im Wiedersehen (`last`): die Markierung und was mit ihr
-/// geschah (`behalten`, `worte`, `loslassen`).
-public struct ReviewLast: Decodable, Equatable, Identifiable, Sendable {
-    public let highlight: ReadingHighlight
-    /// nil bei Ständen, die der Server ohne Ziel gemerkt hat.
-    public let decision: String?
-
-    public var id: String { highlight.id }
-
-    public init(highlight: ReadingHighlight, decision: String?) {
-        self.highlight = highlight
-        self.decision = decision
-    }
-
-    enum CodingKeys: String, CodingKey { case decision }
-
-    public init(from decoder: Decoder) throws {
-        highlight = try ReadingHighlight(from: decoder)
-        decision = try decoder.container(keyedBy: CodingKeys.self).decodeIfPresent(String.self, forKey: .decision)
-    }
-
-    /// „Behalten“, „Losgelassen“, „In eigenen Worten“.
-    public var decisionLabel: String? {
-        switch decision {
-        case "behalten": "Behalten"
-        case "loslassen": "Losgelassen"
-        case "worte": "In eigenen Worten"
-        default: nil
-        }
-    }
-
-    /// Zitat auf höchstens 60 Zeichen wie `shortQuote` in src/lesen/review-page.js.
-    public var shortQuote: String {
-        let text = highlight.quote.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard text.count > 60 else { return text }
-        var head = String(text.prefix(59))
-        while head.last?.isWhitespace == true { head.removeLast() }
-        return head + "…"
-    }
-
-    /// Für VoiceOver: „Rückgängig: Behalten, „Der Stapel darf warten.““.
-    public var undoAccessibilityLabel: String {
-        "Rückgängig: \([decisionLabel, "„\(shortQuote)“"].compactMap { $0 }.joined(separator: ", "))"
-    }
-}
-
-/// Nachbarwoche im Blätterer („‹ KW 42“).
-public struct ReadingWeekRef: Decodable, Equatable, Hashable, Sendable {
-    public let id: String
-    public let week: Int
-}
-
-/// Zahlen der Woche: Markierungen, Texte, Themen und Quellen.
-public struct ReadingWeekStats: Decodable, Equatable, Sendable {
-    public let highlights: Int
-    public let texts: Int
-    public let topics: Int
-}
-
-/// Balken je Thema (sonst Quelle).
-public struct TopicCount: Decodable, Equatable, Hashable, Sendable {
-    public let label: String
-    public let count: Int
-}
-
-/// „Querverbindung entdeckt“: ähnliche Markierungen aus verschiedenen Texten.
-public struct HighlightCluster: Decodable, Equatable, Identifiable, Sendable {
-    public let ids: [String]
-    public let items: [ReadingHighlight]
-
-    /// Kennung für Listen und „schon angelegt“: die IDs, sortiert wie beim Server.
-    public var id: String { ids.sorted().joined(separator: ",") }
-}
-
-/// Woche im Wiedersehen.
-public struct ReadingWeek: Decodable, Equatable, Sendable {
-    public let id: String
-    public let year: Int
-    public let week: Int
-    public let monday: String
-    public let sunday: String
-    public let start: String
-    public let end: String
-    /// „19.10. – 25.10.“
-    public let label: String
-    public let prev: ReadingWeekRef
-    public let next: ReadingWeekRef
-    public let stats: ReadingWeekStats
-    public let topics: [TopicCount]
-    public let clusters: [HighlightCluster]
-    /// Pfad des Markdown-Exports (`/api/lesen/wiedersehen.md?woche=…`), nil ohne Markierungen.
-    public let export: String?
-}
-
-/// `GET /api/lesen/wiedersehen?woche=`
-public struct ReviewCardsModel: Decodable, Equatable, Sendable {
-    /// Heute schon gesehen.
-    public var seen: Int
-    /// Heute noch dran (= `cards.count`).
-    public var left: Int
-    /// Fällig, aber erst morgen (Tagesgrenze).
-    public let later: Int
-    public var total: Int
-    /// Höchstens so viele Karten am Tag.
-    public let limit: Int
-    public let maxBox: Int
-    /// „In eigenen Worten“ und „Als eigene Notiz anlegen“ gehen.
-    public let canCapture: Bool
-    public var cards: [ReviewCard]
-    /// Letzte Entscheidung von heute, die sich noch zurücknehmen lässt; nil = heute noch nichts.
-    public var last: ReviewLast?
-    /// Rückgängig dieser Entscheidung („↶ Rückgängig“), auch nach einem Neuladen.
-    public var undo: UndoAction?
-    public let week: ReadingWeek
-
-    /// „Heute 1 von 4 gesehen · 2 weitere morgen“, leer ohne Karten heute.
-    public var progressLabel: String {
-        guard total > 0 else { return "" }
-        return "Heute \(seen) von \(total) gesehen\(later > 0 ? " · \(later) weitere morgen" : "")"
-    }
-
-    /// Keine Karte mehr: „Für heute reicht es“ (es kommen morgen welche) oder „Nichts fällig“.
-    public var emptyTitle: String { later > 0 ? "Für heute reicht es" : "Nichts fällig" }
-
-    public var emptyDetail: String {
-        later > 0
-            ? "\(later) \(later == 1 ? "Markierung kommt" : "Markierungen kommen") morgen dran."
-            : "Neue Markierungen kommen einen Tag später wieder."
-    }
-}
-
-// MARK: Folgen
-
-/// Wo eine entstehende Folge steht (`progressOf`): Schritte, aktueller Schritt, Anteil (nil =
-/// unbestimmt, solange Claude schreibt), geschätzte Restzeit und ein Satz dazu.
-public struct EpisodeProgress: Decodable, Equatable, Sendable {
-    public let steps: [String]
-    public let step: Int
-    public let percent: Int?
-    public let fraction: Double?
-    public let restMinutes: Int?
-    public let label: String
-}
-
-/// Eine Zeile im Worklog (`worklogJson` in src/lesen/worklog.js): grob, was Claude im Hintergrund tut.
-public struct WorklogEntry: Decodable, Equatable, Sendable {
-    public let at: String
-    public let text: String
-
-    /// Uhrzeit `HH:MM` in `timeZone`, nil ohne lesbare Zeit.
-    public func time(timeZone: TimeZone = .current) -> String? {
-        CockpitFormat.date(from: at).map { CockpitFormat.time($0, timeZone: timeZone) }
-    }
-}
-
-/// „Fortsetzen“ oder „Erneut versuchen“ mit Erklärung.
-public struct EpisodeRetry: Decodable, Equatable, Sendable {
-    public let label: String
-    public let hint: String
-}
-
-/// Ingest der Texte einer Folge (`episodeIngest`): wie viele Texte, wie viele „Texte ingesten“
-/// noch anstößt, wie viele bereit zum Prüfen sind, der Stand in einem Satz und die Texte selbst
-/// zum Auswählen.
-public struct EpisodeIngest: Decodable, Equatable, Sendable {
-    public let total: Int
-    public let open: Int
-    public let ready: Int
-    /// Claude ist angebunden (sonst kein Knopf).
-    public let available: Bool
-    /// „Ingest: 1 bereit zum Prüfen · 1 im Wiki“, nil, solange nichts angestoßen ist.
-    public let label: String?
-    /// Die Texte der Folge; leer bei einem älteren Server (dann gehen alle zusammen).
-    public let texts: [EpisodeIngestText]
-
-    /// „Texte ingesten“ geht.
-    public var canRequest: Bool { open > 0 && available }
-    /// Texte, die sich noch anstoßen lassen (ohne Entwurf, fehlgeschlagen oder verworfen).
-    public var openTexts: [EpisodeIngestText] { texts.filter(\.open) }
-    /// Mehrere Texte und der Server nennt sie: erst auswählen, dann ingesten.
-    public var choosable: Bool { total > 1 && !texts.isEmpty }
-
-    private enum CodingKeys: String, CodingKey { case total, open, ready, available, label, texts }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        total = try c.decode(Int.self, forKey: .total)
-        open = try c.decode(Int.self, forKey: .open)
-        ready = try c.decode(Int.self, forKey: .ready)
-        available = try c.decode(Bool.self, forKey: .available)
-        label = try c.decodeIfPresent(String.self, forKey: .label)
-        texts = try c.decodeIfPresent([EpisodeIngestText].self, forKey: .texts) ?? []
-    }
-}
-
-/// Ein Text einer Folge für die Auswahl beim Ingest.
-public struct EpisodeIngestText: Decodable, Equatable, Identifiable, Sendable {
-    public let id: String
-    public let title: String
-    public let site: String?
-    /// Ingest-Status (`bereit`, `wartet`, `uebernommen` …), nil ohne Entwurf.
-    public let status: String?
-    /// „im Wiki“, „bereit zum Prüfen“ …, nil ohne Entwurf.
-    public let statusLabel: String?
-    /// Lässt sich (wieder) anstoßen.
-    public let open: Bool
-}
-
-/// Status einer Folge: `wartet`, `schreibt`, `spricht`, `transkript` (erst nur das Transkript,
-/// Audio auf Knopfdruck), `fertig`, `fehler`.
-public enum EpisodeStatus {
-    public static let waiting = "wartet"
-    public static let writing = "schreibt"
-    public static let speaking = "spricht"
-    public static let transcript = "transkript"
-    public static let done = "fertig"
-    public static let failed = "fehler"
-}
-
-/// Antwort auf „Einmal-Link“ (`/aktion/lesen/folge/teilen`): `url` liefert einmal das
-/// Gesprochene als Markdown, bis `expiresAt` (`minutes` Minuten).
-public struct EpisodeShareLink: ActionReply, Equatable, Identifiable, Sendable {
-    public let ok: Bool
-    public let message: String
-    public let url: URL
-    public let expiresAt: String?
-    public let minutes: Int?
-
-    public var id: URL { url }
-
-    enum CodingKeys: String, CodingKey { case ok, message, url, expiresAt, minutes }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        ok = try c.decodeIfPresent(Bool.self, forKey: .ok) ?? false
-        message = try c.decodeIfPresent(String.self, forKey: .message) ?? ""
-        url = try c.decode(URL.self, forKey: .url)
-        expiresAt = try c.decodeIfPresent(String.self, forKey: .expiresAt)
-        minutes = try c.decodeIfPresent(Int.self, forKey: .minutes)
-    }
-}
-
-/// Folge (`episodeJson`). Die MP3 liegt unter `/api/app/folge?id=`.
-public struct Episode: Decodable, Equatable, Identifiable, Sendable {
-    public let id: String
-    /// `vorlesen`, `podcast` oder `report`.
-    public let kind: String
-    public let kindLabel: String
-    public let title: String
-    /// Gewünschte Länge (Podcast, Report), nil beim Vorlesen.
-    public let minutes: Int?
-    public let status: String
-    /// Entsteht gerade (`wartet`, `schreibt`, `spricht`).
-    public let busy: Bool
-    /// IDs der Dokumente.
-    public let docs: [String]
-    public let chars: Int
-    public let createdAt: String
-    public let updatedAt: String?
-    public let finishedAt: String?
-    /// Dauer der fertigen MP3 in Sekunden.
-    public let seconds: Int?
-    public let bytes: Int?
-    /// Vault-Pfad des Transkripts (Podcast, Report).
-    public let note: String?
-    /// false: erst nur das Transkript, Audio auf Knopfdruck (`speak`).
-    public let audio: Bool
-    /// Sprache, in der Claude geschrieben hat (`de`, `en` …), nil beim Vorlesen.
-    public let language: String?
-    /// Ton (`kritisch` …) und sein Name, nil beim Vorlesen.
-    public let style: String?
-    public let styleLabel: String?
-    /// Schwerpunkt: Themen der Texte und eigener Wunsch.
-    public let topics: [String]
-    public let focus: String?
-    /// Ton und Schwerpunkt in einer Zeile („Kritisch · Schwerpunkt: KI“), nil ohne Wünsche.
-    public let wishes: String?
-    /// „Audio erzeugen“ mit Erklärung, nur bei einem fertigen Transkript.
-    public let speak: EpisodeRetry?
-    /// Ingest der Texte, bei fertigen Folgen und Transkripten (nil ohne Ingest-Dienst).
-    public let ingest: EpisodeIngest?
-    public let error: String?
-    public let resumable: Bool
-    public let retry: EpisodeRetry?
-    public let progress: EpisodeProgress?
-    /// Was im Hintergrund passiert, solange sie entsteht oder fehlgeschlagen ist (leer bei älteren Servern).
-    public let worklog: [WorklogEntry]
-    /// Hörstand einer fertigen Folge: `neu`, `angefangen` oder `gehoert`; nil, solange sie entsteht
-    /// (und bei älteren Servern).
-    public var listen: String?
-    /// Wann die Folge gehört wurde (zu Ende gespielt oder von Hand markiert).
-    public var heardAt: String?
-    /// Gemeldete Stelle in Sekunden („angefangen, bei 3:05“).
-    public var position: Int?
-
-    public var isDone: Bool { status == EpisodeStatus.done }
-    /// Fertig und gehört (oder ein Transkript, erledigt): steht unter „Gehört“, eingeklappt.
-    public var isHeard: Bool { (isDone || isTranscript) && (listen == EpisodeListen.heard || (listen == nil && heardAt != nil)) }
-    /// Fertig, angefangen, aber nicht zu Ende.
-    public var isStarted: Bool { isDone && !isHeard && (position ?? 0) > 0 }
-
-    /// Hörstand als Satz: „noch nicht gehört“, „angefangen, bei 3:05“, „gehört am 24. Okt.“.
-    public func listenLabel(timeZone: TimeZone = .current) -> String? {
-        guard isDone, listen != nil || heardAt != nil else { return nil }
-        if isHeard { return heardAt.flatMap { WeiterFormat.day($0, timeZone: timeZone) }.map { "gehört am \($0)" } ?? "gehört" }
-        if let position, position > 0 { return "angefangen, bei \(Self.clock(position))" }
-        return "noch nicht gehört"
-    }
-    /// Erledigtes Transkript als Satz: „erledigt am 24. Okt.“; sonst nil.
-    public func doneLabel(timeZone: TimeZone = .current) -> String? {
-        guard isTranscript, isHeard else { return nil }
-        return heardAt.flatMap { WeiterFormat.day($0, timeZone: timeZone) }.map { "erledigt am \($0)" } ?? "erledigt"
-    }
-    public var isFailed: Bool { status == EpisodeStatus.failed }
-    /// Erst nur das Transkript ist fertig; Audio entsteht auf Knopfdruck.
-    public var isTranscript: Bool { status == EpisodeStatus.transcript }
-
-    /// Dauer wie im Web: `5:12`, `1:02:05`; sonst „10 Min.“ oder leer.
-    public var durationLabel: String {
-        if let seconds { return Self.clock(seconds) }
-        if let minutes { return "\(minutes) Min." }
-        return ""
-    }
-
-    /// `75` → `1:15`, `3725` → `1:02:05` (`clock` in src/lesen/folgen-page.js).
-    public static func clock(_ seconds: Int) -> String {
-        let t = max(0, seconds)
-        let (h, m, s) = (t / 3600, (t % 3600) / 60, t % 60)
-        let ss = s < 10 ? "0\(s)" : "\(s)"
-        if h > 0 { return "\(h):\(m < 10 ? "0\(m)" : "\(m)"):\(ss)" }
-        return "\(m):\(ss)"
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, kind, kindLabel, title, minutes, status, busy, docs, chars, createdAt, updatedAt, finishedAt, seconds, bytes, note, audio, language, style, styleLabel, topics, focus, wishes, speak, ingest, error, resumable, retry, progress, worklog, listen, heardAt, position
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        kind = try c.decode(String.self, forKey: .kind)
-        kindLabel = try c.decodeIfPresent(String.self, forKey: .kindLabel) ?? kind
-        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
-        minutes = try c.decodeIfPresent(Int.self, forKey: .minutes)
-        status = try c.decode(String.self, forKey: .status)
-        busy = try c.decodeIfPresent(Bool.self, forKey: .busy) ?? [EpisodeStatus.waiting, EpisodeStatus.writing, EpisodeStatus.speaking].contains(status)
-        docs = try c.decodeIfPresent([String].self, forKey: .docs) ?? []
-        chars = try c.decodeIfPresent(Int.self, forKey: .chars) ?? 0
-        createdAt = try c.decode(String.self, forKey: .createdAt)
-        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
-        finishedAt = try c.decodeIfPresent(String.self, forKey: .finishedAt)
-        seconds = try c.decodeIfPresent(Int.self, forKey: .seconds)
-        bytes = try c.decodeIfPresent(Int.self, forKey: .bytes)
-        note = try c.decodeIfPresent(String.self, forKey: .note)
-        audio = try c.decodeIfPresent(Bool.self, forKey: .audio) ?? true
-        language = try c.decodeIfPresent(String.self, forKey: .language)
-        style = try c.decodeIfPresent(String.self, forKey: .style)
-        styleLabel = try c.decodeIfPresent(String.self, forKey: .styleLabel)
-        topics = try c.decodeIfPresent([String].self, forKey: .topics) ?? []
-        focus = try c.decodeIfPresent(String.self, forKey: .focus)
-        wishes = try c.decodeIfPresent(String.self, forKey: .wishes)
-        speak = try c.decodeIfPresent(EpisodeRetry.self, forKey: .speak)
-        ingest = try c.decodeIfPresent(EpisodeIngest.self, forKey: .ingest)
-        error = try c.decodeIfPresent(String.self, forKey: .error)
-        resumable = try c.decodeIfPresent(Bool.self, forKey: .resumable) ?? false
-        retry = try c.decodeIfPresent(EpisodeRetry.self, forKey: .retry)
-        progress = try c.decodeIfPresent(EpisodeProgress.self, forKey: .progress)
-        worklog = try c.decodeIfPresent([WorklogEntry].self, forKey: .worklog) ?? []
-        listen = try c.decodeIfPresent(String.self, forKey: .listen)
-        heardAt = try c.decodeIfPresent(String.self, forKey: .heardAt)
-        position = try c.decodeIfPresent(Int.self, forKey: .position)
-    }
-}
-
-/// Hörstand einer fertigen Folge (`listenOf` in src/lesen/folgen-page.js).
-public enum EpisodeListen {
-    public static let new = "neu"
-    public static let started = "angefangen"
-    public static let heard = "gehoert"
-}
-
-/// Folgen in Gruppen wie im Web (`episodeGroups`): Zum Hören (angefangene zuerst), Entsteht (auch
-/// fehlgeschlagene), Nur Transkript und Gehört (auch erledigte Transkripte).
-public struct EpisodeGroups: Equatable, Sendable {
-    public let toHear: [Episode]
-    public let inProgress: [Episode]
-    public let transcripts: [Episode]
-    public let heard: [Episode]
-
-    public init(_ items: [Episode]) {
-        let done = items.filter(\.isDone)
-        let open = done.filter { !$0.isHeard }
-        toHear = open.filter(\.isStarted) + open.filter { !$0.isStarted }
-        inProgress = items.filter { $0.busy || $0.isFailed }
-        transcripts = items.filter { $0.isTranscript && !$0.isHeard }
-        heard = items.filter { ($0.isDone || $0.isTranscript) && $0.isHeard }
-    }
-}
-
-/// Was einer Art fehlt (z. B. ElevenLabs oder Claude), nil = geht.
-public struct EpisodeAvailability: Decodable, Equatable, Sendable {
-    public let vorlesen: String?
-    public let podcast: String?
-    public let report: String?
-
-    public subscript(kind: String) -> String? {
-        switch kind {
-        case "vorlesen": vorlesen
-        case "podcast": podcast
-        case "report": report
-        default: "Unbekannte Art"
-        }
-    }
-}
-
-/// Art einer Folge für „Was soll daraus werden?“.
-public struct EpisodeKindInfo: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public let kind: String
-    public let label: String
-    public let description: String
-    /// „Kosten nach Textlänge, Gehörtes ist gratis“ bzw. „900 Zeichen je Minute, dazu Claude“.
-    public let cost: String
-    /// Warum die Art gerade nicht geht, nil = geht.
-    public let missing: String?
-
-    public var id: String { kind }
-    public var isAvailable: Bool { missing == nil }
-}
-
-/// Ton von Podcast und Report (`STYLES` in src/lesen/folgen.js).
-public struct EpisodeStyleInfo: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public let style: String
-    public let label: String
-    public let description: String
-
-    public var id: String { style }
-}
-
-/// Thema der Texte für den Schwerpunkt, mit der Zahl der Texte dazu.
-public struct EpisodeTopic: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public let label: String
-    public let count: Int
-
-    public var id: String { label }
-}
-
-/// `GET /api/lesen/folgen`; ohne Folgen `enabled: false`.
-public struct EpisodeListModel: Decodable, Equatable, Sendable {
-    public let enabled: Bool
-    public var items: [Episode]
-    public let availability: EpisodeAvailability?
-    public let kinds: [EpisodeKindInfo]
-
-    enum CodingKeys: String, CodingKey { case enabled, items, availability, kinds }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
-        items = try c.decodeIfPresent([Episode].self, forKey: .items) ?? []
-        availability = try c.decodeIfPresent(EpisodeAvailability.self, forKey: .availability)
-        kinds = try c.decodeIfPresent([EpisodeKindInfo].self, forKey: .kinds) ?? []
-    }
-
-    /// Eine Folge entsteht gerade (dann fragt die Liste alle 3 s nach).
-    public var hasBusy: Bool { items.contains(where: \.busy) }
-}
-
-/// Satz am Knopf von „Neue Folge“: `main` (Art, Texte, Dauer) und `cost`.
-public struct EpisodeSummary: Decodable, Equatable, Sendable {
-    public let main: String
-    public let cost: String
-
-    public init(main: String, cost: String) {
-        self.main = main
-        self.cost = cost
-    }
-}
-
-/// `GET /api/lesen/folgen/neu?zeit=`; ohne Folgen `enabled: false`.
-public struct NewEpisodeModel: Decodable, Equatable, Sendable {
-    public let enabled: Bool
-    public let zeit: Int?
-    public let windows: [Int]
-    /// Texte des Zeitfensters (alle vorausgewählt) mit Zeichen fürs Vorlesen.
-    public let docs: [StackItem]
-    public let chars: Int
-    public let availability: EpisodeAvailability?
-    public let kinds: [EpisodeKindInfo]
-    /// Erste mögliche Art, nil = keine geht.
-    public let defaultKind: String?
-    /// 5, 10, 20 Minuten (Podcast, Report).
-    public let lengths: [Int]
-    public let defaultLength: Int
-    public let maxDocs: Int
-    public let spokenCharsPerMinute: Int
-    /// Podcast und Report: Ton (leer = Server kennt keinen), Themen der Texte, Grenzen und ob
-    /// „erst nur Transkript“ geht.
-    public let styles: [EpisodeStyleInfo]
-    public let defaultStyle: String?
-    public let topics: [EpisodeTopic]
-    public let maxTopics: Int
-    public let maxFocus: Int
-    public let transcriptOnly: Bool
-    /// Sprache aus den Einstellungen, in der Claude schreibt („Deutsch“), nil bei älteren Servern.
-    public let languageLabel: String?
-    public let summary: EpisodeSummary?
-    public let summaries: [String: EpisodeSummary]
-
-    enum CodingKeys: String, CodingKey {
-        case enabled, zeit, windows, docs, chars, availability, kinds, defaultKind, lengths, defaultLength, maxDocs, spokenCharsPerMinute, styles, defaultStyle, topics, maxTopics, maxFocus, transcriptOnly, languageLabel, summary, summaries
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
-        zeit = try c.decodeIfPresent(Int.self, forKey: .zeit)
-        windows = try c.decodeIfPresent([Int].self, forKey: .windows) ?? [5, 15, 30, 60]
-        docs = try c.decodeIfPresent([StackItem].self, forKey: .docs) ?? []
-        chars = try c.decodeIfPresent(Int.self, forKey: .chars) ?? 0
-        availability = try c.decodeIfPresent(EpisodeAvailability.self, forKey: .availability)
-        kinds = try c.decodeIfPresent([EpisodeKindInfo].self, forKey: .kinds) ?? []
-        defaultKind = try c.decodeIfPresent(String.self, forKey: .defaultKind)
-        lengths = try c.decodeIfPresent([Int].self, forKey: .lengths) ?? [5, 10, 20]
-        defaultLength = try c.decodeIfPresent(Int.self, forKey: .defaultLength) ?? 10
-        maxDocs = try c.decodeIfPresent(Int.self, forKey: .maxDocs) ?? 20
-        spokenCharsPerMinute = try c.decodeIfPresent(Int.self, forKey: .spokenCharsPerMinute) ?? 900
-        styles = try c.decodeIfPresent([EpisodeStyleInfo].self, forKey: .styles) ?? []
-        defaultStyle = try c.decodeIfPresent(String.self, forKey: .defaultStyle)
-        topics = try c.decodeIfPresent([EpisodeTopic].self, forKey: .topics) ?? []
-        maxTopics = try c.decodeIfPresent(Int.self, forKey: .maxTopics) ?? 5
-        maxFocus = try c.decodeIfPresent(Int.self, forKey: .maxFocus) ?? 200
-        transcriptOnly = try c.decodeIfPresent(Bool.self, forKey: .transcriptOnly) ?? false
-        languageLabel = try c.decodeIfPresent(String.self, forKey: .languageLabel)
-        summary = try c.decodeIfPresent(EpisodeSummary.self, forKey: .summary)
-        summaries = try c.decodeIfPresent([String: EpisodeSummary].self, forKey: .summaries) ?? [:]
-    }
-}
-
-// MARK: Verbinden
-
-/// Ähnliche Markierung aus einem anderen Text.
-public struct ConnectionHighlight: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public let id: String
-    public let docId: String
-    public let title: String?
-    public let text: String
-    public let note: String?
-    /// Web-Pfad `/lesen/doc?id=…#h-…`.
-    public let href: String
-    public let score: Double?
-    public let linked: Bool
-}
-
-/// Passende Notiz im Vault (Synthese, Konzept; im Volltext auch andere).
-public struct ConnectionNote: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public let path: String
-    public let title: String?
-    public let type: String?
-    public let heading: String?
-    public let text: String?
-    public let href: String?
-    public let score: Double?
-    public let linked: Bool
-
-    public var id: String { "\(path)#\(heading ?? "")" }
-}
-
-/// Schon verknüpftes Ziel (Wikilink), mit Web-Pfad, wenn das Cockpit es zeigen darf.
-public struct LinkedTarget: Decodable, Equatable, Hashable, Sendable {
-    public let target: String
-    public let href: String?
-}
-
-/// `GET /api/lesen/verbindungen?markierung=` bzw. `?doc=&text=`.
-public struct ConnectionsModel: Decodable, Equatable, Sendable {
-    public let highlightId: String?
-    public let docId: String
-    /// `semantic` oder `text` (nur Volltext).
-    public let source: String
-    /// Warum nur Volltext.
-    public let problem: String?
-    public let highlights: [ConnectionHighlight]
-    public let notes: [ConnectionNote]
-    public let linked: [LinkedTarget]
-
-    /// „Synthesen und Konzepte“, im Volltext „Aus dem Vault“.
-    public var notesTitle: String { source == "text" ? "Aus dem Vault" : "Synthesen und Konzepte" }
-    public var isEmpty: Bool { highlights.isEmpty && notes.isEmpty }
 }
 
 // MARK: Antworten der Aktionen
@@ -1427,31 +600,17 @@ public struct ReadingActionDoc: Decodable, Equatable, Sendable {
     public let status: ReadingStatus?
 }
 
-/// Antwort einer Aktion unter `/aktion/lesen/…`: `ActionResponse` plus `doc`, `highlight`
-/// (neue Markierung), `duplicate`, `progress`, `link` (Verbinden) und `result` (In Inbox).
+/// Antwort einer Aktion unter `/aktion/lesen/…`: `ActionResponse` plus `doc` und
+/// `progress`.
 public struct ReadingActionResponse: ActionReply, Equatable, Sendable {
-    public struct HighlightRef: Decodable, Equatable, Sendable {
-        public let id: String
-    }
-
-    public struct Link: Decodable, Equatable, Sendable {
-        public let target: String
-        public let path: String?
-    }
-
     public let ok: Bool
     public let message: String
     public let undo: UndoAction?
     public let redirect: String?
     public let doc: ReadingActionDoc?
-    public let highlight: HighlightRef?
-    /// Schon vorhanden (gleiche `cid`): nichts Neues angelegt.
-    public let duplicate: Bool
     public let progress: Double?
-    public let link: Link?
-    public let result: CaptureResult?
 
-    enum CodingKeys: String, CodingKey { case ok, message, undo, redirect, doc, highlight, duplicate, progress, link, result }
+    enum CodingKeys: String, CodingKey { case ok, message, undo, redirect, doc, progress }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1460,10 +619,6 @@ public struct ReadingActionResponse: ActionReply, Equatable, Sendable {
         undo = try c.decodeIfPresent(UndoAction.self, forKey: .undo)
         redirect = try c.decodeIfPresent(String.self, forKey: .redirect)
         doc = try c.decodeIfPresent(ReadingActionDoc.self, forKey: .doc)
-        highlight = try c.decodeIfPresent(HighlightRef.self, forKey: .highlight)
-        duplicate = try c.decodeIfPresent(Bool.self, forKey: .duplicate) ?? false
         progress = try c.decodeIfPresent(Double.self, forKey: .progress)
-        link = try c.decodeIfPresent(Link.self, forKey: .link)
-        result = try c.decodeIfPresent(CaptureResult.self, forKey: .result)
     }
 }

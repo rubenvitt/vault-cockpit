@@ -81,8 +81,8 @@ public struct KeychainStore: Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Legt den Token an oder ersetzt ihn. Lesbar nach dem ersten Entsperren (Share Extension,
-    /// Player im Hintergrund), nur auf diesem Gerät, nicht im Backup.
+    /// Legt den Token an oder ersetzt ihn. Lesbar nach dem ersten Entsperren (Share Extension),
+    /// nur auf diesem Gerät, nicht im Backup.
     public func save(token: String) throws {
         let attributes: [String: Any] = [
             kSecValueData as String: Data(token.utf8),

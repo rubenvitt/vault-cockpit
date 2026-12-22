@@ -135,7 +135,7 @@ struct IngestScreen: View {
                 if !overview.busy.isEmpty {
                     IngestSectionHeader(title: "In Arbeit", count: overview.busy.count)
                     rows(overview.busy) { entry in
-                        NavigationLink(value: ReadingRoute.reader(id: entry.id, highlight: nil, resume: false)) {
+                        NavigationLink(value: ReadingRoute.reader(id: entry.id, resume: false)) {
                             IngestBusyRow(entry: entry)
                         }
                         .buttonStyle(.plain)
@@ -152,7 +152,7 @@ struct IngestScreen: View {
                             discard: { Task { await store.discard(entry.id) } },
                             read: {
                                 toasts.signal(.selection)
-                                model.libraryPath.append(.reader(id: entry.id, highlight: nil, resume: false))
+                                model.libraryPath.append(.reader(id: entry.id, resume: false))
                             }
                         )
                     }
@@ -356,7 +356,7 @@ struct IngestFailedCard: View {
                 .foregroundStyle(Theme.danger)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Fehler: \(entry.error ?? "Der Entwurf ist fehlgeschlagen.")")
-            FolgenActions {
+            LesenActions {
                 if canDraft {
                     Button(action: retry) {
                         HStack(spacing: 6) {

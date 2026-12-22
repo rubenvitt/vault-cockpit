@@ -77,32 +77,28 @@ make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die 
 - **Reiter „Lesen“** (`Cockpit/Native/Lesen/LesenScreen.swift`, `LesenSectionBar`): über Glas-Chips
   Sichten (mit der Zahl zu sichtender Texte), Stapel, Weiter, Ingest (mit der Zahl bereiter Entwürfe,
   nur wenn der Server ihn kennt) und Feeds (`LesenSection.library`, `AppModel.readingSection`).
-  Folgen, Markiert, Wiedersehen und Wissen haben keinen Chip; Links öffnen sie weiter in diesem Reiter.
+  Wissen hat keinen Chip; Links öffnen es weiter in diesem Reiter. Folgen, „Unterwegs hören“, Markiert
+  und Wiedersehen gibt es nicht mehr, alte Links darauf landen unter „Weiter“.
 - **Leseansicht** (`ReaderScreen.swift`, `ReaderScreenPanels.swift`, `ReaderScreenText.swift`): Der
   Text läuft bis unter die Leisten, die Tableiste ist dort weg. Oben schweben nur Zurück und das
-  Menü, unten eine Glas-Leiste (`ReaderControlBar`): Markierungen mit Zahl, Fortschritt als Ring
+  Menü, unten eine Glas-Leiste (`ReaderControlBar`): Fortschritt als Ring
   mit „noch n min“ (antippen springt zur gespeicherten Lesestelle), Darstellung (Schriftgröße,
-  ohne Serifen, System · Hell · Nacht nur für die Leseansicht). Mit einer Auswahl wird sie zur
-  Auswahl-Leiste, am Ende des Texts zu „Gelesen“ mit „Fertig, weg“ und „Ingest entwerfen“; danach zeigt die Leiste
-  „Wiki“ den Stand, und der fertige Entwurf öffnet sich in der Prüfansicht.
+  ohne Serifen, System · Hell · Nacht nur für die Leseansicht). Text lässt sich
+  auswählen (Kopieren, Nachschlagen). Am Ende des Texts wird die Leiste zu „Gelesen“ mit „Fertig, weg“ und „Ingest entwerfen“; danach zeigt die Leiste
+  „Wiki“ den Stand, und der fertige Entwurf öffnet sich in der Prüfansicht. Markierungen, die eine
+  ältere Version ohne Netz gepuffert hat, bleiben in `Puffer/lesen.json` liegen und werden nicht
+  gesendet (`ReadingOutbox`); Lesefortschritt des früheren Players (`player.pending`) übernimmt der
+  Puffer beim Start.
 - **Weiter** (`Cockpit/Native/Lesen/WeiterScreen.swift`, `WeiterStore`, `GET /api/lesen/weiter`):
-  oben „Als Nächstes“ (ein Knopf: Prüfen, Anhören spielt die Folge im nativen Player, „Alle
-  entwerfen lassen“ oder Sprung auf eine Stufe), darunter Prüfen · Anhören · Entscheiden · Fehler ·
-  Weiterlesen · Läuft mit der Spur je Text (Gelesen/Gehört · Entwurf · Im Wiki · Eingepflanzt) und
-  den Knöpfen der Stufe (Ins Wiki: entwerfen, Nur in den Vault, Fertig, weg, Als gehört markieren,
-  Erneut entwerfen bzw. einpflanzen). „Fertig, weg“, „Nur in den Vault“ und „Als gehört markieren“
+  oben „Als Nächstes“ (ein Knopf: Prüfen, „Alle
+  entwerfen lassen“ oder Sprung auf eine Stufe), darunter Prüfen · Entscheiden · Fehler ·
+  Weiterlesen · Läuft mit der Spur je Text (Gelesen · Entwurf · Im Wiki · Eingepflanzt) und
+  den Knöpfen der Stufe (Ins Wiki: entwerfen, Nur in den Vault, Fertig, weg,
+  Erneut entwerfen bzw. einpflanzen). „Fertig, weg“ und „Nur in den Vault“
   nehmen den Eintrag sofort heraus (bei Ablehnung zurück, Meldung mit „Rückgängig“). Läuft etwas,
-  lädt der Bildschirm alle 5 s neu. Der Stapel zeigt oben „n Texte sind gelesen oder gehört – wie
-  weiter?“ (`decide`). Fixtures: `lesen-weiter*.json`, `lesen-folgen-gehoert.json`,
-  `lesen-stapel-weiter.json`, erzeugt aus src/lesen/weiter.js und folgen-page.js.
-- **Folgen gehört** (`FolgenScreen.swift`, `EpisodesStore`, `EpisodePlayer.swift`): Gruppen Zum Hören
-  (angefangene zuerst) · Entsteht · Nur Transkript · Gehört (eingeklappt, kleinere Karten), je fertiger
-  Folge „angefangen, bei 3:05“ bzw. „gehört am …“ und „Als gehört markieren“ / „Doch nicht gehört“
-  (mit Rückgängig), je Transkript „Als erledigt markieren“ / „Doch nicht erledigt“. Der native Player
-  meldet die Stelle (`APIClient.reportListening`, höchstens alle 30 s, beim Anhalten und am Ende); kurz
-  vor Schluss vermerkt der Server die Folge als gehört. Ein
-  Transkript (Podcast, Report) hat „Einmal-Link“: `/aktion/lesen/folge/teilen` liefert eine Adresse,
-  die 15 Minuten lang einmal das Gesprochene als Markdown zurückgibt; sie geht gleich ins Teilen-Blatt.
+  lädt der Bildschirm alle 5 s neu. Der Stapel zeigt oben „n Texte sind gelesen – wie
+  weiter?“ (`decide`). Fixtures: `lesen-weiter*.json`, `lesen-stapel-weiter.json`,
+  erzeugt aus src/lesen/weiter.js.
 - **Ingest** (`Cockpit/Native/Lesen/IngestScreen.swift`, `IngestReviewScreen.swift`,
   `IngestReviewFocus.swift`, `IngestReviewScreenParts.swift`; Stores `IngestStore`,
   `IngestReviewStore` in `CockpitShared`): Bereich „Ingest“ im Lesen mit der Zahl bereiter
@@ -152,100 +148,7 @@ make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die 
 - **Haptik**: Die Stores melden Auswahl, Erfolg und Fehler (`ToastCenter.signal`), `MainView` gibt
   das passende `sensoryFeedback`.
 
-## Läuft gerade: Player über den Reitern
-
-Beide Player gehören der App, nicht ihrem Blatt (`AppModel.nowPlaying`, `Cockpit/NowPlaying.swift`).
-„Unterwegs hören“ oder „Abspielen“ an einer Folge startet ihn und zeigt ihn groß
-(`AppModel.showsPlayer`). „Fertig“ oder Wischen schließt nur das Blatt: Es spielt weiter, im
-Hintergrund wie bisher (Hintergrundmodus `audio`) und in der App als Zubehör der Tableiste
-(`NowPlayingAccessory`, `tabViewBottomAccessory`): Titel, bei Folgen Stelle und Fortschritt,
-Abspielen/Pause, Tippen öffnet wieder den großen Player, × beendet. Zieht sich die Tableiste beim
-Scrollen zusammen, rückt das Zubehör neben sie. „Beenden“ im großen Player und Abmelden halten
-ebenso an. Es läuft immer nur einer: Eine Folge löst das Hören ab und umgekehrt (der alte hält an
-und meldet sich beim System ab). Derselbe Wunsch noch einmal (gleiche Folge, gleiches Zeitfenster)
-zeigt nur den großen Player, statt neu anzufangen. Tests: `NowPlayingTests`, mit
-`AppModel.PlayerFactory.silent` ohne Netz und Ton.
-
-## Player „Unterwegs hören“ (VCP-94)
-
-`speechSynthesis` in der PWA stoppt beim Sperren des Bildschirms, der native Player nicht
-(Hintergrundmodus `audio`). Er öffnet sich mit „Unterwegs hören“ im Stapel (oder einem Link auf
-`/lesen/hoeren`) und spielt gleich los.
-
-- **Ablauf** wie `src/web/static/lesen-hoeren.js`: Wiedergabeliste aus `GET /api/app/stapel`
-  (5/15/30/60 Min., Start mit `zeit` der Seite), je Text `GET /api/app/text`, satzweise ab dem
-  ersten Satz mit `start >= anchor`. Texte ohne Sätze und gelöschte (404) überspringt er.
-- **Bedienung:** Abspielen/Pause, Satz zurück, nächster Satz, nächster Text, Tempo 0,8–1,8
-  (`UserDefaults`, Schlüssel `player.tempo`), Liste mit Restzeit, „Das hier merken“. Pause bricht
-  den Satz ab, Weiterhören beginnt ihn neu (auch nach Anruf oder abgezogenem Kopfhörer).
-- **Stimme:** Nennt `GET /api/app/stapel` eine `stimme` (ElevenLabs, im Cockpit unter
-  Einstellungen → Vorlesen), holt `ServerSpeech` jeden Satz als MP3 von `GET /api/app/audio`
-  (`von`/`bis` = Satzgrenzen in UTF-16) und spielt ihn mit `AVAudioPlayer` (`enableRate` für das
-  Tempo); den nächsten Satz lädt er schon während des laufenden, das Laden läuft als
-  Hintergrund-Task. Lehnt der Server ab oder fehlt das Netz, zeigt der Player den Grund und liest
-  bis zum Schließen mit der Gerätestimme weiter. Gerätestimme: beste installierte `de-DE`-Stimme
-  (Premium vor Enhanced, ohne Spaß- und eigene Stimme), sonst die Standardstimme. `AVAudioSession` `.playback`/`.spokenAudio`, aktiv ab dem
-  ersten Satz; bei Pause bleibt sie aktiv, damit Sperrbildschirm und AirPods bei der App bleiben.
-- **Offline:** Je Text in der Liste ein Knopf (Pfeil nach unten) lädt den Text auf das Gerät
-  (`OfflineStore`, Application Support/Offline, nicht im Backup), mit Stimme vom Server auch jeden
-  Satz als MP3; weil das den ganzen Text auf einmal kostet, fragt die App vorher. Wischen löscht
-  die Kopie. `OfflineListenService` fragt erst den Server und nimmt ohne Netz (oder bei 5xx) die
-  Kopien: Wiedergabeliste aus den nicht fertigen Kopien, Text samt mitgeführter Lesestelle, Audio
-  gespeicherter Sätze immer von der Platte. Ein abgelehnter Token (401) bleibt ein Fehler.
-- **Sperrbildschirm:** `MPNowPlayingInfoCenter` mit Titel, Quelle, Dauer und Stelle als Schätzung
-  und Tempo. Die Schätzung beginnt bei 15 Zeichen pro Sekunde (Tempo 1) und lernt aus jedem zu Ende
-  gesprochenen Satz ab 20 Zeichen nach (`SpeechRate`, `UserDefaults` `player.zeichenProSekunde`). `MPRemoteCommandCenter`: Play, Pause, Umschalten,
-  nächster Titel = nächster Text, vorheriger Titel = Satz zurück (einen vorigen Text gibt es nicht),
-  `skipBackward`/`skipForward` = Satz zurück/vor, `changePlaybackRate`, `like` und `bookmark` =
-  merken. Mit Skip-Befehlen zeigt der Sperrbildschirm Skip-Knöpfe statt Titel-Knöpfen.
-  AirPods schicken Play/Pause, Doppeltipp (nächster Titel) und Dreifachtipp (vorheriger Titel);
-  `like`/`bookmark` kommen von AirPods nicht, ob Sperrbildschirm oder CarPlay sie anbieten, ist
-  auf dem Gerät noch zu prüfen: Jeder empfangene Befehl steht im Log (Subsystem
-  `dev.rubeen.cockpit`, Kategorie `player`, „Fernbedienung: …“), am Mac in der Konsole.
-- **Fortschritt:** nach jedem Satz `POST /api/app/fortschritt`, Anker = Anfang des nächsten
-  Satzes, Fortschritt nie sinkend (der Server nimmt jeden Wert), nach dem letzten Satz 1.
-- **Merken:** markiert den laufenden Satz, Anker wie `anchorAt` in `src/lesen/anchor.js`
-  (`quote`, je 32 Zeichen `prefix`/`suffix`, `start`), `cid` = UUID. Sätze über 4000 Zeichen
-  (`MAX_QUOTE` in `src/lesen/highlights.js`) werden gekürzt. Lehnt der Server ab, zeigt der Player
-  „Nicht gemerkt: …“ mit der Meldung des Servers.
-- **Ohne Netz:** Fortschritt (nur der letzte Stand je Text) und Markierungen (höchstens 100) kommen
-  in einen Puffer in den `UserDefaults` der App Group (`player.pending`) und gehen raus, sobald
-  `NWPathMonitor` wieder Netz meldet, beim nächsten Öffnen des Players (vor dem Laden von Liste und Text, damit
-  sie den nachgesendeten Stand zeigen), nach dem nächsten Satz und, auch ohne offenen Player, wenn
-  die App in den Vordergrund kommt (`AppModel.sendPendingListening`).
-  Andere 4xx-Antworten als 401/429 verwirft der Puffer; 401 bleibt liegen und startet den Login.
-  Den nächsten Text der Liste lädt der Player vor, während der laufende spielt: Der Wechsel klappt
-  so auch gesperrt und ohne Netz (mit Stimme vom Server liest dann die Gerätestimme).
-- **Zeichen:** Server und Leseansicht zählen in UTF-16 (JS-Strings). `SpeechText` rechnet deshalb
-  über `String.UTF16View`; fällt eine Kontextgrenze mitten in ein Emoji, rückt sie nach innen.
-
-Code in `Cockpit/Player/`: `SpeechText` (Sätze, Anker, Fortschritt), `PlayerMachine`
-(Zustandsmaschine: Ereignisse rein, Wirkungen raus), `PendingListening` (Puffer) sind reine
-Typen mit Tests in `CockpitTests/PlayerTests.swift`. `SpeechOutput` kapselt `AVSpeechSynthesizer`,
-`ListenService` den Server (`APIClient`), `Player` verbindet alles mit dem System.
-
-Im Simulator ohne Anmeldung vorführen (Debug-Build, fester Text statt Server):
-
-```sh
-make build
-xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/Cockpit.app
-xcrun simctl launch booted dev.rubeen.cockpit -PlayerDemo
-```
-
-Der erste Satz braucht im Simulator einige Sekunden, bis die Sprachausgabe geladen ist.
-Nur auf dem Gerät prüfbar: gesperrter Bildschirm, AirPods-Gesten, CarPlay-Audio, Premium-Stimme
-(Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch laden).
-
-## Player für Folgen
-
-`EpisodePlayerView` mit `Cockpit/Player/EpisodePlayer.swift`: lädt die fertige MP3 einmal über
-`GET /api/app/folge?id=…` (Geräte-Token) nach `Caches/Folgen/<id>.mp3` und spielt sie mit
-`AVPlayer`, danach auch ohne Netz. Sperrbildschirm und Kontrollzentrum zeigen Titel, Art, Länge
-und Stelle; Fernbedienung mit Abspielen/Pause, ±15/30 Sekunden, Stelle ziehen und Tempo. Anrufe
-unterbrechen und setzen fort, Kopfhörer ab hält an, AirPlay über `AVRoutePickerView`. Die Stelle
-je Folge bleibt in den UserDefaults der App Group.
-
-## `CockpitShared` für Share Extension (VCP-93) und Player (VCP-94)
+## `CockpitShared` für die Share Extension (VCP-93)
 
 ```swift
 let config = AppConfiguration()
@@ -258,19 +161,17 @@ let saved = try await api.saveToReadingList(url: link, title: title)  // saved.m
 
 - `KeychainStore`: `token()`, `save(token:)`, `deleteToken()`; Eintrag `dev.rubeen.cockpit` /
   `device-token`, lesbar nach dem ersten Entsperren, nur auf diesem Gerät.
-- `APIClient`: `me()`, `queue(minutes:)`, `text(id:)`, `saveProgress(id:progress:anchor:)`,
-  `addHighlight(_:)`, `saveToReadingList(url:title:id:)`, `saveToReadingList(pdfFile:title:id:)`
+- `APIClient`: `me()`, `signOut()`, `saveToReadingList(url:title:id:)`, `saveToReadingList(pdfFile:title:id:)`
   (Body als Stream aus der Datei), statisch `redeem(…)`. Fehler kommen als
   `APIError` (`status`, `code`, `message`); `isUnauthorized` heißt neu anmelden.
-- Modelle: `Me`, `Queue`/`QueueItem`, `ListenText`, `NewHighlight`, `HighlightResult`,
-  `SavedDocument`, `Redemption` (`DeviceToken`).
+- Modelle: `Me`, `SavedDocument`, `Redemption` (`DeviceToken`).
 - `SharedContent.detect(urls:texts:hasPDF:)`: Inhaltserkennung der Share Extension (rein, getestet).
 - `PendingShares`: Puffer im App-Group-Container (`init(appGroup:)`), `add`, `all`, `remove`,
   `send`, `flush(using:)`.
 
 Tests (`CockpitTests`): API-Client und Einlösen über einen `URLProtocol`-Mock, Keychain über
 `KeychainBackend` gemockt, dazu PKCE (Testvektor aus RFC 7636), Callback-Prüfung,
-Navigationsregeln (`RoutingTests`: Links, Reiter, Blatt mit Seiten), Player über den Reitern (`NowPlayingTests`). `ShareTests`: Inhaltserkennung, PDF-Upload (Body, Query, Header)
+Navigationsregeln (`RoutingTests`: Links, Reiter, Blatt mit Seiten). `ShareTests`: Inhaltserkennung, PDF-Upload (Body, Query, Header)
 und Offline-Puffer in einem temporären Verzeichnis.
 
 ## Share Extension „Zum Lesestapel“ (VCP-93)
@@ -320,7 +221,7 @@ Schema nicht.
 3. App in Xcode auf einem Simulator starten. Mit Signieren (Team eingetragen) gibt es die
    Keychain-Gruppe; der Simulator-Build aus `make build` hat keine Entitlements, dort scheitert das
    Speichern des Tokens (wird geloggt; die Bildschirme laufen mit dem Token aus der Antwort trotzdem,
-   Share Extension und Player nicht).
+   die Share Extension nicht).
 
 Nur mit signiertem Build auf dem Gerät (oder einem signierten Simulator-Build) prüfbar: der
 Universal-Link-Callback gegen den echten Server (Apple holt die AASA über sein CDN, das dauert nach
@@ -388,7 +289,7 @@ Den ersten Build einer Version prüft Apple (meist unter einem Tag), weitere Bui
 
 | Ordner | Inhalt |
 | --- | --- |
-| `Cockpit/` | App-Target: SwiftUI, Login, Player (VCP-94, `Cockpit/Player/`), native Bildschirme (`Cockpit/Native/`, je Bereich ein Ordner: `Lesen/`, `Notiz/`, `Suche/`, `Feeds/`, `Einstellungen/`) |
+| `Cockpit/` | App-Target: SwiftUI, Login, native Bildschirme (`Cockpit/Native/`, je Bereich ein Ordner: `Lesen/`, `Notiz/`, `Suche/`, `Feeds/`, `Einstellungen/`) |
 | `Shared/` | Lokales Swift Package `CockpitShared`: Konfiguration, Keychain, API-Client. Alles, was App und Extension teilen |
 | `CockpitTests/` | Unit-Tests (laufen in der App als Host) |
 | `ShareExtension/` | Share Extension „Zum Lesestapel“ (VCP-93) |

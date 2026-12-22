@@ -1,10 +1,10 @@
 import CockpitShared
 import SwiftUI
 
-/// Bereiche des Reiters „Lesen“ (`MAIN` und `MORE` in src/lesen/pages.js). Folgen, Markiert,
-/// Wiedersehen und Wissen haben keinen Chip, Links öffnen sie weiterhin hier.
+/// Bereiche des Reiters „Lesen“ (`MAIN` und `MORE` in src/lesen/pages.js). Wissen hat
+/// keinen Chip, Links öffnen es weiterhin hier.
 enum LesenSection: String, CaseIterable, Hashable, Identifiable {
-    case weiter, eingang, stapel, folgen, ingest, markiert, wiedersehen, wissen, feeds
+    case weiter, eingang, stapel, ingest, wissen, feeds
 
     /// Bereiche mit Chip, in dieser Reihenfolge; „Ingest“ nur, wenn der Server ihn eingerichtet hat.
     static let library: [LesenSection] = [.eingang, .stapel, .weiter, .ingest, .feeds]
@@ -19,10 +19,7 @@ enum LesenSection: String, CaseIterable, Hashable, Identifiable {
         case .weiter: "Weiter"
         case .eingang: "Sichten"
         case .stapel: "Stapel"
-        case .folgen: "Folgen"
         case .ingest: "Ingest"
-        case .markiert: "Markiert"
-        case .wiedersehen: "Wiedersehen"
         case .wissen: "Wissen"
         case .feeds: "Feeds"
         }
@@ -42,17 +39,14 @@ enum LesenSection: String, CaseIterable, Hashable, Identifiable {
         case .weiter: "arrow.forward.circle"
         case .eingang: "tray"
         case .stapel: "books.vertical"
-        case .folgen: "headphones"
         case .ingest: "checklist"
-        case .markiert: "highlighter"
-        case .wiedersehen: "arrow.clockwise.circle"
         case .wissen: "magnifyingglass"
         case .feeds: "dot.radiowaves.up.forward"
         }
     }
 }
 
-/// Reiter „Lesen“ nativ: oben die Bereiche als Glas-Chips (`LesenSection.library`), darunter der gewählte Bereich. Leseansicht und „Neue Folge“ kommen auf
+/// Reiter „Lesen“ nativ: oben die Bereiche als Glas-Chips (`LesenSection.library`), darunter der gewählte Bereich. Die Leseansicht kommt auf
 /// den Stapel des Reiters (`AppModel.libraryPath`), Links aus anderen Reitern landen über
 /// `AppModel.open(reading:)` hier. Braucht einen `NavigationStack` (`LibraryTab`).
 @MainActor
@@ -91,14 +85,6 @@ struct LesenScreen: View {
             StapelScreen(model: model, store: session.stack, ingest: session.ingest, toasts: session.toasts)
         case .ingest:
             IngestScreen(model: model, store: session.ingest, toasts: session.toasts)
-        case .folgen:
-            FolgenScreen()
-        case .markiert:
-            MarkiertScreen()
-        case .wiedersehen:
-            // Neu, wenn ein Link eine andere Woche verlangt (`/lesen/wiedersehen?woche=…`).
-            WiedersehenScreen(week: model.reviewWeek)
-                .id(model.reviewWeek ?? "")
         case .wissen:
             // Neu, wenn ein Link eine Frage oder einen Filter mitbringt (`/wissen?q=…`).
             WissenScreen(query: model.wissenQuery)

@@ -2,8 +2,7 @@ import CockpitShared
 import SwiftUI
 
 /// Stapel nativ (`/lesen/stapel` im Web): Zeitfenster füllen (5, 15, 30, 60 Min.) oder alles nach
-/// „Passt jetzt“, „Neueste“, „Kürzeste“, Gruppen-Chips, „Unterwegs hören“ (nativer Player) und
-/// „Folge erzeugen“. Zeilen öffnen die Leseansicht (angefangene an der Lesestelle); „Im Vault
+/// „Passt jetzt“, „Neueste“, „Kürzeste“, Gruppen-Chips. Zeilen öffnen die Leseansicht (angefangene an der Lesestelle); „Im Vault
 /// ablegen“ per Wischen oder Kontextmenü, sofort aus der Liste mit Rückgängig.
 ///
 /// Mit Ingest trägt jede Zeile ihr Abzeichen (`ingestBadge` im Web): „Ingest bereit“ und
@@ -54,7 +53,7 @@ struct StapelScreen: View {
 
     // MARK: Auswahl
 
-    /// Gruppen, Zeitfenster, Hören und Folge, Sortierung; mit Zeitfenster der Balken „x von y Min.“.
+    /// Gruppen, Zeitfenster, Sortierung; mit Zeitfenster der Balken „x von y Min.“.
     @ViewBuilder private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let stack = store.model {
@@ -71,34 +70,14 @@ struct StapelScreen: View {
                         LesenChip(label: "\(minutes) Min.", selected: store.query.zeit == minutes) { setZeit(minutes) }
                     }
                 }
-                HStack(spacing: 8) {
-                    Button {
-                        toasts.signal(.selection)
-                        model.listening = AppModel.ListenRequest(minutes: stack.listenZeit)
-                    } label: {
-                        Label("Unterwegs hören", systemImage: "headphones")
-                    }
-                    .buttonStyle(LesenQuietButtonStyle())
-                    .accessibilityHint("Öffnet den Player mit \(stack.listenZeit) Minuten")
-                    if stack.episodes {
-                        Button {
-                            toasts.signal(.selection)
-                            model.open(reading: .newEpisode(zeit: stack.episodeZeit))
-                        } label: {
-                            Label("Folge erzeugen", systemImage: "waveform")
-                        }
-                        .buttonStyle(LesenQuietButtonStyle())
-                    }
-                }
-                .padding(.horizontal, 16)
-                // Gelesenes und Gehörtes steht nicht mehr hier, sondern unter „Weiter“ (wie `.stapel-weiter` im Web).
+                // Gelesenes steht nicht mehr hier, sondern unter „Weiter“ (wie `.stapel-weiter` im Web).
                 if let decide = stack.decide, decide > 0 {
                     Button {
                         toasts.signal(.selection)
                         model.show(.weiter)
                     } label: {
                         HStack(spacing: 8) {
-                            Text(decide == 1 ? "Ein Text ist gelesen oder gehört – wie weiter?" : "\(decide) Texte sind gelesen oder gehört – wie weiter?")
+                            Text(decide == 1 ? "Ein Text ist gelesen – wie weiter?" : "\(decide) Texte sind gelesen – wie weiter?")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Theme.accent)
                                 .multilineTextAlignment(.leading)
@@ -247,7 +226,7 @@ struct StapelScreen: View {
         .contextMenu {
             Button {
                 toasts.signal(.selection)
-                model.libraryPath.append(.reader(id: item.id, highlight: nil, resume: item.started))
+                model.libraryPath.append(.reader(id: item.id, resume: item.started))
             } label: {
                 Label(item.started ? "Weiterlesen" : "Lesen", systemImage: "book")
             }
@@ -299,7 +278,7 @@ struct StapelScreen: View {
     }
 
     private func openReader(_ item: StackItem) {
-        model.libraryPath.append(.reader(id: item.id, highlight: nil, resume: item.started))
+        model.libraryPath.append(.reader(id: item.id, resume: item.started))
     }
 
     // MARK: Ingest

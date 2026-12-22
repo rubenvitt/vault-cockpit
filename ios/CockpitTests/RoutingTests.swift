@@ -13,10 +13,7 @@ final class RoutingTests: XCTestCase {
 
     @MainActor
     private func app() -> AppModel {
-        let model = AppModel(config: AppConfiguration(info: ["CockpitServerURL": "https://vault.test"]))
-        // `/lesen/hoeren` startet den Player; hier ohne Netz und Ton.
-        model.players = .silent
-        return model
+        AppModel(config: AppConfiguration(info: ["CockpitServerURL": "https://vault.test"]))
     }
 
     func testOwnPagesOpenNatively() {
@@ -65,14 +62,9 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(decide("https://vault.test/lesen/eingang?gruppe=ohne"), .reading(.inbox(group: "ohne")))
         XCTAssertEqual(decide("https://vault.test/lesen/stapel?zeit=15"), .reading(.stack(StackQuery(zeit: 15))))
         XCTAssertEqual(decide("https://vault.test/lesen/stapel?sort=kurz&gruppe=g1"), .reading(.stack(StackQuery(sort: "kurz", group: "g1"))))
-        XCTAssertEqual(decide("https://vault.test/lesen/doc?id=d1#weiter"), .reading(.reader(id: "d1", highlight: nil, resume: true)))
-        XCTAssertEqual(decide("https://vault.test/lesen/doc?id=d1#h-m7"), .reading(.reader(id: "d1", highlight: "m7", resume: false)))
-        XCTAssertEqual(decide("https://vault.test/lesen/markiert?quelle=Blatt"), .reading(.highlights(HighlightQuery(site: "Blatt"))))
-        XCTAssertEqual(decide("https://vault.test/lesen/wiedersehen?woche=2026-W43"), .reading(.review(week: "2026-W43")))
-        XCTAssertEqual(decide("https://vault.test/lesen/folgen"), .reading(.episodes))
-        XCTAssertEqual(decide("https://vault.test/lesen/folgen/neu?zeit=15"), .reading(.newEpisode(zeit: 15)))
+        XCTAssertEqual(decide("https://vault.test/lesen/doc?id=d1#weiter"), .reading(.reader(id: "d1", resume: true)))
+        XCTAssertEqual(decide("https://vault.test/lesen/doc?id=d1#h-m7"), .reading(.reader(id: "d1", resume: false)))
         XCTAssertEqual(decide("https://vault.test/lesen/hinzufuegen"), .reading(.add))
-        XCTAssertEqual(decide("https://vault.test/lesen/hoeren?zeit=30"), .reading(.listen(zeit: 30)))
         XCTAssertEqual(decide("https://vault.test/lesen/ingest"), .reading(.ingest))
         XCTAssertEqual(decide("https://vault.test/lesen/weiter"), .reading(.weiter))
         XCTAssertEqual(decide("https://vault.test/lesen"), .reading(.weiter))
@@ -99,25 +91,21 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(model.libraryPath, [])
 
         model.open(path: "/lesen/doc?id=d1#weiter")
-        XCTAssertEqual(model.libraryPath, [.reader(id: "d1", highlight: nil, resume: true)])
+        XCTAssertEqual(model.libraryPath, [.reader(id: "d1", resume: true)])
         model.open(path: "/lesen/doc?id=d2")
         XCTAssertEqual(model.libraryPath.count, 2, "aus dem Lesen heraus obendrauf")
         model.open(path: "/lesen/doc?id=d2")
         XCTAssertEqual(model.libraryPath.count, 2, "derselbe Text nicht zweimal")
 
         model.open(path: "/lesen/wiedersehen?woche=2026-W43")
-        XCTAssertEqual(model.readingSection, .wiedersehen)
-        XCTAssertEqual(model.reviewWeek, "2026-W43")
+        XCTAssertEqual(model.readingSection, .weiter)
         XCTAssertEqual(model.libraryPath, [], "Bereich wechseln schließt die Leseansicht")
 
         model.tab = .today
         model.open(path: "/lesen/doc?id=d3#h-m1")
         XCTAssertEqual(model.tab, .reading)
-        XCTAssertEqual(model.libraryPath, [.reader(id: "d3", highlight: "m1", resume: false)], "aus einem anderen Reiter frisch")
+        XCTAssertEqual(model.libraryPath, [.reader(id: "d3", resume: false)], "aus einem anderen Reiter frisch")
 
-        model.open(path: "/lesen/hoeren?zeit=30")
-        XCTAssertEqual(model.listening?.minutes, 30)
-        XCTAssertEqual(model.tab, .reading, "der Player lässt den Reiter stehen")
         model.open(path: "/lesen/hinzufuegen")
         XCTAssertTrue(model.showsAdd)
         model.open(path: "/lesen/feeds")
@@ -126,17 +114,23 @@ final class RoutingTests: XCTestCase {
         model.open(path: "/wissen?q=Lesen&lesen=1")
         XCTAssertEqual(model.readingSection, .wissen)
         XCTAssertEqual(model.wissenQuery, WissenQuery(q: "Lesen", lesen: true))
-        model.open(path: "/lesen/folgen/neu?zeit=15")
-        XCTAssertEqual(model.newEpisodeZeit, 15)
-        XCTAssertEqual(model.libraryPath.last, .newEpisode(zeit: 15))
-        model.open(path: "/lesen/markiert?thema=Technik")
-        XCTAssertEqual(model.readingSection, .markiert)
-        XCTAssertEqual(model.highlightQuery, HighlightQuery(topic: "Technik"))
         model.open(path: "/lesen/ingest")
         XCTAssertEqual(model.readingSection, .ingest)
         XCTAssertEqual(model.libraryPath, [])
         model.open(path: "/lesen/ingest/doc?id=d4")
         XCTAssertEqual(model.libraryPath, [.ingestReview(id: "d4")], "Prüfansicht auf den Stapel des Lesens")
+    }
+
+    /// Folgen, Hören, Markiert und Wiedersehen gibt es nicht mehr; alte Links landen unter „Weiter“.
+    @MainActor
+    func testLinksToRemovedPagesLandInReading() async {
+        for path in ["/lesen/folgen#hoeren", "/lesen/folgen/neu?zeit=15", "/lesen/hoeren?zeit=30", "/lesen/markiert?thema=Technik", "/lesen/wiedersehen?woche=2026-W43"] {
+            let model = app()
+            model.open(path: path)
+            XCTAssertEqual(model.tab, .reading, path)
+            XCTAssertEqual(model.readingSection, .weiter, path)
+            XCTAssertEqual(model.libraryPath, [], path)
+        }
     }
 
     @MainActor
@@ -147,7 +141,7 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(model.tab, .reading)
         XCTAssertEqual(model.readingSection, .weiter, "/lesen führt zu „Weiter“")
         model.open(path: "/lesen/doc?id=d1")
-        XCTAssertEqual(model.libraryPath, [.reader(id: "d1", highlight: nil, resume: false)])
+        XCTAssertEqual(model.libraryPath, [.reader(id: "d1", resume: false)])
 
         model.open(path: "/lesen/eingang?gruppe=ohne")
         XCTAssertEqual(model.readingSection, .eingang)
@@ -306,24 +300,5 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(facts.map(\.label), ["Kalender", "Letzter Abruf"], "„Letzter Erfolg“ steht schon als Angabe da")
         XCTAssertEqual(facts.first?.value, "2")
         XCTAssertTrue(facts[1].value.hasPrefix("25.10. 10:00 · vor "), facts[1].value)
-    }
-
-    func testEpisodeFileAndClock() {
-        XCTAssertEqual(EpisodePlayer.file(for: "3f2a-b9").lastPathComponent, "3f2a-b9.mp3")
-        XCTAssertEqual(EpisodePlayer.file(for: "../../etwas").lastPathComponent, "etwas.mp3", "nur sichere Zeichen")
-        XCTAssertEqual(EpisodePlayer.file(for: "x").deletingLastPathComponent().lastPathComponent, "Folgen")
-        XCTAssertEqual(EpisodePlayer.clock(75), "1:15")
-        XCTAssertEqual(EpisodePlayer.clock(3725), "1:02:05")
-        XCTAssertEqual(EpisodePlayer.clock(.nan), "0:00")
-    }
-
-    func testCachedEpisodeIsReloadedWhenServerSizeChanged() throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mp3")
-        defer { try? FileManager.default.removeItem(at: file) }
-        XCTAssertFalse(EpisodePlayer.isCached(file, bytes: 0), "nichts im Cache")
-        try Data(count: 10).write(to: file)
-        XCTAssertTrue(EpisodePlayer.isCached(file, bytes: 10))
-        XCTAssertTrue(EpisodePlayer.isCached(file, bytes: 0), "Größe unbekannt: Cache nehmen")
-        XCTAssertFalse(EpisodePlayer.isCached(file, bytes: 8), "bereinigt auf dem Server: neu laden")
     }
 }

@@ -141,7 +141,7 @@ struct FeedsScreen: View {
                     remove(group, store: store)
                 }
             case .export(let url):
-                FolgenShareSheet(url: url)
+                ShareFileSheet(items: [url])
                     .presentationDetents([.medium, .large])
             case .bulkMove:
                 FeedsScreenBulkMoveSheet(store: store, toasts: session.toasts) { finishBulk() }

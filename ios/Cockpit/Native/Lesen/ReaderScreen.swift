@@ -2,24 +2,6 @@ import CockpitShared
 import SwiftUI
 import UIKit
 
-/// Sprungziel beim Öffnen der Leseansicht: `#weiter` (gespeicherte Lesestelle) oder `#h-<id>`
-/// (eine Markierung).
-enum ReaderAnchor: Hashable, Sendable {
-    case resume
-    case highlight(String)
-
-    /// Wie `ReadingRoute.reader(id:highlight:resume:)`: die Markierung geht vor; nil = oben anfangen.
-    init?(highlight: String?, resume: Bool) {
-        if let highlight, !highlight.isEmpty {
-            self = .highlight(highlight)
-        } else if resume {
-            self = .resume
-        } else {
-            return nil
-        }
-    }
-}
-
 /// Was die Leseansicht von der Anmeldung braucht: Kontext (API, Meldungen, Links) und den einen
 /// Puffer des Lesens (`ReadingBuffer`). Setzt, wer die Leseansicht zeigt, mit `.readerServices(_:)`.
 struct ReaderServices {
@@ -52,8 +34,6 @@ extension View {
 final class ReaderKeeper {
     let store: ReaderStore
     let images: ReaderImageLoader
-    /// Erster sichtbarer Block (für „Absatz markieren“), ohne die Ansicht neu zu zeichnen.
-    var topBlock: Int?
 
     init(store: ReaderStore, images: ReaderImageLoader) {
         self.store = store
@@ -66,26 +46,27 @@ final class ReaderKeeper {
     }
 }
 
-/// Anderer Artikel aus der Leseansicht (Stapel, Querverbindung, Link im Text).
+/// Anderer Artikel aus der Leseansicht (Stapel, Link im Text).
 struct ReaderLinkTarget: Hashable {
     let docID: String
-    let anchor: ReaderAnchor?
+    let resume: Bool
 }
 
-/// Leseansicht nativ (`/lesen/doc?id=…` im Web): Text mit Markierungen und Notizen, Schriftgröße,
-/// Schriftart und Hell/Dunkel, Fortschritt mit „noch n min“, Auswahl mit Markieren, Notiz,
-/// Verbinden und In Inbox, die Entscheidungen nach dem Lesen, Markierungen und Stapel als Blatt.
+/// Leseansicht nativ (`/lesen/doc?id=…` im Web): Text mit Schriftgröße, Schriftart und
+/// Hell/Dunkel, Fortschritt mit „noch n min“, die Entscheidungen nach dem Lesen, Stapel als Blatt.
+/// Text lässt sich auswählen (Kopieren, Nachschlagen vom System).
 ///
 /// Der Text läuft bis unter die Leisten (VCP-153): oben schweben nur Zurück und das Menü, unten
-/// eine Glas-Leiste mit Markierungen, Fortschritt und Darstellung. Die Tableiste ist hier weg.
-/// Mit einer Auswahl wird die Leiste zur Auswahl-Leiste, am Ende des Texts zu „Gelesen“.
+/// eine Glas-Leiste mit Fortschritt und Darstellung. Die Tableiste ist hier weg. Am Ende des
+/// Texts wird die Leiste zu „Gelesen“.
 ///
-/// Zeigt sofort den gespeicherten Stand und lädt dann neu; ohne Netz gehen Markieren, Notiz,
-/// Fortschritt und Entscheidungen in den Puffer (wartende Markierungen gestrichelt).
+/// Zeigt sofort den gespeicherten Stand und lädt dann neu; ohne Netz gehen Fortschritt und
+/// Entscheidungen in den Puffer.
 @MainActor
 struct ReaderScreen: View {
     let docID: String
-    let anchor: ReaderAnchor?
+    /// An der gespeicherten Lesestelle öffnen (`#weiter`), sonst oben.
+    let resume: Bool
 
     @Environment(\.readerServices) private var services
     @Environment(\.scenePhase) private var scenePhase
@@ -97,15 +78,9 @@ struct ReaderScreen: View {
     @AppStorage(ReaderAppearance.themeKey) private var theme = ReaderAppearance.defaultTheme
 
     @State private var keeper: ReaderKeeper?
-    @State private var selection: ReaderSelection?
-    /// Kurz hervorgehoben nach einem Sprung zu einer Markierung (`mark:target` im Web).
-    @State private var flashMark: String?
     @State private var scrollRequest: ReaderScrollRequest?
-    @State private var clearSelection = 0
-    @State private var activeSheet: ReaderSheet?
-    /// Welches Blatt zuletzt offen war (für das Aufräumen beim Schließen).
-    @State private var shownSheet: ReaderSheet?
-    /// Läuft, wenn das Blatt zu ist (Blatt wechseln, Seite öffnen).
+    @State private var showsStack = false
+    /// Läuft, wenn das Blatt zu ist (Seite öffnen).
     @State private var afterSheet: (@MainActor () -> Void)?
     @State private var next: ReaderLinkTarget?
     @State private var positioned = false
@@ -122,9 +97,9 @@ struct ReaderScreen: View {
     /// Höhe der Leisten unten, damit der Text darüber zu Ende scrollen kann.
     @State private var bottomBarHeight: CGFloat = 0
 
-    init(docID: String, anchor: ReaderAnchor? = nil) {
+    init(docID: String, resume: Bool = false) {
         self.docID = docID
-        self.anchor = anchor
+        self.resume = resume
     }
 
     private var store: ReaderStore? { keeper?.store }
@@ -158,7 +133,7 @@ struct ReaderScreen: View {
             if let store { Task { await store.flushProgress() } }
         }
         .navigationDestination(item: $next) { target in
-            ReaderScreen(docID: target.docID, anchor: target.anchor)
+            ReaderScreen(docID: target.docID, resume: target.resume)
                 .readerServices(services)
         }
     }
@@ -193,14 +168,10 @@ struct ReaderScreen: View {
         let store = keeper.store
         return ReaderTextView(
             document: document(model),
-            ranges: model.ranges,
-            focusedMark: selection?.markID ?? flashMark,
             scrollRequest: scrollRequest,
-            clearSelection: clearSelection,
-            canMark: store.canMark,
             bottomBar: bottomBarHeight,
             images: keeper.images,
-            actions: textActions(keeper, services)
+            actions: textActions(store, services)
         )
         // Der Text scrollt unter den schwebenden Leisten durch; die Ränder gleicht die Textansicht
         // selbst aus (`adjustedContentInset`).
@@ -211,17 +182,19 @@ struct ReaderScreen: View {
                 .padding(.top, 4)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomBar(keeper, model, services)
+            bottomBar(store, model, services)
         }
-        .toolbar { toolbarItems(keeper, model) }
-        .sheet(item: $activeSheet, onDismiss: sheetDismissed) { sheet in
-            sheetContent(sheet, store, services)
+        .toolbar { toolbarItems(store, model) }
+        .sheet(isPresented: $showsStack, onDismiss: sheetDismissed) {
+            ReaderStackSheet(store: store, sans: sans, onOpenDoc: { entry in
+                after { next = ReaderLinkTarget(docID: entry.id, resume: entry.started) }
+            }, onOpenPath: { path in
+                after { openWebPath(path, services) }
+            })
         }
         // Am Ende angekommen: ein kurzes „geschafft“.
         .sensoryFeedback(.success, trigger: reachedEnd) { _, reached in reached }
-        .onChange(of: positionKey(store), initial: true) {
-            positionIfNeeded()
-        }
+        .onAppear { positionIfNeeded(model) }
     }
 
     /// Was die Textansicht setzt; neu gesetzt wird nur, wenn sich davon etwas ändert.
@@ -252,51 +225,25 @@ struct ReaderScreen: View {
         return url
     }
 
-    private func textActions(_ keeper: ReaderKeeper, _ services: ReaderServices) -> ReaderTextActions {
-        let store = keeper.store
-        return ReaderTextActions(
-            select: { range in
-                if let range {
-                    selection = .range(range)
-                } else if case .range = selection {
-                    // Leere Auswahl hebt nur eine Auswahl auf, nicht die angetippte Markierung.
-                    selection = nil
-                }
-            },
-            tapMark: { id in
-                services.context.toasts.signal(.selection)
-                selection = selection?.markID == id ? nil : .mark(id)
-            },
-            tapText: {
-                if selection?.markID != nil { selection = nil }
-            },
+    private func textActions(_ store: ReaderStore, _ services: ReaderServices) -> ReaderTextActions {
+        ReaderTextActions(
             scrolled: { progress, block in
-                keeper.topBlock = block
                 if progress >= 1, !reachedEnd { reachedEnd = true }
                 store.scrolled(progress: progress, firstVisibleBlock: block)
             },
-            open: { url in open(url, services) },
-            command: { command, range in run(command, on: .range(range), store) }
+            open: { url in open(url, services) }
         )
     }
 
     // MARK: Leiste unten
 
-    /// Unten: Meldungen, dann je nach Lage die Auswahl-Leiste, „Wiki“ und „Gelesen“ am Ende des
-    /// Texts, sonst die Leiste mit Markierungen, Fortschritt und Darstellung.
-    private func bottomBar(_ keeper: ReaderKeeper, _ model: ReadingDocModel, _ services: ReaderServices) -> some View {
-        let store = keeper.store
-        let selecting = selection != nil && store.canMark
-        let ingest = !selecting && showsIngest(store, model)
-        let deciding = !selecting && showsDecisions(store, model)
+    /// Unten: Meldungen, dann „Wiki“ und „Gelesen“ am Ende des Texts, sonst die Leiste mit
+    /// Fortschritt und Darstellung.
+    private func bottomBar(_ store: ReaderStore, _ model: ReadingDocModel, _ services: ReaderServices) -> some View {
+        let ingest = showsIngest(store, model)
+        let deciding = showsDecisions(store, model)
         return VStack(spacing: 0) {
             ToastStack(center: services.context.toasts)
-            if let selection, store.canMark {
-                ReaderSelectionBar(selection: selection, isPending: selection.markID.flatMap { model.highlight($0)?.isPending } ?? false, busy: store.busy) { command in
-                    run(command, on: selection, store)
-                }
-                .transition(barTransition)
-            }
             if ingest {
                 ReaderIngestBar(status: ingestStatus(store, model), follows: followsDraft, review: { openIngestReview() })
                     .transition(barTransition)
@@ -312,17 +259,15 @@ struct ReaderScreen: View {
                 })
                 .transition(barTransition)
             }
-            if !selecting, !ingest, !deciding {
+            if !ingest, !deciding {
                 ReaderControlBar(
                     store: store,
                     buffer: services.buffer,
                     toasts: services.context.toasts,
-                    marks: model.highlights.count,
                     showsResume: model.anchor > 0 && model.weiter > 0 && model.doc.progress < 1,
                     level: $level,
                     sans: $sans,
                     theme: $theme,
-                    onMarks: { present(.side(.marks)) },
                     onResume: {
                         services.context.toasts.signal(.selection)
                         scrollRequest = ReaderScrollRequest(offset: model.weiter, animated: !reduceMotion)
@@ -347,11 +292,7 @@ struct ReaderScreen: View {
 
     private func barKey(_ store: ReaderStore, _ model: ReadingDocModel) -> String {
         let ingest = showsIngest(store, model) ? "ingest-\(ingestStatus(store, model) ?? "-")" : ""
-        switch selection {
-        case .range?: return "auswahl"
-        case .mark(let id)?: return "markierung-\(id)"
-        case nil: return (showsDecisions(store, model) ? "entscheiden" : "") + ingest
-        }
+        return (showsDecisions(store, model) ? "entscheiden" : "") + ingest
     }
 
     // MARK: Ingest
@@ -426,10 +367,9 @@ struct ReaderScreen: View {
 
     // MARK: Werkzeuge
 
-    /// Oben nur der Ladekreis und das Menü; Markierungen und Darstellung stehen unten am Daumen.
+    /// Oben nur der Ladekreis und das Menü; die Darstellung steht unten am Daumen.
     @ToolbarContentBuilder
-    private func toolbarItems(_ keeper: ReaderKeeper, _ model: ReadingDocModel) -> some ToolbarContent {
-        let store = keeper.store
+    private func toolbarItems(_ store: ReaderStore, _ model: ReadingDocModel) -> some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             if store.state.isRefreshing {
                 ProgressView()
@@ -437,14 +377,13 @@ struct ReaderScreen: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            actionsMenu(keeper, model)
+            actionsMenu(store, model)
         }
     }
 
-    /// Entscheidungen nach dem Lesen, Absatz markieren, Stapel, Original und Teilen.
-    private func actionsMenu(_ keeper: ReaderKeeper, _ model: ReadingDocModel) -> some View {
-        let store = keeper.store
-        return Menu {
+    /// Entscheidungen nach dem Lesen, Stapel, Original und Teilen.
+    private func actionsMenu(_ store: ReaderStore, _ model: ReadingDocModel) -> some View {
+        Menu {
             Section {
                 if model.decisions.fertig {
                     Button {
@@ -487,17 +426,9 @@ struct ReaderScreen: View {
                 }
             }
             Section {
-                if store.canMark {
-                    Button {
-                        services?.context.toasts.signal(.selection)
-                        let block = keeper.topBlock ?? 0
-                        Task { await store.toggleMark(block: block) }
-                    } label: {
-                        Label("Absatz markieren", systemImage: "highlighter")
-                    }
-                }
                 Button {
-                    present(.side(.stack))
+                    services?.context.toasts.signal(.selection)
+                    showsStack = true
                 } label: {
                     Label("Stapel", systemImage: "books.vertical")
                 }
@@ -525,128 +456,21 @@ struct ReaderScreen: View {
         .accessibilityLabel("Aktionen")
     }
 
-    // MARK: Blätter
+    // MARK: Blatt „Stapel“
 
-    @ViewBuilder
-    private func sheetContent(_ sheet: ReaderSheet, _ store: ReaderStore, _ services: ReaderServices) -> some View {
-        switch sheet {
-        case .side(let tab):
-            ReaderSideSheet(store: store, tab: tab, sans: sans, onJump: { id in
-                after { jump(toHighlight: id) }
-            }, onNote: { id in
-                after { present(.note(.highlight(id))) }
-            }, onConnect: { id in
-                after { run(.connect, on: .mark(id), store) }
-            }, onOpenDoc: { entry in
-                after { next = ReaderLinkTarget(docID: entry.id, anchor: entry.started ? .resume : nil) }
-            }, onOpenPath: { path in
-                after { openWebPath(path, services) }
-            })
-        case .note(let target):
-            let existing = highlight(of: target, store)
-            ReaderNoteSheet(quote: quote(of: target, store), initial: existing?.note ?? "", sans: sans, canDelete: existing?.note?.isEmpty == false, onSave: { text in
-                saveNote(text, target, store)
-            }, onDelete: {
-                if case .highlight(let id) = target { Task { await store.deleteNote(for: id) } }
-            })
-        case .connections:
-            ReaderConnectionsSheet(store: store, sans: sans) { path in
-                afterSheet = { openWebPath(path, services) }
-            }
-        }
-    }
-
-    private func present(_ sheet: ReaderSheet) {
-        services?.context.toasts.signal(.selection)
-        shownSheet = sheet
-        activeSheet = sheet
-    }
-
-    /// Erst das Blatt schließen, dann `action` (ein Blatt über dem Blatt geht nicht).
+    /// Erst das Blatt schließen, dann `action`.
     private func after(_ action: @escaping @MainActor () -> Void) {
         afterSheet = action
-        activeSheet = nil
+        showsStack = false
     }
 
     private func sheetDismissed() {
-        switch shownSheet {
-        case .connections?:
-            store?.closeConnections()
-            endSelection()
-        case .note?:
-            endSelection()
-        default:
-            break
-        }
-        shownSheet = nil
         let action = afterSheet
         afterSheet = nil
         action?()
     }
 
-    private func highlight(of target: ReaderNoteTarget, _ store: ReaderStore) -> ReadingHighlight? {
-        guard case .highlight(let id) = target else { return nil }
-        return store.model?.highlight(id)
-    }
-
-    private func quote(of target: ReaderNoteTarget, _ store: ReaderStore) -> String {
-        switch target {
-        case .range(let range): store.text?.slice(range) ?? ""
-        case .highlight(let id): store.model?.highlight(id)?.quote ?? ""
-        }
-    }
-
-    private func saveNote(_ text: String, _ target: ReaderNoteTarget, _ store: ReaderStore) {
-        services?.context.toasts.signal(.selection)
-        switch target {
-        case .range(let range):
-            Task { await store.addNote(text, to: range) }
-        case .highlight(let id):
-            Task { await store.setNote(text, for: id) }
-        }
-    }
-
-    // MARK: Kommandos
-
-    /// Kommando der Leiste oder des Menüs an der Auswahl; die Stores ändern die Ansicht sofort.
-    private func run(_ command: ReaderCommand, on target: ReaderSelection, _ store: ReaderStore) {
-        services?.context.toasts.signal(.selection)
-        switch (command, target) {
-        case (.mark, .range(let range)):
-            endSelection()
-            Task { await store.mark(range) }
-        case (.note, .range(let range)):
-            present(.note(.range(range)))
-        case (.note, .mark(let id)):
-            present(.note(.highlight(id)))
-        case (.connect, .range(let range)):
-            Task { await store.loadConnections(for: range) }
-            present(.connections)
-        case (.connect, .mark(let id)):
-            if let highlight = store.model?.highlight(id), highlight.isPending, let range = highlight.range {
-                Task { await store.loadConnections(for: range) }
-            } else {
-                Task { await store.loadConnections(for: .highlight(id)) }
-            }
-            present(.connections)
-        case (.inbox, .range(let range)):
-            endSelection()
-            Task { await store.sendToInbox(range) }
-        case (.inbox, .mark(let id)):
-            endSelection()
-            Task { await store.sendToInbox(highlight: id) }
-        case (.delete, .mark(let id)):
-            endSelection()
-            Task { await store.deleteHighlight(id) }
-        case (.mark, .mark), (.delete, .range):
-            break
-        }
-    }
-
-    private func endSelection() {
-        selection = nil
-        clearSelection += 1
-    }
+    // MARK: Entscheiden
 
     /// „Fertig, weg“, „In den Vault“, „Zurück auf den Stapel“; danach keine Leiste am Ende mehr.
     /// Mit `close` („Fertig, weg“) schließt sich die Leseansicht; die Meldung mit „Rückgängig“
@@ -682,48 +506,11 @@ struct ReaderScreen: View {
 
     // MARK: Springen und Öffnen
 
-    /// Einmal nach dem ersten Stand: zur Lesestelle (`#weiter`) oder Markierung (`#h-…`).
-    private func positionIfNeeded() {
-        guard !positioned, let store, let model = store.model else { return }
-        switch anchor {
-        case nil:
-            positioned = true
-        case .resume?:
-            positioned = true
-            if model.weiter > 0 { scrollRequest = ReaderScrollRequest(offset: model.weiter) }
-        case .highlight(let id)?:
-            if let highlight = model.highlight(id), let range = highlight.range, !highlight.lost {
-                positioned = true
-                scrollRequest = ReaderScrollRequest(offset: range.lowerBound)
-                flash(id)
-            } else if !store.state.isRefreshing {
-                // Erst nach dem Neuladen aufgeben: im gespeicherten Stand kann sie noch fehlen.
-                positioned = true
-                if model.highlight(id) != nil { services?.context.toasts.show("Stelle nicht mehr im Text") }
-            }
-        }
-    }
-
-    private func positionKey(_ store: ReaderStore) -> String {
-        "\(store.model != nil) \(store.state.isRefreshing) \(store.model?.highlights.count ?? 0)"
-    }
-
-    private func jump(toHighlight id: String) {
-        guard let highlight = store?.model?.highlight(id) else { return }
-        guard let range = highlight.range, !highlight.lost else {
-            services?.context.toasts.show("Stelle nicht mehr im Text")
-            return
-        }
-        scrollRequest = ReaderScrollRequest(offset: range.lowerBound, animated: !reduceMotion)
-        flash(id)
-    }
-
-    private func flash(_ id: String) {
-        flashMark = id
-        Task {
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            if flashMark == id { flashMark = nil }
-        }
+    /// Einmal beim ersten Stand: mit `#weiter` zur Lesestelle.
+    private func positionIfNeeded(_ model: ReadingDocModel) {
+        guard !positioned else { return }
+        positioned = true
+        if resume, model.weiter > 0 { scrollRequest = ReaderScrollRequest(offset: model.weiter) }
     }
 
     /// Link im Text: eigener Server nativ (Leseansicht) oder als Pfad an die App, sonst Safari.
@@ -739,14 +526,10 @@ struct ReaderScreen: View {
         openWebPath(path, services)
     }
 
-    /// Web-Pfad eines Treffers oder Bereichs: Artikel nativ, alles andere entscheidet die App.
+    /// Web-Pfad eines Links oder Bereichs: Artikel nativ, alles andere entscheidet die App.
     private func openWebPath(_ path: String, _ services: ReaderServices) {
-        if case .reader(let id, let highlight, let resume)? = ReadingRoute(webPath: path) {
-            if id == docID {
-                if let highlight { jump(toHighlight: highlight) }
-            } else {
-                next = ReaderLinkTarget(docID: id, anchor: ReaderAnchor(highlight: highlight, resume: resume))
-            }
+        if case .reader(let id, let resume)? = ReadingRoute(webPath: path) {
+            if id != docID { next = ReaderLinkTarget(docID: id, resume: resume) }
         } else {
             services.context.openPath(path)
         }

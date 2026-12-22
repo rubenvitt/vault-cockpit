@@ -9,7 +9,7 @@ import UIKit
 enum NavigationDecision: Equatable {
     /// Woche, Rückblick und Planen der laufenden Woche: Reiter „Heute“.
     case native(NativeRoute)
-    /// Eingang, Stapel, Leseansicht, Folgen, Markiert, Wiedersehen, Hinzufügen, Hören.
+    /// Eingang, Stapel, Leseansicht, Weiter, Ingest, Hinzufügen.
     case reading(ReadingRoute)
     /// Notiz, Graph, Suche, Wissen, Zustand, Einstellungen, Feeds.
     case page(PageRoute)

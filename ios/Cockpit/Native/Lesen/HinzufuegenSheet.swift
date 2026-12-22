@@ -125,7 +125,7 @@ struct HinzufuegenSheet: View {
             Button("Jetzt lesen") {
                 toasts.signal(.selection)
                 model.showsAdd = false
-                model.open(reading: .reader(id: doc.id, highlight: nil, resume: false))
+                model.open(reading: .reader(id: doc.id, resume: false))
             }
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
