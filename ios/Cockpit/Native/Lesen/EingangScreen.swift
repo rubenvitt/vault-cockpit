@@ -272,7 +272,7 @@ struct EingangScreen: View {
         }
     }
 
-    /// „Eingang leer“ mit Weg zum Stapel, darunter gleich „Adresse speichern“ (offen wie im Web).
+    /// „Nichts zu sichten“ mit Weg zum Stapel, darunter gleich „Adresse speichern“ (offen wie im Web).
     private func empty(_ inbox: ReadingInboxModel) -> some View {
         ScrollView {
             VStack(spacing: 28) {
@@ -283,7 +283,7 @@ struct EingangScreen: View {
                         .foregroundStyle(Theme.ok)
                         .symbolEffect(.bounce, value: isEmpty)
                         .accessibilityHidden(true)
-                    Text("Eingang leer")
+                    Text("Nichts zu sichten")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(Theme.text)
                     Text(inbox.today.seen > 0 ? "Heute \(inbox.today.seen) gesichtet." : "Alles gesichtet.")

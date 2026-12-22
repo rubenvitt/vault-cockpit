@@ -76,7 +76,7 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   `WeekModel.todayTasks`). Nur in Zunder für heute Eingeplantes ohne Fälligkeit fehlt dann.
   Im Simulator gegen einen lokalen Server: `-DeviceToken vct_… -DictationDemo "Text"` (Debug-Build).
 - **Reiter „Lesen“** (`Cockpit/Native/Lesen/LesenScreen.swift`, `LesenSectionBar`): über Glas-Chips
-  Eingang (mit der Zahl zu sichtender Texte), Stapel, Weiter, Ingest (mit der Zahl bereiter Entwürfe,
+  Sichten (mit der Zahl zu sichtender Texte), Stapel, Weiter, Ingest (mit der Zahl bereiter Entwürfe,
   nur wenn der Server ihn kennt) und Feeds (`LesenSection.library`, `AppModel.readingSection`).
   Folgen, Markiert, Wiedersehen und Wissen haben keinen Chip; Links öffnen sie weiter in diesem Reiter.
 - **Leseansicht** (`ReaderScreen.swift`, `ReaderScreenPanels.swift`, `ReaderScreenText.swift`): Der
