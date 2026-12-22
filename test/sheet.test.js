@@ -123,7 +123,7 @@ function setup({ tasks = TASKS, notes = {}, claude = null, now = new Date('2026-
   const events = [{ title: 'Zahnarzt', start: new Date(`${DAY}T08:00:00Z`), end: new Date(`${DAY}T09:00:00Z`), allDay: false, location: null }];
   const calendars = { configured: () => true, events: async () => ({ events, errors: [] }) };
   const flames = [];
-  const flameCalendar = { create: async (e) => (flames.push(e), `ev${flames.length}`), remove: async () => void flames.pop() };
+  const flameCalendar = { find: async () => null, create: async (e) => (flames.push(e), `ev${flames.length}`), remove: async () => void flames.pop() };
   const clock = { now };
   const jots = new Map();
   const store = createSheetStore({ dir });
@@ -132,7 +132,7 @@ function setup({ tasks = TASKS, notes = {}, claude = null, now = new Date('2026-
     store, editor, settings, state: jots, claude: writer, zunder: () => zunder, flameCalendar: () => flameCalendar, now: () => clock.now, logger: quiet,
     collector: createCollector({ index, settings, zunder: () => zunder, calendars, now: () => clock.now, logger: quiet }),
   });
-  return { root, dir, store, zunder, asked, flames, clock, make, sheets: make(), note: (p = NOTE) => readFileSync(join(root, p), 'utf8'), writeNote: (t) => writeFileSync(join(root, NOTE), t), hasNote: (p = NOTE) => existsSync(join(root, p)) };
+  return { root, dir, store, zunder, asked, flames, flameCalendar, calendars, events, jots, clock, make, sheets: make(), note: (p = NOTE) => readFileSync(join(root, p), 'utf8'), writeNote: (t) => writeFileSync(join(root, NOTE), t), hasNote: (p = NOTE) => existsSync(join(root, p)) };
 }
 const send = (s, sheet, answers, sendId = 'send-0001') => s.sheets.submit({ id: sheet.id, revision: sheet.revision, answers, sendId });
 
@@ -426,18 +426,18 @@ test('note: foreign and generated text stays inert, own words keep their links',
   assert.match(s.note(), /siehe \[\[Werkstatt\]\]/);
 });
 
-test('jot: lands once in the note of its day and can be taken back', () => {
+test('jot: lands once in the note of its day and can be taken back', async () => {
   const s = setup();
   const jot = { text: 'Schnee im Garten\nund Ruhe', cid: 'erfassung-0001', at: '2026-02-09T20:15:00Z' };
-  s.sheets.jot(jot);
-  s.sheets.jot(jot);
-  s.sheets.jot({ text: 'Zweites', cid: 'erfassung-0002', at: '2026-02-09T21:00:00Z' });
+  await s.sheets.jot(jot);
+  await s.sheets.jot(jot);
+  await s.sheets.jot({ text: 'Zweites', cid: 'erfassung-0002', at: '2026-02-09T21:00:00Z' });
   const path = 'daily-notes/2026-02-09.md';
   assert.match(s.note(path), /## 📝 Notizen\n- 21:15 Schnee im Garten\n  und Ruhe\n- 22:00 Zweites\n\n## 🔥/);
   s.sheets.unjot('erfassung-0001');
   assert.match(s.note(path), /## 📝 Notizen\n- 22:00 Zweites\n\n## 🔥/);
   assert.throws(() => s.sheets.unjot('erfassung-0001'), { status: 404 });
-  s.sheets.jot(jot);
+  await s.sheets.jot(jot);
   assert.doesNotMatch(s.note(path), /Schnee/);
 });
 
@@ -455,4 +455,53 @@ test('plan without a flame from Claude still asks for one when there is room', (
   const ctx = { tasks: TASKS, leftover: [], top: [], gap: { from: '11:15', to: '12:45' } };
   const flame = cleanSheet({ situation: '', blocks: [] }, 'plan', ctx).blocks.find((b) => b.use === 'flame');
   assert.deepEqual(flame.suggestion, { from: '11:15', to: '12:45', task: TASKS[0].id });
+});
+
+test('jot: a crash between note and memory does not double the line', async () => {
+  const s = setup();
+  const jot = { text: 'Schnee', cid: 'erfassung-0003', at: '2026-02-09T20:15:00Z' };
+  await s.sheets.jot(jot);
+  s.jots.set('erlebtes:erfassung-0003', { ...s.jots.get('erlebtes:erfassung-0003'), pending: true });
+  await s.sheets.jot(jot);
+  assert.equal(s.note('daily-notes/2026-02-09.md').match(/Schnee/g).length, 1);
+});
+
+test('jot, plan, jot: both lines stay, undoing the plan leaves them alone', async () => {
+  const s = setup({ now: new Date(`${DAY}T07:00:00Z`) });
+  await s.sheets.jot({ text: 'Vorher', cid: 'erfassung-0004', at: `${DAY}T06:00:00Z` });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  await send(s, sheet, { t: PLAN_ANSWERS.t });
+  await s.sheets.idle();
+  await s.sheets.jot({ text: 'Nachher', cid: 'erfassung-0005', at: `${DAY}T06:30:00Z` });
+  const entry = s.sheets.get(sheet.id).entries.find((e) => e.kind === 'note');
+  assert.equal(entry.state, 'applied');
+  await s.sheets.undo(sheet.id, entry.id);
+  for (const word of ['Vorher', 'Nachher']) assert.equal(s.note().match(new RegExp(word, 'g')).length, 1);
+  assert.doesNotMatch(s.note(), /TOP 3/);
+});
+
+test('flame undo: an event that was there before and a changed marker both stay', async () => {
+  const s = setup();
+  s.flameCalendar.find = async () => 'fremd';
+  s.flameCalendar.remove = async () => assert.fail('fremder Termin');
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  await send(s, sheet, PLAN_ANSWERS);
+  await s.sheets.idle();
+  assert.equal(s.flames.length, 0);
+  const flame = s.sheets.get(sheet.id).entries.find((e) => e.kind === 'flame');
+  assert.equal(flame.message, 'Stand schon im Kalender.');
+  const task = [...s.zunder.all.values()].find((t) => t.phoenix?.role === 'flamme');
+  task.phoenix = { role: 'schritt', fire: '2026-W09' };
+  await s.sheets.undo(sheet.id, flame.id);
+  assert.equal(task.phoenix.role, 'schritt');
+});
+
+test('no flame suggestion without a calendar, on Mondays only after noon', async () => {
+  const flame = (sheet) => sheet.blocks.find((b) => b.use === 'flame');
+  const down = setup({ claude: [new Error('aus')] });
+  down.events.splice(0);
+  down.calendars.events = async () => ({ events: [], errors: ['weg'] });
+  assert.equal(flame(await down.sheets.create({ date: DAY, kind: 'plan' })), undefined);
+  const monday = setup({ claude: [new Error('aus')] });
+  assert.equal(flame(await monday.sheets.create({ date: '2026-02-16', kind: 'plan' })).suggestion.from, '12:00');
 });

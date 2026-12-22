@@ -26,7 +26,7 @@ export function sheetRoutes({ sheets }) {
       }),
       '/aktion/blatt/erlebtes': async (form) => {
         const cid = form.get('cid');
-        const { path } = sheets.jot({ text: form.get('text'), cid, at: form.get('zeit') });
+        const { path } = await sheets.jot({ text: form.get('text'), cid, at: form.get('zeit') });
         return { message: 'Steht in der Tagesnotiz', path, undo: { action: '/aktion/blatt/erlebtes/zurueck', fields: { cid } } };
       },
       '/aktion/blatt/erlebtes/zurueck': async (form) => (sheets.unjot(form.get('cid')), { message: 'Aus der Tagesnotiz genommen' }),

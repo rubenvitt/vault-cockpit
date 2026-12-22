@@ -65,6 +65,14 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     return sheet ? sheet.free : collector.isRest(date);
   }
 
+  /** Lücke für die Flamme; ohne gelesenen Kalender keine, montags erst am Nachmittag. */
+  function gapOf(day) {
+    if (!day.sources.calendar?.ok) return null;
+    const monday = new Date(`${day.date}T00:00:00Z`).getUTCDay() === 1;
+    const after = [monday ? '12:00' : '09:00', ...(day.date === today() ? [clock(now(), settings.get().tz)] : [])].sort().at(-1);
+    return freeGap(day.events, after);
+  }
+
   async function build({ id, date, kind, free, revision }) {
     const mode = free ? 'free' : kind;
     const day = await collector.day(date, { free });
@@ -72,7 +80,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     const plan = mode === 'review' ? store.get(sheetId(date, 'plan')) : null;
     const top = mode === 'review' ? topOf(plan, day) : [];
     const sheet = { id, date, kind, revision, free, state: 'open', createdAt: stamp(), day, log, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
-    const ctx = { tasks: day.tasks, leftover: day.tasks.filter((t) => !top.some((x) => x.id === t.id && x.done)), top, gap: freeGap(day.events, sheet.date === today() ? clock(now(), settings.get().tz) : undefined) };
+    const ctx = { tasks: day.tasks, leftover: day.tasks.filter((t) => !top.some((x) => x.id === t.id && x.done)), top, gap: gapOf(day) };
     let made = null;
     if (claude.available()) {
       const recent = free ? [] : store.recent(date, HISTORY);
@@ -272,30 +280,33 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
      * Erlebtes in die Tagesnotiz des Tages, an dem es erfasst wurde. `state` merkt sich die
      * Erfassungs-ID: Nachsenden legt nichts doppelt an, auch nach dem Zurücknehmen nicht.
      */
-    jot({ text, cid, at }) {
+    async jot({ text, cid, at }) {
       checkOn();
       const body = String(text ?? '').trim().slice(0, 10_000);
       if (!body) throw new ActionError('Der Text ist leer');
       if (!CAPTURE_ID.test(String(cid ?? ''))) throw new ActionError('Ungültige Capture-ID');
       const key = `erlebtes:${cid}`;
       const known = state.get(key);
-      if (known) return { ...known, duplicate: true };
+      if (known && !known.pending) return { ...known, duplicate: true };
       const time = new Date(at ?? NaN);
       const when = Number.isNaN(time.getTime()) || time > now() ? now() : time;
       const { tz } = settings.get();
-      let done;
+      // Erst merken, dann schreiben: Nach einem Abbruch dazwischen steht die Zeile trotzdem nur einmal da.
+      const jot = known ?? { ...applier.jotOf(localDate(when, tz), clock(when, tz), body), pending: true };
+      state.set(key, jot);
       try {
-        done = applier.jot(localDate(when, tz), clock(when, tz), body);
+        await applier.jot(jot, Boolean(known));
       } catch (err) {
         throw new ActionError(err.message, 409);
       }
+      const { pending, ...done } = jot;
       state.set(key, done);
       return done;
     },
 
     unjot(cid) {
       const known = state.get(`erlebtes:${cid}`);
-      if (!known || known.undone) throw new ActionError('Diesen Eintrag gibt es nicht mehr', 404);
+      if (!known || known.pending || known.undone) throw new ActionError('Diesen Eintrag gibt es nicht mehr', 404);
       try {
         applier.unjot(known);
       } catch (err) {

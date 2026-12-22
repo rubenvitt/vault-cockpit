@@ -144,6 +144,14 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
 
   const writeSection = (path, heading, text, expect) => editor.setSection({ path, heading, text, expect, beforeAny: ORDER.slice(ORDER.indexOf(heading) + 1) });
 
+  function flameEvent(e, sheet) {
+    const at = (hhmm) => {
+      const [year, month, day] = sheet.date.split('-').map(Number);
+      return zonedToUtc({ year, month, day, hour: Number(hhmm.slice(0, 2)), minute: Number(hhmm.slice(3)) }, tz()).toISOString();
+    };
+    return { title: `🕯️ Flamme: ${e.name}`, start: at(e.from), end: at(e.to) };
+  }
+
   const KIND = {
     drop: closing('dropped'),
     done: closing('done'),
@@ -156,7 +164,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
         if (CLOSED.includes(e.before.status)) return { hint: 'War in Zunder inzwischen abgeschlossen.' };
         try {
           const t = await z().deferTask(e.task, e.until);
-          return { due: t.due ?? null, planned_on: t.planned_on ?? null };
+          return { due: t.due ?? null, planned_on: t.planned_on ?? null, remind_at: t.remind_at ?? null };
         } catch (err) {
           if (err.code === 'decision_due') throw new Error('Schon zweimal verschoben. Bitte in Zunder entscheiden: streichen, neu schneiden oder ruhen lassen.');
           throw err;
@@ -165,7 +173,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       async undo(e) {
         if (CLOSED.includes(e.before.status)) return;
         const t = await taskOf(e.task);
-        if ((t.due ?? null) !== e.after.due || (t.planned_on ?? null) !== e.after.planned_on) throw new Error('Die Aufgabe wurde seitdem geändert und bleibt, wie sie ist');
+        if ((t.due ?? null) !== e.after.due || (t.planned_on ?? null) !== e.after.planned_on || (t.remind_at ?? null) !== e.after.remind_at) throw new Error('Die Aufgabe wurde seitdem geändert und bleibt, wie sie ist');
         await z().updateTask(e.task, e.before.fields);
       },
     },
@@ -181,29 +189,30 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       },
       async undo(e) {
         const t = await taskOf(e.task);
-        if (t.due || t.planned_on) throw new Error('Die Aufgabe wurde seitdem geändert und bleibt, wie sie ist');
+        if (t.due || t.planned_on || t.remind_at || t.deferrals) throw new Error('Die Aufgabe wurde seitdem geändert und bleibt, wie sie ist');
         await z().updateTask(e.task, e.before);
       },
     },
     flame: {
-      async prepare(e) {
-        return { phoenix: (await taskOf(e.task)).phoenix ?? null };
+      // Stand der Termin schon vorher da, gehört er jemand anderem: nicht doppeln, nie löschen.
+      async prepare(e, sheet) {
+        return { phoenix: (await taskOf(e.task)).phoenix ?? null, event: (await flameCalendar()?.find(flameEvent(e, sheet))) ?? null };
       },
       async run(e, sheet) {
-        const at = (hhmm) => {
-          const [year, month, day] = sheet.date.split('-').map(Number);
-          return zonedToUtc({ year, month, day, hour: Number(hhmm.slice(0, 2)), minute: Number(hhmm.slice(3)) }, tz()).toISOString();
-        };
         const calendar = flameCalendar();
-        const event = calendar ? await calendar.create({ title: `🕯️ Flamme: ${e.name}`, start: at(e.from), end: at(e.to), notes: z().taskUrl(e.task) }) : null;
+        const event = calendar && !e.before.event ? await calendar.create({ ...flameEvent(e, sheet), notes: z().taskUrl(e.task) }) : null;
         // Eine vorhandene Markierung (Feuer-Schritt, Flamme einer anderen Woche) bleibt.
         const marked = !e.before.phoenix;
-        if (marked) await z().updateTask(e.task, { phoenix: { role: 'flamme', fire: weekId(weekOf(dayStart(sheet.date, tz()), tz())) } });
-        return { event, marked, hint: calendar ? null : 'Ohne Kalendereintrag: In den Einstellungen fehlt Lichtung.' };
+        const fire = weekId(weekOf(dayStart(sheet.date, tz()), tz()));
+        if (marked) await z().updateTask(e.task, { phoenix: { role: 'flamme', fire } });
+        return { event, marked, fire, hint: calendar ? (e.before.event ? 'Stand schon im Kalender.' : null) : 'Ohne Kalendereintrag: In den Einstellungen fehlt Lichtung.' };
       },
       async undo(e) {
         if (e.after.event) await flameCalendar()?.remove(e.after.event);
-        if (e.after.marked) await z().updateTask(e.task, { phoenix: null });
+        if (!e.after.marked) return;
+        // Eine seitdem geänderte Markierung bleibt.
+        const { phoenix } = await taskOf(e.task);
+        if (phoenix?.role === 'flamme' && phoenix.fire === e.after.fire) await z().updateTask(e.task, { phoenix: null });
       },
     },
     day: {
@@ -300,13 +309,14 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
   }
 
   return {
-    /** Hängt Erlebtes als Zeile mit Uhrzeit an „Notizen“ der Tagesnotiz an. */
-    jot(date, time, text) {
-      const path = ensureNote(date);
+    /** Zeile für Erlebtes, noch nicht geschrieben. */
+    jotOf: (date, time, text) => ({ date, path: collector.notePath(date), added: `- ${time} ${quote(text).replace(/\n+/g, '\n  ')}` }),
+    /** Hängt sie an „Notizen“ der Tagesnotiz an; `again`: nur, wenn sie noch nicht dasteht. */
+    async jot({ date, path, added }, again = false) {
+      if (collector.noteOf(date) === null) ensureNote(date, await collector.feuer(date).catch(() => null));
       const before = editor.sectionOf({ path, heading: H.notes });
-      const added = `- ${time} ${quote(text).replace(/\n+/g, '\n  ')}`;
+      if (again && `\n${before ?? ''}\n`.includes(`\n${added}\n`)) return;
       writeSection(path, H.notes, [before ?? '', added].filter(Boolean).join('\n'), before);
-      return { path, added };
     },
     /** Nimmt genau diese Zeile wieder heraus; wurde sie geändert, bleibt sie. */
     unjot({ path, added }) {
