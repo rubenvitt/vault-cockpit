@@ -173,6 +173,9 @@ final class SheetStoreTests: XCTestCase {
         store.deliver = { _, _ in false }
         await store.toggle()
         XCTAssertNotNil(store.recording)
+        #if canImport(Darwin)
+        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        #endif
         await store.toggle()
         let kept = try XCTUnwrap(store.pending.first)
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.file(kept).path()))
