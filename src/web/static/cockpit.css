@@ -1343,6 +1343,8 @@ a.ingest-ref { text-decoration-color: var(--accent-line); }
 .ingest-item.is-pending .ingest-pick { cursor: auto; }
 .ingest-item.is-pending .ingest-item-more { padding-left: var(--s-3); margin-top: 0; }
 .ingest-item.is-pending:has([value=weglassen]:checked) { border-color: var(--line); background: transparent; }
+[data-ingest-apply]:disabled { opacity: 1; background: var(--surface-2); color: var(--text-2); border-color: var(--line-strong); box-shadow: none; cursor: not-allowed; }
+[data-ingest-apply]:disabled .ingest-n { background: none; color: inherit; }
 .ingest-rat { margin: 0; padding: 0 var(--s-3) var(--s-2); font-size: var(--t-sm); color: var(--text-2); }
 .ingest-rat b { color: var(--text); }
 .ingest-choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); margin: 0; padding: 0 var(--s-3) var(--s-3); border: 0; min-width: 0; }
