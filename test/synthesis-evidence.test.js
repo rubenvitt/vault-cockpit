@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildIndex, openIndex } from '../src/vault/index.js';
@@ -38,7 +38,7 @@ const BEFORE = '---\ntype: synthesis\nupdated: 2026-10-20\n---\n# Obst\n\nEigene
 const AFTER = '\n\n## Eigene Gedanken\n\nText nach dem Bereich, *von Hand*.\n';
 const OLD_ENTRY = '> Ein alter Beleg\n>\n> — [[alt#^hl-00000000]] · Alt';
 
-let root, policy, idx, editor, store, exporter, semantic, desk, clock, hl;
+let root, policy, idx, editor, store, exporter, semantic, desk, clock, doc, hl;
 const at = (iso) => (clock = Date.parse(iso));
 
 function put(path, text) {
@@ -60,7 +60,7 @@ beforeEach(async () => {
   editor = createEditor({ vaultPath: root, index: idx });
   at('2026-09-01T10:00:00Z');
   store = createReadingStore({ path: ':memory:', now: () => clock });
-  const doc = store.addDocument({ url: 'https://obst.test/1', title: 'Über Obst' }).doc;
+  doc = store.addDocument({ url: 'https://obst.test/1', title: 'Über Obst' }).doc;
   hl = {
     old: (at('2026-10-01T10:00:00Z'), store.addHighlight({ doc_id: doc.id, quote: 'Apfel von früher', start_hint: 1 })),
     sameDay: (at('2026-10-20T05:00:00Z'), store.addHighlight({ doc_id: doc.id, quote: 'Apfel am selben Tag', start_hint: 2 })),
@@ -80,6 +80,8 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+/** Die Notiz zum Text, wie sie der Ingest anlegt. */
+const ingested = () => exporter.save(doc.id, { read: true });
 const evidenceWith = (embedder) =>
   createSynthesisEvidence({ notes: desk, index: idx, store, exporter, embedCache: createEmbedCache({ embedder: () => embedder, logger: quiet }), semantic: () => semantic, vaultPath: root, editor });
 
@@ -90,6 +92,7 @@ test('Vorschläge: nur passende Markierungen seit `updated` (der Tag zählt mit)
   assert.ok(first.score >= 0.6);
   assert.match(first.href, new RegExp(`#h-${hl.fresh.id}$`));
 
+  ingested();
   evidence.attach({ path: OBST, highlightId: hl.fresh.id });
   assert.deepEqual((await evidence.suggest(OBST)).map((h) => h.text), ['Apfel am selben Tag']);
 
@@ -102,7 +105,8 @@ test('Vorschläge: nur passende Markierungen seit `updated` (der Tag zählt mit)
   assert.equal(renderNote(desk.get(OBST), { evidence: [] }).includes('passt dazu'), false);
 });
 
-test('Anhängen schreibt nur in den eigenen Bereich, legt die Lesestapel-Notiz an, Rückgängig entfernt den Eintrag', async () => {
+test('Anhängen schreibt nur in den eigenen Bereich, Rückgängig entfernt den Eintrag', async () => {
+  ingested();
   const evidence = evidenceWith(fruitEmbedder());
   const actions = evidenceRoutes(evidence, { logger: quiet });
   const before = read(OBST);
@@ -115,7 +119,6 @@ test('Anhängen schreibt nur in den eigenen Bereich, legt die Lesestapel-Notiz a
   assert.equal(after.slice(0, now.from), before.slice(0, old.from));
   assert.equal(after.slice(now.to), before.slice(old.to));
   const lesestapel = exporter.notePath(store.getHighlight(hl.fresh.id).doc_id);
-  assert.ok(lesestapel);
   assert.equal(lesestapel, 'raw/2026-09-01_ueber-obst.md');
   assert.equal(now.inner, `${OLD_ENTRY}\n\n> Ein Apfel\n>\n> — [[2026-09-01_ueber-obst#^${blockId(hl.fresh.id)}]] · Über Obst · obst.test`);
   assert.equal(now.edited, false);
@@ -133,9 +136,18 @@ test('Anhängen schreibt nur in den eigenen Bereich, legt die Lesestapel-Notiz a
   assert.equal(undone.slice(back.to), before.slice(old.to));
 });
 
+test('Ohne Lesestapel-Notiz (noch kein Ingest) kein Beleg: Meldung, keine Notiz, Synthese unverändert', () => {
+  const before = read(OBST);
+  assert.throws(() => evidenceWith(fruitEmbedder()).attach({ path: OBST, highlightId: hl.fresh.id }), (err) => err instanceof ActionError && err.status === 409 && /noch nicht im Vault; dorthin kommt er nur per Ingest/.test(err.message));
+  assert.equal(read(OBST), before);
+  assert.equal(exporter.notePath(doc.id), null);
+  assert.ok(!existsSync(join(root, 'raw')));
+});
+
 test('Ohne Bereich kommt er unter eine neue Überschrift ans Ende; der Rest bleibt byteweise gleich', () => {
   const evidence = evidenceWith(fruitEmbedder());
   const before = read('wiki/birnen.md');
+  ingested();
   evidence.attach({ path: 'wiki/birnen.md', highlightId: hl.fresh.id });
   const after = read('wiki/birnen.md');
   assert.ok(after.startsWith(before.trimEnd()));
@@ -145,6 +157,7 @@ test('Ohne Bereich kommt er unter eine neue Überschrift ans Ende; der Rest blei
 test('Gleichzeitige Änderung durch den Sync: verständliche Meldung, Notiz unverändert', () => {
   const evidence = evidenceWith(fruitEmbedder());
   const before = read(OBST);
+  ingested();
   const original = editor.replace;
   editor.replace = () => {
     throw new Error(`"${OBST}" wurde gerade anderweitig geändert. Bitte neu lesen und erneut versuchen.`);
@@ -188,6 +201,7 @@ test('Kasten auf der Notizseite und Filter „Passt zu meinem Lesen“ auf /wiss
 
 test('Von Hand geänderter Bereich: Anhängen und Rückgängig melden einen Konflikt, die Notiz bleibt', () => {
   const evidence = evidenceWith(fruitEmbedder());
+  ingested();
   put(OBST, read(OBST).replace('Ein alter Beleg', 'Ein von Hand geänderter Beleg'));
   const before = read(OBST);
   for (const run of [() => evidence.attach({ path: OBST, highlightId: hl.fresh.id }), () => evidence.detach({ path: OBST, highlightId: hl.fresh.id })]) {

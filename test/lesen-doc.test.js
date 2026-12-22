@@ -81,7 +81,7 @@ test('Leseansicht: Lesetext, Fortschritt, „Fertig, weg“ als Formular, Spalte
     assert.match(html, /<progress max="1" value="0.5" aria-label="Gelesen"><\/progress>\s*<span class="meta" data-rest>noch 5 min<\/span>\s*<a href="#weiter"/);
     assert.match(html, /<div class="lesen-text"><h2>Anfang<\/h2><p>Der Stapel wächst &amp; wächst\.<\/p><p><span id="weiter" class="lesen-weiter"><\/span>Ein zweiter/);
     assert.match(html, /<form method="post" action="\/aktion\/lesen\/doc\/fertig" class="act" data-decide="fertig">[^]*?Fertig, weg <kbd>E<\/kbd>/);
-    assert.ok(!html.includes('data-decide="vault"'), 'ohne Lesestapel-Notizen kein „In den Vault“');
+    assert.ok(!html.includes('data-decide="vault"'), 'ohne Ingest-Dienst kein „Ingest entwerfen“');
     assert.ok(!html.includes('data-decide="zurueck"'), 'noch nicht entschieden');
     // Spalten: links nur noch der Stapel (die Bereiche stehen in der Navigation darüber), rechts die Seitenleiste.
     assert.ok(!html.includes('aria-label="Bereiche"'));

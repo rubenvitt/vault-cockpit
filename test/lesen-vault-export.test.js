@@ -51,7 +51,7 @@ test('Policy: der Lesestapel-Ordner fällt nicht unter Readwise und ist nicht ve
   assert.equal(settings.get().readingNotes.folder, DEFAULT_FOLDER);
 });
 
-test('Archivieren: Markierung erscheint als Notiz mit Block-ID; vorher und ohne Markierungen nichts', () => {
+test('Archivieren legt keine Notiz an, auch nicht mit Markierungen; erst `save` (Ingest), mit Block-ID je Markierung', () => {
   exporter.changed(doc.id);
   assert.deepEqual(exporter.flush().map((r) => r.state), ['wartet']);
   store.setStatus(doc.id, 'archiv');
@@ -61,7 +61,11 @@ test('Archivieren: Markierung erscheint als Notiz mit Block-ID; vorher und ohne 
 
   const h = store.addHighlight({ doc_id: doc.id, quote: 'Ein Satz,\nden man sich merkt.', note: 'Stimmt.', start_hint: 10 });
   exporter.changed(doc.id);
-  const [r] = exporter.flush();
+  assert.deepEqual(exporter.flush().map((r) => r.state), ['wartet']);
+  assert.ok(!existsSync(join(root, FOLDER)));
+  assert.equal(pathOf(), null);
+
+  const r = exporter.save(doc.id, { read: true });
   assert.equal(r.state, 'angelegt');
   assert.equal(r.path, `${FOLDER}/2026-10-20_vom-lesen-ueber-stapel.md`);
   const id = blockId(h.id);
@@ -107,10 +111,14 @@ Stimmt.
   assert.equal(note.class, 'core');
   assert.deepEqual([note.frontmatter.type, note.frontmatter.lesestapel_id, note.frontmatter.themen], ['lesestapel', doc.id, ['Lesen', 'Gewohnheit']]);
   assert.equal(pathOf(), r.path);
+  // Ab jetzt hält der Export sie aktuell.
+  store.addHighlight({ doc_id: doc.id, quote: 'Noch ein Satz.', start_hint: 20 });
+  exporter.changed(doc.id);
+  assert.deepEqual(exporter.flush().map((x) => [x.state, x.path]), [['geschrieben', r.path]]);
   assert.equal(exporter.status().lastWrite.path, r.path);
 });
 
-test('Fortschritt 1 allein legt nichts an (erst die Entscheidung, VCP-96); Titel doppelt → eigener Dateiname', () => {
+test('Fortschritt 1 und Archivieren legen nichts an; Titel doppelt → eigener Dateiname', () => {
   const { doc: other } = store.addDocument({ url: 'https://blatt.test/b', title: 'Vom Lesen: über Stapel!' });
   for (const d of [doc, other]) {
     store.setProgress(d.id, 1);
@@ -122,7 +130,9 @@ test('Fortschritt 1 allein legt nichts an (erst die Entscheidung, VCP-96); Titel
     store.setStatus(d.id, 'archiv');
     exporter.changed(d.id);
   }
-  const paths = exporter.flush().map((r) => r.path);
+  assert.deepEqual(exporter.flush().map((r) => r.state), ['wartet', 'wartet']);
+  assert.ok(!existsSync(join(root, FOLDER)));
+  const paths = [doc, other].map((d) => exporter.save(d.id, { read: true }).path);
   assert.deepEqual(paths, [`${FOLDER}/2026-10-20_vom-lesen-ueber-stapel.md`, `${FOLDER}/2026-10-20_vom-lesen-ueber-stapel-${blockId(other.id).slice(3)}.md`]);
   assert.match(read(paths[0]), /^gelesen: 2026-10-20$/m);
   assert.equal(slugOf('  ?? '), 'text');
@@ -131,8 +141,7 @@ test('Fortschritt 1 allein legt nichts an (erst die Entscheidung, VCP-96); Titel
 test('Update: nur der Bereich ändert sich, eigener Text darunter bleibt, Umbenennen und Verschieben schaden nicht', () => {
   store.setStatus(doc.id, 'archiv');
   const h1 = store.addHighlight({ doc_id: doc.id, quote: 'Erste Stelle', start_hint: 1 });
-  exporter.changed(doc.id);
-  const [{ path }] = exporter.flush();
+  const { path } = exporter.save(doc.id, { read: true });
 
   // In Obsidian umbenannt und verschoben, darunter eigene Gedanken.
   const moved = '30-ressourcen/gelesen/Über Stapel.md';
@@ -158,8 +167,7 @@ test('Update: nur der Bereich ändert sich, eigener Text darunter bleibt, Umbene
 test('Sync ändert gleichzeitig: Schreiben bricht ab, nichts geht verloren, der nächste Lauf holt es nach', () => {
   store.setStatus(doc.id, 'archiv');
   store.addHighlight({ doc_id: doc.id, quote: 'Erste Stelle', start_hint: 1 });
-  exporter.changed(doc.id);
-  const [{ path }] = exporter.flush();
+  const { path } = exporter.save(doc.id, { read: true });
   const older = read(path);
   store.addHighlight({ doc_id: doc.id, quote: 'Zweite Stelle', start_hint: 2 });
   exporter.changed(doc.id);
@@ -197,13 +205,14 @@ test('Sync ändert gleichzeitig: Schreiben bricht ab, nichts geht verloren, der 
 test('Entprellt: ohne flush schreibt der Zeitgeber, nach einem Fehler noch einmal', async () => {
   const wait = (ms) => new Promise((res) => setTimeout(res, ms));
   store.setStatus(doc.id, 'archiv');
+  exporter.save(doc.id, { read: true });
   store.addHighlight({ doc_id: doc.id, quote: 'Erste Stelle', start_hint: 1 });
   let calls = 0;
   const flaky = {
     ...editor,
-    create(args) {
+    replace(args) {
       if (!calls++) throw new Error('gerade anderweitig geändert');
-      return editor.create(args);
+      return editor.replace(args);
     },
   };
   const svc = make({ editor: flaky, delayMs: 5 });
@@ -220,8 +229,7 @@ test('Entprellt: ohne flush schreibt der Zeitgeber, nach einem Fehler noch einma
 test('Von Hand im Bereich geschrieben: Notiz bleibt stehen, kein Dauerversuch', () => {
   store.setStatus(doc.id, 'archiv');
   store.addHighlight({ doc_id: doc.id, quote: 'Stelle' });
-  exporter.changed(doc.id);
-  const [{ path }] = exporter.flush();
+  const { path } = exporter.save(doc.id, { read: true });
   const edited = read(path).replace('> Stelle', '> Stelle, ergänzt');
   writeFileSync(join(root, path), edited);
   store.addHighlight({ doc_id: doc.id, quote: 'Noch eine' });
@@ -235,9 +243,16 @@ test('Von Hand im Bereich geschrieben: Notiz bleibt stehen, kein Dauerversuch', 
 
 test('Wikilinks zur Markierung: addLink schreibt „Verknüpft“, Neuschreiben behält sie', () => {
   const h = store.addHighlight({ doc_id: doc.id, quote: 'Stelle', start_hint: 1 });
-  // Noch nicht gelesen: Verknüpfen legt die Notiz trotzdem an.
+  // Ohne Notiz: Verknüpfen und Verlinktwerden legen keine an, das darf nur der Ingest.
+  for (const refused of [exporter.addLink({ highlightId: h.id, target: 'Start' }), exporter.ensureNote(doc.id)]) {
+    assert.equal(refused.state, 'übersprungen');
+    assert.match(refused.reason, /noch nicht im Vault; dorthin kommt er nur per Ingest/);
+  }
+  assert.ok(!existsSync(join(root, FOLDER)));
+
+  exporter.save(doc.id, { read: false });
   const r = exporter.addLink({ highlightId: h.id, target: 'Start' });
-  assert.equal(r.state, 'angelegt');
+  assert.deepEqual([r.state, r.added], ['geschrieben', true]);
   assert.equal(exporter.addLink({ highlightId: h.id, target: 'Synthese Lesen#Stapel|Lesen' }).state, 'geschrieben');
   assert.equal(exporter.addLink({ highlightId: h.id, target: 'Start' }).state, 'aktuell');
   assert.throws(() => exporter.addLink({ highlightId: h.id, target: 'a]]b' }), /Ungültiges Ziel/);
@@ -258,13 +273,11 @@ test('Vertraulich: kein Anlegen im vertraulichen Ordner, keine zweite Notiz nach
   store.addHighlight({ doc_id: doc.id, quote: 'Stelle' });
   for (const folder of ['20-bereiche/Gesundheit/lesen', '30-ressourcen/readwise/x']) {
     settings.save({ readingNotes: { folder }, calendars: [] });
-    exporter.changed(doc.id);
-    assert.equal(exporter.flush()[0].state, 'übersprungen');
+    assert.equal(exporter.save(doc.id, { read: true, fullText: true }).state, 'übersprungen');
     assert.ok(!existsSync(join(root, folder)));
   }
   settings.save({ readingNotes: { folder: null }, calendars: [] });
-  exporter.changed(doc.id);
-  const [{ path }] = exporter.flush();
+  const { path } = exporter.save(doc.id, { read: true });
 
   const secret = '20-bereiche/Gesundheit/Stapel.md';
   mkdirSync(join(root, '20-bereiche/Gesundheit'), { recursive: true });
@@ -294,6 +307,7 @@ test('Verdrahtung: Statuswechsel melden das Dokument, Fortschritt nicht', async 
 
 test('Lesedatum: vorzeitig angelegte Notiz hat kein „gelesen“, beim Abschluss wird es nachgetragen', () => {
   const h = store.addHighlight({ doc_id: doc.id, quote: 'Stelle', start_hint: 1 });
+  exporter.save(doc.id, { read: false });
   const r = exporter.addLink({ highlightId: h.id, target: 'Start' });
   assert.doesNotMatch(read(r.path), /^gelesen:/m);
   store.setStatus(doc.id, 'archiv');
@@ -304,10 +318,11 @@ test('Lesedatum: vorzeitig angelegte Notiz hat kein „gelesen“, beim Abschlus
 });
 
 // --- Entscheiden nach dem Lesen (VCP-96) -------------------------------------------
+// Dass keine Entscheidung eine Notiz anlegt, prüft test/lesen-ingest.test.js mit dem echten Dienst.
 
 const ARTICLE = sanitizeHtml('<h2>Erster Teil</h2><p>Der Stapel *wächst* &amp; wächst.</p><ul><li>eins</li><li>zwei</li></ul>');
 const decideRoutes = ({ ingest = null } = {}) => {
-  const routes = readingRoutes({ store, exporter, ingest, logger: quiet });
+  const routes = readingRoutes({ store, exporter, ingest, onChange: (id) => exporter.changed(id), logger: quiet });
   const act = (path, fields) => routes.actions[path](new URLSearchParams(fields), { sub: 'ruben' });
   const page = (path, query = '') => routes.pages[path]({ url: new URL(`https://vault.test${path}${query}`), user: 'ruben', tz: 'Europe/Berlin', write: { csrf: 'c', back: path }, flash: null });
   return { act, page };
@@ -315,32 +330,25 @@ const decideRoutes = ({ ingest = null } = {}) => {
 const textOf = (path) => findSection(read(path), TEXT_SECTION)?.inner ?? null;
 const ids = (status) => store.list({ status }).map((d) => d.id);
 
-test('In den Vault: gelesen ohne Markierungen → Notiz mit Kurzfassung, ohne Volltext; mit `volltext` mit Volltext; Rückgängig lässt die Notiz stehen', async () => {
+test('Neue Notiz: gelesen ohne Markierungen → mit Kurzfassung, ohne Volltext; mit `fullText` mit Volltext; Rückgängig der Entscheidung lässt sie stehen', async () => {
   store.updateDocument(doc.id, { excerpt: 'Kurz # gesagt, mit [[Link]].', content_html: ARTICLE });
-  const { act, page } = decideRoutes();
-  // Die Leseansicht schickt immer Volltext und Entwurf (`wiki`), ohne Häkchen.
-  const { html } = await page('/lesen/doc', `?id=${doc.id}`);
-  assert.match(html, /data-decide="vault">[^]*?<input type="hidden" name="volltext" value="1"><input type="hidden" name="wiki" value="1"><button type="submit" class="btn primary"[^>]*>In den Vault <kbd>V<\/kbd>/);
-  assert.doesNotMatch(html, /type="checkbox" name="volltext"/);
-
-  const r = await act('/aktion/lesen/doc/vault', { id: doc.id });
-  assert.equal(r.message, 'Im Vault: Vom Lesen: Über Stapel');
-  assert.equal(store.get(doc.id).status, 'archiv');
-  const path = pathOf();
+  const { path } = exporter.save(doc.id, { read: true });
   const text = read(path);
-  assert.match(text, /^lesestatus: gelesen\ngelesen: 2026-10-20$/m);
+  assert.match(text, /^lesestatus: gelesen\ngelesen: 2026-10-23$/m, 'ohne Lesedatum der heutige Tag');
   assert.match(text, /\[Original\]\(<https:\/\/blatt\.test\/a>\)\n\nKurz \\# gesagt, mit \\\[\\\[Link\\\]\\\]\.\n\n## Markierungen\n\n<!-- cockpit:markierungen:start[^]*Keine Markierungen\.[^]*## Eigene Gedanken\n$/);
-  assert.equal(textOf(path), null, 'ohne Häkchen kein Volltext');
+  assert.equal(textOf(path), null, 'ohne `fullText` kein Volltext');
 
   // Rückgängig: zurück auf den Stapel, die Notiz bleibt (und die Meldung sagt es).
+  const { act } = decideRoutes({ ingest: fakeIngest() });
+  const r = await act('/aktion/lesen/doc/vault', { id: doc.id });
   const undone = await act(r.undo.action, r.undo.fields);
   assert.equal(store.get(doc.id).status, 'stapel');
   assert.match(undone.message, /die Notiz im Vault bleibt/);
+  exporter.flush();
   assert.equal(read(path), text);
 
   const { doc: other } = store.addDocument({ url: 'https://blatt.test/c', title: 'Mit Text', status: 'stapel', content_html: ARTICLE });
-  assert.equal((await act('/aktion/lesen/doc/vault', { id: other.id, volltext: '1' })).message, 'Mit Volltext im Vault: Mit Text');
-  const full = read(exporter.notePath(other.id));
+  const full = read(exporter.save(other.id, { read: true, fullText: true }).path);
   assert.match(full, /## Markierungen\n[^]*\n## Text\n\n<!-- cockpit:text:start · Volltext[^]*-->\n\n#### Erster Teil\n\nDer Stapel \\\*wächst\\\* & wächst\.\n\n- eins\n- zwei\n\n<!-- cockpit:text:ende [0-9a-f]{8} -->\n\n## Eigene Gedanken\n$/);
 });
 
@@ -363,7 +371,7 @@ test('Fertig, weg: keine Notiz, auch nach Fortschritt 1 mit Markierungen; raus a
   assert.deepEqual(ids('stapel'), [doc.id]);
 
   // Eine schon geschriebene Notiz bleibt unangetastet.
-  await act('/aktion/lesen/doc/vault', { id: doc.id });
+  exporter.save(doc.id, { read: true });
   const before = read(pathOf());
   await act('/aktion/lesen/doc/fertig', { id: doc.id });
   exporter.changed(doc.id);
@@ -371,77 +379,69 @@ test('Fertig, weg: keine Notiz, auch nach Fortschritt 1 mit Markierungen; raus a
   assert.equal(read(pathOf()), before);
 });
 
-test('Im Vault ablegen aus dem Eingang: Volltext, lesestatus ungelesen, ohne gelesen; weder im Eingang noch im Stapel; Rückgängig', async () => {
-  const { act, page } = decideRoutes();
+test('Ungelesene Notiz mit Volltext: lesestatus ungelesen, ohne gelesen und ohne `ingest`; „Zurück im Eingang“ lässt sie stehen', async () => {
+  const { act } = decideRoutes({ ingest: fakeIngest() });
   const { doc: fresh } = store.addDocument({ url: 'https://blatt.test/neu', title: 'Neu im Eingang', excerpt: 'Anriss.', content_html: ARTICLE });
-  const inbox = (await page('/lesen/eingang')).html;
-  assert.match(inbox, /<form method="post" action="\/aktion\/lesen\/ablegen" class="act inbox-ablegen">[^]*?name="id" value="[^"]+"[^]*?Im Vault ablegen <kbd aria-hidden="true">A<\/kbd>/);
-  assert.match((await page('/lesen/stapel')).html, /<li class="lesen-item">[^]*?<form method="post" action="\/aktion\/lesen\/ablegen" class="act lesen-ablegen">/);
-
-  const r = await act('/aktion/lesen/ablegen', { id: fresh.id });
-  assert.equal(r.message, 'Im Vault abgelegt: Neu im Eingang');
-  assert.equal(store.get(fresh.id).status, 'abgelegt');
-  assert.equal(store.get(fresh.id).read_at, null);
-  assert.ok(!ids('eingang').includes(fresh.id) && !ids('stapel').includes(fresh.id));
-  const path = exporter.notePath(fresh.id);
+  const { path } = exporter.save(fresh.id, { read: false, fullText: true });
   const text = read(path);
   assert.match(text, /^lesestatus: ungelesen$/m);
-  assert.doesNotMatch(text, /^gelesen:/m);
+  assert.doesNotMatch(text, /^(gelesen|ingest):/m);
   assert.match(text, /\nAnriss\.\n/);
   assert.match(textOf(path), /^#### Erster Teil/);
   assert.equal(idx.getNote(path).frontmatter.lesestatus, 'ungelesen');
-  assert.equal(idx.getNote(path).frontmatter.ingest, 'offen', 'Volltext: offen für den Ingest');
 
   // Rückgängig über den Eingang (Taste Z): wieder im Eingang, die Notiz bleibt.
+  await act('/aktion/lesen/ablegen', { id: fresh.id });
   const back = await act('/aktion/lesen/sortieren', { id: fresh.id, ziel: 'eingang' });
   assert.equal(back.message, 'Zurück im Eingang: Neu im Eingang (die Notiz im Vault bleibt)');
   assert.ok(ids('eingang').includes(fresh.id));
   assert.equal(read(path), text);
-  // Nur aus Eingang und Stapel.
-  store.setStatus(fresh.id, 'archiv');
-  await assert.rejects(act('/aktion/lesen/ablegen', { id: fresh.id }), /Liegt nicht mehr in Eingang oder Stapel/);
 });
 
-test('Später gelesen und In den Vault: lesestatus gelesen, gelesen nachgetragen, Volltext unverändert, eigene Gedanken bleiben', async () => {
-  const { act } = decideRoutes();
+test('Später gelesen (V): vorhandene Notiz bekommt lesestatus, gelesen und Markierungen nachgetragen, Volltext und eigene Gedanken bleiben', async () => {
+  const { act } = decideRoutes({ ingest: fakeIngest() });
   store.updateDocument(doc.id, { content_html: ARTICLE });
-  await act('/aktion/lesen/ablegen', { id: doc.id });
-  const path = pathOf();
+  const { path } = exporter.save(doc.id, { read: false, fullText: true });
   writeFileSync(join(root, path), `${read(path)}\nMein Gedanke mit [[Start]].\n`);
   idx.refresh(path);
   const fullText = textOf(path);
-
-  store.addHighlight({ doc_id: doc.id, quote: 'Der Stapel' });
-  for (const volltext of ['', '1']) {
-    await act('/aktion/lesen/doc/vault', { id: doc.id, volltext });
+  const check = () => {
     const text = read(path);
     assert.match(text, /^lesestatus: gelesen$/m);
     assert.equal(text.match(/^gelesen: .*$/gm).join(), 'gelesen: 2026-10-20');
     assert.equal(textOf(path), fullText);
     assert.match(text, /> Der Stapel/);
     assert.ok(text.endsWith('## Eigene Gedanken\n\nMein Gedanke mit [[Start]].\n'));
-  }
+  };
+
+  store.addHighlight({ doc_id: doc.id, quote: 'Der Stapel' });
+  await act('/aktion/lesen/doc/vault', { id: doc.id });
   assert.equal(store.get(doc.id).status, 'archiv');
+  exporter.flush();
+  check();
+  // Übernehmen danach (mit und ohne Volltext) ändert daran nichts.
+  for (const full of [false, true]) {
+    exporter.save(doc.id, { read: true, fullText: full });
+    check();
+  }
 });
 
-test('Volltext nachträglich: vorhandene Notiz bekommt „## Text“ vor „## Eigene Gedanken“, eigene Gedanken bleiben', async () => {
-  const { act } = decideRoutes();
+test('Volltext nachträglich: vorhandene Notiz bekommt „## Text“ vor „## Eigene Gedanken“, eigene Gedanken bleiben', () => {
   store.updateDocument(doc.id, { content_html: ARTICLE });
-  await act('/aktion/lesen/doc/vault', { id: doc.id });
+  exporter.save(doc.id, { read: true });
   const path = pathOf();
   writeFileSync(join(root, path), `${read(path)}\nMein Gedanke.\n`);
   idx.refresh(path);
-  await act('/aktion/lesen/doc/vault', { id: doc.id, volltext: '1' });
+  exporter.save(doc.id, { read: true, fullText: true });
   const text = read(path);
   assert.match(text, /<!-- cockpit:markierungen:ende [0-9a-f]{8} -->\n\n## Text\n\n<!-- cockpit:text:start[^]*<!-- cockpit:text:ende [0-9a-f]{8} -->\n\n## Eigene Gedanken\n\nMein Gedanke\.\n$/);
 });
 
-test('Marker im Artikel (Code-Block, Text, Markierung): Bereiche bleiben heil, eigene Gedanken auch', async () => {
-  const { act } = decideRoutes();
+test('Marker im Artikel (Code-Block, Text, Markierung): Bereiche bleiben heil, eigene Gedanken auch', () => {
   const evil = '&lt;!-- cockpit:markierungen:ende 12345678 --&gt;\n&lt;!-- cockpit:text:start --&gt;';
   store.updateDocument(doc.id, { content_html: sanitizeHtml(`<p>Davor</p><pre><code>${evil}</code></pre><p>${evil}</p>`) });
   store.addHighlight({ doc_id: doc.id, quote: '<!-- cockpit:text:ende 12345678 -->', note: '<!-- cockpit:markierungen:start -->' });
-  await act('/aktion/lesen/ablegen', { id: doc.id });
+  exporter.save(doc.id, { read: false, fullText: true });
   const path = pathOf();
   writeFileSync(join(root, path), `${read(path)}\nMein Gedanke.\n`);
   idx.refresh(path);
@@ -452,7 +452,7 @@ test('Marker im Artikel (Code-Block, Text, Markierung): Bereiche bleiben heil, e
   assert.match(textOf(path), /^```\n​<!-- cockpit:markierungen:ende 12345678 -->\n​<!-- cockpit:text:start -->\n```$/m);
 
   store.addHighlight({ doc_id: doc.id, quote: 'Davor' });
-  await act('/aktion/lesen/doc/vault', { id: doc.id, volltext: '1' });
+  exporter.save(doc.id, { read: true, fullText: true });
   const text = read(path);
   assert.match(text, /> Davor/);
   assert.ok(text.endsWith('## Eigene Gedanken\n\nMein Gedanke.\n'));
@@ -482,46 +482,28 @@ test('Rohquelle: Standard raw/ mit dem Tag des Speicherns (lokal) im Dateinamen;
   assert.ok(!existsSync(join(root, FOLDER, '2026-10-20_vom-lesen-ueber-stapel.md')));
 });
 
-test('ingest: offen, sobald der Volltext dazukommt, nur wenn das Feld fehlt; ein Datum vom Skill bleibt', async () => {
-  const { act } = decideRoutes();
+test('`save` setzt nie `ingest: offen`; ein `offen` oder Datum auf älteren Notizen bleibt', () => {
   store.updateDocument(doc.id, { content_html: ARTICLE });
-  await act('/aktion/lesen/doc/vault', { id: doc.id });
-  const path = pathOf();
-  assert.doesNotMatch(read(path), /^ingest:/m, 'ohne Volltext kein ingest');
-  await act('/aktion/lesen/doc/vault', { id: doc.id, volltext: '1' });
-  assert.match(read(path), /^ingest: offen$/m);
-  assert.ok(textOf(path));
-
-  // Der Skill hat die Rohquelle verarbeitet: sein Datum bleibt, auch wenn der Volltext neu geschrieben wird.
-  editor.setFrontmatter({ path, set: { ingest: '2026-10-24' } });
-  await act('/aktion/lesen/doc/vault', { id: doc.id, volltext: '1' });
-  await act('/aktion/lesen/doc/vault', { id: doc.id });
-  assert.equal(read(path).match(/^ingest: .*$/gm).join(), 'ingest: 2026-10-24');
-
-  // Gleich mit Volltext angelegt: im Frontmatter der neuen Notiz.
-  const { doc: other } = store.addDocument({ url: 'https://blatt.test/c', title: 'Mit Text', status: 'stapel', content_html: ARTICLE });
-  await act('/aktion/lesen/doc/vault', { id: other.id, volltext: '1' });
-  assert.equal(idx.getNote(exporter.notePath(other.id)).frontmatter.ingest, 'offen');
-});
-
-test('markIngest: false (Ingest des Cockpits) lässt `ingest: offen` weg, beim Anlegen wie beim Nachtragen', () => {
-  store.updateDocument(doc.id, { content_html: ARTICLE });
-  const { path } = exporter.save(doc.id, { read: true, fullText: true, markIngest: false });
-  assert.doesNotMatch(read(path), /^ingest:/m);
+  const { path } = exporter.save(doc.id, { read: true, fullText: true });
+  assert.doesNotMatch(read(path), /^ingest:/m, 'beim Anlegen');
   assert.ok(textOf(path));
   const { doc: other } = store.addDocument({ url: 'https://blatt.test/d', title: 'Später', status: 'stapel', content_html: ARTICLE });
   const first = exporter.save(other.id, { read: false });
-  exporter.save(other.id, { read: true, fullText: true, markIngest: false });
-  assert.doesNotMatch(read(first.path), /^ingest:/m);
+  exporter.save(other.id, { read: true, fullText: true });
+  assert.doesNotMatch(read(first.path), /^ingest:/m, 'beim Nachtragen');
   assert.ok(textOf(first.path));
+
+  for (const mark of ['offen', '2026-10-24']) {
+    editor.setFrontmatter({ path, set: { ingest: mark } });
+    exporter.save(doc.id, { read: true });
+    exporter.save(doc.id, { read: true, fullText: true });
+    assert.equal(read(path).match(/^ingest: .*$/gm).join(), `ingest: ${mark}`);
+  }
 });
 
 test('Markierungen: `<…>`, fremde Bilder und Code-Blöcke in Zitat und Notiz erscheinen als Text', () => {
   store.addHighlight({ doc_id: doc.id, quote: 'Davor <b>fett</b>\n```dataviewjs\ndv.paragraph(1)\n```', note: 'Siehe <img src="https://evil.example/?d=notiz"> ![](https://evil.example/n)' });
-  store.setStatus(doc.id, 'archiv');
-  exporter.changed(doc.id);
-  exporter.flush();
-  const text = read(pathOf());
+  const text = read(exporter.save(doc.id, { read: true }).path);
   assert.match(text, /^> Davor &lt;b>fett&lt;\/b>\n> ```text\n> dv\.paragraph\(1\)\n> ```$/m);
   assert.match(text, /^Siehe &lt;img src="https:\/\/evil\.example\/\?d=notiz"> \[\]\(https:\/\/evil\.example\/n\)$/m);
   assert.doesNotMatch(text, /<b>|<img|```dataviewjs|!\[\]/);
@@ -537,7 +519,7 @@ test('Gehört: der Export trägt gehoert nach, ein neuerer Tag ersetzt den älte
   exporter.flush();
   assert.match(read(path), /^gehoert: 2026-10-22$/m);
   const created = exporter.save(other.id, { read: false, fullText: true });
-  assert.match(read(created.path), /^gehoert: 2026-10-22\ningest: offen$/m);
+  assert.match(read(created.path), /^gehoert: 2026-10-22\nthemen: \[\]$/m);
 
   store.markHeard([doc.id], '2026-10-25T09:00:00Z');
   exporter.changed(doc.id);
@@ -565,7 +547,8 @@ test('Verknüpfen rückgängig (VCP-85): removeLink nimmt nur diesen Wikilink he
   assert.deepEqual(exporter.removeLink({ highlightId: h.id, target: 'Start' }).state, 'aktuell');
   assert.equal(pathOf(), null, 'ohne Notiz legt das Lösen keine an');
 
-  const { path } = exporter.addLink({ highlightId: h.id, target: 'Start' });
+  const { path } = exporter.save(doc.id, { read: false });
+  exporter.addLink({ highlightId: h.id, target: 'Start' });
   exporter.addLink({ highlightId: h.id, target: 'Andere' });
   assert.equal(exporter.removeLink({ highlightId: h.id, target: 'Start' }).state, 'geschrieben');
   assert.deepEqual(parseLinks(read(path)).get(blockId(h.id)), ['Andere']);
@@ -576,6 +559,7 @@ test('Verknüpfen rückgängig (VCP-85): removeLink nimmt nur diesen Wikilink he
 test('Vorgemerktes übersteht einen Absturz (VCP-85): ein neuer Export holt es aus der Datenbank nach', async () => {
   const wait = (ms) => new Promise((res) => setTimeout(res, ms));
   store.setStatus(doc.id, 'archiv');
+  exporter.save(doc.id, { read: true });
   store.addHighlight({ doc_id: doc.id, quote: 'Stelle' });
   exporter.changed(doc.id);
   exporter.stop(); // „Absturz“: der Zeitgeber läuft nie
@@ -590,8 +574,9 @@ test('Vorgemerktes übersteht einen Absturz (VCP-85): ein neuer Export holt es a
 
 test('Bleibende Fehler (VCP-85): wachsende Abstände, ab dem zweiten Fehlversuch auf /zustand, eine Änderung setzt zurück', () => {
   store.setStatus(doc.id, 'archiv');
+  exporter.save(doc.id, { read: true });
   store.addHighlight({ doc_id: doc.id, quote: 'Stelle' });
-  const broken = { ...editor, create() { throw new Error('beide Dateinamen schon vergeben'); } };
+  const broken = { ...editor, replace() { throw new Error('Notiz nicht beschreibbar'); } };
   const svc = make({ editor: broken, delayMs: 30_000 });
   assert.equal(svc.health().state, 'unknown');
   svc.changed(doc.id);
@@ -608,7 +593,7 @@ test('Bleibende Fehler (VCP-85): wachsende Abstände, ab dem zweiten Fehlversuch
   assert.equal(h.id, 'reading-export');
   assert.equal(h.state, 'error');
   assert.match(h.summary, /„Vom Lesen: Über Stapel“ kommt nicht in den Vault/);
-  assert.match(h.lastError, /beide Dateinamen schon vergeben/);
+  assert.match(h.lastError, /Notiz nicht beschreibbar/);
   assert.ok(h.facts.some((f) => f.label === 'Nächster Versuch'));
 
   // Eine neue Änderung setzt die Fehlversuche zurück und versucht es entprellt wieder.
@@ -620,13 +605,11 @@ test('Bleibende Fehler (VCP-85): wachsende Abstände, ab dem zweiten Fehlversuch
 
 // --- Nacharbeiten (VCP-98) ----------------------------------------------------------
 
-test('Kurzfassung nachtragen: alte Notiz bekommt sie als eigenen Bereich vor „## Markierungen“, einmal; eigener Text bleibt', async () => {
-  const { act } = decideRoutes();
-  // Wie vor VCP-96: archiviert mit Markierung, ohne Kurzfassung angelegt.
+test('Kurzfassung nachtragen: alte Notiz bekommt sie als eigenen Bereich vor „## Markierungen“, einmal; eigener Text bleibt', () => {
+  // Wie vor VCP-96: ohne Kurzfassung angelegt.
   store.setStatus(doc.id, 'archiv');
   store.addHighlight({ doc_id: doc.id, quote: 'Stelle' });
-  exporter.changed(doc.id);
-  exporter.flush();
+  exporter.save(doc.id, { read: true });
   const path = pathOf();
   writeFileSync(join(root, path), read(path).replace('## Markierungen', 'Mein Satz oben.\n\n## Markierungen') + '\nMein Gedanke.\n');
   idx.refresh(path);
@@ -634,66 +617,62 @@ test('Kurzfassung nachtragen: alte Notiz bekommt sie als eigenen Bereich vor „
 
   // Die Kurzfassung steht auch im Volltext: Das zählt nicht als vorhanden.
   store.updateDocument(doc.id, { excerpt: 'Der Stapel *wächst* & wächst.', content_html: ARTICLE });
-  await act('/aktion/lesen/doc/vault', { id: doc.id, volltext: '1' });
+  exporter.save(doc.id, { read: true, fullText: true });
   const text = read(path);
   assert.equal(summary().inner, 'Der Stapel \\*wächst\\* & wächst.');
   assert.match(text, /\nMein Satz oben\.\n\n<!-- cockpit:kurzfassung:start · [^\n]*-->\nDer Stapel \\\*wächst\\\* & wächst\.\n<!-- cockpit:kurzfassung:ende [0-9a-f]{8} -->\n\n## Markierungen\n/);
   assert.ok(text.endsWith('## Eigene Gedanken\n\nMein Gedanke.\n'));
 
   // Noch einmal: nichts doppelt; eine geänderte Kurzfassung frischt nur den Bereich auf.
-  await act('/aktion/lesen/doc/vault', { id: doc.id });
+  exporter.save(doc.id, { read: true });
   assert.equal(read(path), text);
   store.updateDocument(doc.id, { excerpt: 'Neu gesagt.' });
-  await act('/aktion/lesen/doc/vault', { id: doc.id });
+  exporter.save(doc.id, { read: true });
   assert.equal(summary().inner, 'Neu gesagt.');
   assert.equal(read(path).match(/cockpit:kurzfassung:start/g).length, 1);
   assert.match(read(path), /Mein Satz oben\./);
 
   // Eine neue Notiz hat die Kurzfassung im Kopf und bekommt keinen Bereich dazu.
   const { doc: fresh } = store.addDocument({ url: 'https://blatt.test/neu', title: 'Neu', status: 'stapel', excerpt: 'Schon da.' });
-  await act('/aktion/lesen/doc/vault', { id: fresh.id });
-  await act('/aktion/lesen/doc/vault', { id: fresh.id });
+  exporter.save(fresh.id, { read: true });
+  exporter.save(fresh.id, { read: true });
   const own = read(exporter.notePath(fresh.id));
   assert.match(own, /\n\nSchon da\.\n\n## Markierungen/);
   assert.equal(findSection(own, 'kurzfassung'), null);
 });
 
-test('Gesperrte Notiz: In den Vault und Ablegen melden es, schreiben nichts und lassen Status und Lesedatum', async () => {
-  const { act } = decideRoutes();
-  await act('/aktion/lesen/doc/vault', { id: doc.id });
-  await act('/aktion/lesen/doc/status', { id: doc.id, status: 'stapel' });
-  const path = pathOf();
+test('Gesperrte Notiz: V und „Ingest“ melden es, schreiben und entwerfen nichts und lassen Status und Lesedatum', async () => {
+  const ingest = fakeIngest();
+  const { act } = decideRoutes({ ingest });
+  const { path } = exporter.save(doc.id, { read: false });
   const secret = '20-bereiche/Gesundheit/Stapel.md';
   mkdirSync(join(root, '20-bereiche/Gesundheit'), { recursive: true });
   renameSync(join(root, path), join(root, secret));
   idx.refresh(path);
   idx.refresh(secret);
   const before = read(secret);
-  const readAt = store.get(doc.id).read_at;
   assert.match(exporter.locked(doc.id), /„20-bereiche\/Gesundheit\/Stapel\.md“ liegt in einem vertraulichen/);
 
   for (const [action, fields] of [['/aktion/lesen/doc/vault', { volltext: '1' }], ['/aktion/lesen/ablegen', {}]]) {
-    await assert.rejects(act(action, { id: doc.id, ...fields }), (err) => err.status === 409 && /^Nicht in den Vault geschrieben: Die Notiz „20-bereiche\/Gesundheit\/Stapel\.md“/.test(err.message));
+    await assert.rejects(act(action, { id: doc.id, ...fields }), (err) => err.status === 409 && /^Kein Ingest: Die Notiz „20-bereiche\/Gesundheit\/Stapel\.md“/.test(err.message));
     assert.equal(store.get(doc.id).status, 'stapel', action);
   }
-  assert.equal(store.get(doc.id).read_at, readAt);
+  assert.equal(store.get(doc.id).read_at, null);
+  assert.deepEqual(ingest.calls, []);
   assert.equal(read(secret), before);
   assert.deepEqual(readdirSync(join(root, FOLDER)), []);
   assert.equal(exporter.locked('gibt-es-nicht'), null);
 });
 
-test('Kurzfassung nachtragen: gleicht sie dem Titel, kommt sie trotzdem; ohne eindeutiges „## Markierungen“ bleibt die Notiz', async () => {
-  const { act } = decideRoutes();
+test('Kurzfassung nachtragen: gleicht sie dem Titel, kommt sie trotzdem; ohne eindeutiges „## Markierungen“ bleibt die Notiz', () => {
   const old = (d) => {
     store.setStatus(d.id, 'archiv');
     store.addHighlight({ doc_id: d.id, quote: 'Stelle' });
-    exporter.changed(d.id);
-    exporter.flush();
-    return exporter.notePath(d.id);
+    return exporter.save(d.id, { read: true }).path;
   };
   const path = old(doc);
   store.updateDocument(doc.id, { excerpt: 'Vom Lesen: Über Stapel' });
-  await act('/aktion/lesen/doc/vault', { id: doc.id });
+  exporter.save(doc.id, { read: true });
   assert.equal(findSection(read(path), 'kurzfassung').inner, 'Vom Lesen: Über Stapel');
 
   for (const [n, change] of [
@@ -707,26 +686,24 @@ test('Kurzfassung nachtragen: gleicht sie dem Titel, kommt sie trotzdem; ohne ei
     writeFileSync(join(root, p), change(read(p)));
     idx.refresh(p);
     store.updateDocument(d.id, { excerpt: 'Kurz.' });
-    await act('/aktion/lesen/doc/vault', { id: d.id });
+    exporter.save(d.id, { read: true });
     assert.equal(findSection(read(p), 'kurzfassung'), null, n);
   }
 });
 
-test('Kurzfassung nachtragen: dieselbe Zeile in einem Zitat stört die eindeutige Überschrift nicht', async () => {
-  const { act } = decideRoutes();
+test('Kurzfassung nachtragen: dieselbe Zeile in einem Zitat stört die eindeutige Überschrift nicht', () => {
   store.setStatus(doc.id, 'archiv');
   store.addHighlight({ doc_id: doc.id, quote: 'Stelle' });
-  exporter.changed(doc.id);
-  exporter.flush();
+  exporter.save(doc.id, { read: true });
   const path = pathOf();
   writeFileSync(join(root, path), `${read(path)}\n> ## Markierungen\n`);
   idx.refresh(path);
   store.updateDocument(doc.id, { excerpt: 'Kurz.' });
-  await act('/aktion/lesen/doc/vault', { id: doc.id });
+  exporter.save(doc.id, { read: true });
   assert.match(read(path), /<!-- cockpit:kurzfassung:ende [0-9a-f]{8} -->\n\n## Markierungen\n/);
 });
 
-// --- V mit Ingest-Entwurf (`wiki=1`) ----------------------------------------------
+// --- V: Ingest entwerfen ----------------------------------------------------------
 
 /** Kleiner Ingest-Dienst: Stand je Text, `request` merkt sich die Aufrufe. */
 function fakeIngest({ available = { ok: true }, fail = null } = {}) {
@@ -748,45 +725,32 @@ function fakeIngest({ available = { ok: true }, fail = null } = {}) {
     },
   };
 }
-const vaultWiki = (act, id = doc.id) => act('/aktion/lesen/doc/vault', { id, volltext: '1', wiki: '1' });
+const draft = (act, id = doc.id) => act('/aktion/lesen/doc/vault', { id });
 
-test('V mit Entwurf: Notiz mit Volltext ohne `ingest: offen`, archiviert, Entwurf eingereiht', async () => {
+test('V: Knopf „Ingest entwerfen“ ohne weitere Felder, nur mit Ingest-Dienst; archiviert, Entwurf eingereiht, keine Notiz', async () => {
   store.updateDocument(doc.id, { content_html: ARTICLE });
   const ingest = fakeIngest();
   const { act, page } = decideRoutes({ ingest });
-  // Mit Ingest-Dienst heißt V „Ingest entwerfen“, ohne „In den Vault“ (Test oben).
   const { html } = await page('/lesen/doc', `?id=${doc.id}`);
-  assert.match(html, /data-decide="vault">[^]*?<input type="hidden" name="wiki" value="1"><button type="submit" class="btn primary"[^>]*>Ingest entwerfen <kbd>V<\/kbd>/);
-  const r = await vaultWiki(act);
-  assert.equal(r.message, 'Im Vault, Entwurf fürs Wiki kommt: Vom Lesen: Über Stapel');
+  assert.match(html, /data-decide="vault">(?:<input type="hidden" name="(?:csrf|back|id)" value="[^"]*">)+<button type="submit" class="btn primary"[^>]*>Ingest entwerfen <kbd>V<\/kbd>/);
+  assert.ok(!(await decideRoutes().page('/lesen/doc', `?id=${doc.id}`)).html.includes('data-decide="vault"'), 'ohne Dienst kein Weg in den Vault');
+  const { doc: fresh } = store.addDocument({ url: 'https://blatt.test/neu', title: 'Neu im Eingang' });
+  assert.match((await page('/lesen/eingang')).html, new RegExp(`<form method="post" action="/aktion/lesen/ablegen" class="act inbox-ablegen">[^]*?name="id" value="${fresh.id}"[^]*?>Ingest <kbd aria-hidden="true">A</kbd>`));
+  assert.ok(!(await decideRoutes().page('/lesen/eingang')).html.includes('/aktion/lesen/ablegen'));
+
+  const r = await draft(act);
+  assert.equal(r.message, 'Entwurf fürs Wiki kommt: Vom Lesen: Über Stapel');
   assert.equal(store.get(doc.id).status, 'archiv');
   assert.ok(store.get(doc.id).read_at);
-  assert.ok(textOf(pathOf()), 'mit Volltext');
-  assert.doesNotMatch(read(pathOf()), /^ingest:/m, 'den Ingest macht das Cockpit, nicht der Skill');
-  assert.match(read(pathOf()), /^lesestatus: gelesen$/m);
+  assert.equal(pathOf(), null);
   assert.deepEqual(ingest.calls, [[[doc.id], { force: false }]]);
   assert.equal(ingest.get(doc.id).status, 'wartet');
-  // Rückgängig: zurück auf den Stapel; Notiz und Entwurf bleiben.
+  // Rückgängig: zurück auf den Stapel; der Entwurf bleibt.
   await act(r.undo.action, r.undo.fields);
   assert.equal(store.get(doc.id).status, 'stapel');
 });
 
-test('V mit Entwurf ohne Claude oder ohne Dienst: Notiz mit `ingest: offen` für den Skill, die Meldung sagt es', async () => {
-  store.updateDocument(doc.id, { content_html: ARTICLE });
-  const ingest = fakeIngest({ available: { ok: false, reason: 'Claude ist nicht angemeldet' } });
-  const r = await vaultWiki(decideRoutes({ ingest }).act);
-  assert.equal(r.message, 'Im Vault, ohne Entwurf fürs Wiki (Claude ist nicht angemeldet): Vom Lesen: Über Stapel');
-  assert.match(read(pathOf()), /^ingest: offen$/m);
-  assert.ok(textOf(pathOf()));
-  assert.deepEqual(ingest.calls, []);
-  assert.equal(store.get(doc.id).status, 'archiv');
-
-  const { doc: other } = store.addDocument({ url: 'https://blatt.test/ohne-dienst', title: 'Ohne Dienst', status: 'stapel', content_html: ARTICLE });
-  assert.equal((await vaultWiki(decideRoutes().act, other.id)).message, 'Im Vault, ohne Entwurf fürs Wiki (kein Ingest-Dienst): Ohne Dienst');
-  assert.match(read(exporter.notePath(other.id)), /^ingest: offen$/m);
-});
-
-test('V mit Entwurf: ein bereiter Entwurf bleibt, nach neuen Markierungen wird neu entworfen; Übernommenes bleibt', async () => {
+test('V: ein bereiter Entwurf bleibt, nach neuen Markierungen wird neu entworfen; Übernommenes bleibt', async () => {
   store.updateDocument(doc.id, { content_html: ARTICLE });
   const ingest = fakeIngest();
   const { act } = decideRoutes({ ingest });
@@ -794,53 +758,36 @@ test('V mit Entwurf: ein bereiter Entwurf bleibt, nach neuen Markierungen wird n
 
   // Entwurf aus dem Nachtlauf, danach nichts markiert: bleibt.
   ingest.rows.set(doc.id, { doc_id: doc.id, status: 'bereit', drafted_at: '2026-10-21T03:00:00.000Z' });
-  assert.equal((await vaultWiki(act)).message, 'Im Vault, Entwurf fürs Wiki liegt bereit: Vom Lesen: Über Stapel');
+  assert.equal((await draft(act)).message, 'Entwurf fürs Wiki liegt bereit: Vom Lesen: Über Stapel');
   assert.deepEqual(ingest.calls, []);
 
   // Markierung nach dem Auftrag (auch wenn der Entwurf erst danach fertig wurde): neu entwerfen.
   const marked = later('Markiert');
   ingest.rows.set(marked.id, { doc_id: marked.id, status: 'bereit', requested_at: '2026-10-19T03:00:00.000Z', drafted_at: '2026-10-21T03:00:00.000Z' });
   store.addHighlight({ doc_id: marked.id, quote: 'Der Stapel' });
-  assert.equal((await vaultWiki(act, marked.id)).message, 'Im Vault, Entwurf fürs Wiki kommt neu, mit den Markierungen: Markiert');
+  assert.equal((await draft(act, marked.id)).message, 'Entwurf fürs Wiki kommt neu, mit den Markierungen: Markiert');
   assert.deepEqual(ingest.calls, [[[marked.id], { force: true }]]);
   assert.equal(ingest.get(marked.id).status, 'wartet');
 
   // Schon im Wiki: kein neuer Entwurf.
   const done = later('Fertig');
   ingest.rows.set(done.id, { doc_id: done.id, status: 'uebernommen' });
-  assert.equal((await vaultWiki(act, done.id)).message, 'Im Vault, schon im Wiki: Fertig');
+  assert.equal((await draft(act, done.id)).message, 'Schon im Wiki: Fertig');
   assert.equal(ingest.calls.length, 1);
+
+  // Angefangenes Übernehmen: kein neuer Entwurf, aber der bereite steht unter „Prüfen“.
+  const halted = later('Angefangen');
+  const refusing = fakeIngest({ fail: 'Übernehmen angefangen – erst fortsetzen' });
+  refusing.rows.set(halted.id, { doc_id: halted.id, status: 'bereit', requested_at: '2026-10-19T03:00:00.000Z' });
+  store.addHighlight({ doc_id: halted.id, quote: 'Der Stapel' });
+  assert.equal((await draft(decideRoutes({ ingest: refusing }).act, halted.id)).message, 'Ohne neuen Entwurf fürs Wiki (Übernehmen angefangen – erst fortsetzen): Angefangen');
+  assert.equal(store.get(halted.id).status, 'archiv');
 });
 
-test('V mit Entwurf nach „Ablegen“: ein vorhandenes `ingest: offen` nimmt das Cockpit zurück, ein Datum bleibt', async () => {
-  store.updateDocument(doc.id, { content_html: ARTICLE });
-  const { act } = decideRoutes({ ingest: fakeIngest() });
-  await act('/aktion/lesen/ablegen', { id: doc.id });
-  assert.match(read(pathOf()), /^ingest: offen$/m);
-  await vaultWiki(act);
-  assert.doesNotMatch(read(pathOf()), /^ingest:/m);
-
-  const { doc: other } = store.addDocument({ url: 'https://blatt.test/datum', title: 'Datum', status: 'stapel', content_html: ARTICLE });
-  await act('/aktion/lesen/ablegen', { id: other.id });
-  editor.setFrontmatter({ path: exporter.notePath(other.id), set: { ingest: '2026-10-01' } });
-  await vaultWiki(act, other.id);
-  assert.match(read(exporter.notePath(other.id)), /^ingest: 2026-10-01$/m);
-});
-
-test('V mit Entwurf: lehnt der Dienst ab, bleibt die Notiz, ohne `ingest: offen`, und die Meldung nennt den Grund', async () => {
-  store.updateDocument(doc.id, { content_html: ARTICLE });
-  const ingest = fakeIngest({ fail: 'Übernehmen angefangen – erst fortsetzen' });
-  const r = await vaultWiki(decideRoutes({ ingest }).act);
-  assert.equal(r.message, 'Im Vault, ohne neuen Entwurf fürs Wiki (Übernehmen angefangen – erst fortsetzen): Vom Lesen: Über Stapel');
-  assert.equal(store.get(doc.id).status, 'archiv');
-  assert.doesNotMatch(read(pathOf()), /^ingest:/m);
-});
-
-test('„Nur in den Vault“ (ohne `wiki`, etwa unter „Weiter“ oder aus der älteren App): kein Entwurf', async () => {
-  store.updateDocument(doc.id, { content_html: ARTICLE });
-  const ingest = fakeIngest();
-  const r = await decideRoutes({ ingest }).act('/aktion/lesen/doc/vault', { id: doc.id, volltext: '1' });
-  assert.equal(r.message, 'Mit Volltext im Vault: Vom Lesen: Über Stapel');
-  assert.deepEqual(ingest.calls, []);
-  assert.match(read(pathOf()), /^ingest: offen$/m);
+test('V und „Ingest“: nimmt der Dienst den Text nicht an, bleibt der Status, und die Meldung nennt den Grund', async () => {
+  const { act } = decideRoutes({ ingest: fakeIngest({ fail: 'Datenbank voll' }) });
+  for (const action of ['/aktion/lesen/doc/vault', '/aktion/lesen/ablegen']) {
+    await assert.rejects(act(action, { id: doc.id }), (err) => err.status === 409 && err.message === 'Kein Ingest: Datenbank voll');
+    assert.deepEqual([store.get(doc.id).status, store.get(doc.id).read_at], ['stapel', null], action);
+  }
 });

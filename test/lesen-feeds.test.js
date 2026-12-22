@@ -605,7 +605,9 @@ test('Feeds-Seite: Gruppen anlegen, umbenennen, einstellen, ordnen, löschen', a
 
 test('Nur lesen: am Feed oder an der Gruppe einstellen; Einträge ohne Ingest und Vault, „Fertig, weg“ als Hauptknopf', async () => {
   const saved = [];
-  const exporter = { locked: () => null, save: (id) => (saved.push(id), { state: 'geschrieben', path: `Lesestapel/${id}.md` }) };
+  const exporter = { locked: () => null, notePath: () => null, save: (id) => (saved.push(id), { state: 'geschrieben', path: `Lesestapel/${id}.md` }) };
+  const requested = [];
+  const ingest = { available: () => ({ ok: true }), get: () => null, list: () => [], statusFor: () => new Map(), counts: () => ({ bereit: 0 }), request: (ids) => (requested.push(...ids), { queued: ids }) };
   await withWeb(async ({ call, store }) => {
     const csrf = await csrfOf(call);
     const form = (path, fields) => call(path, { form: { csrf, back: '/lesen/feeds', ...fields } });
@@ -627,30 +629,30 @@ test('Nur lesen: am Feed oder an der Gruppe einstellen; Einträge ohne Ingest un
     const news = store.addDocument({ url: 'https://news.test/1', title: 'Kurzmeldung', status: 'stapel', origin: `feed:${feed.id}`, content_html: '<p>Kurz.</p>' }).doc;
     const own = store.addDocument({ url: 'https://blog.test/1', title: 'Eigener Text', status: 'stapel', content_html: '<p>Lang.</p>' }).doc;
     const reader = await (await call(`/lesen/doc?id=${news.id}`)).text();
-    assert.ok(!reader.includes('In den Vault'), 'kein „In den Vault“');
+    assert.ok(!reader.includes('/aktion/lesen/doc/vault'), 'kein „Ingest entwerfen“');
     assert.match(reader, /<button type="submit" class="btn primary">Fertig, weg <kbd>E<\/kbd><\/button>/);
     const ownReader = await (await call(`/lesen/doc?id=${own.id}`)).text();
-    assert.match(ownReader, /In den Vault/);
+    assert.match(ownReader, /Ingest entwerfen <kbd>V<\/kbd>/);
     assert.match(ownReader, /<button type="submit" class="btn">Fertig, weg/);
     const json = JSON.parse(await (await call(`/api/lesen/doc?id=${news.id}`)).text());
     assert.deepEqual([json.vault, json.ingest, json.doc.noIngest], [false, null, true]);
 
-    // Stapel: kein „Im Vault ablegen“ für den Nur-lesen-Eintrag.
+    // Stapel: kein „Ingest entwerfen“ für den Nur-lesen-Eintrag.
     const stapel = await (await call('/lesen/stapel')).text();
-    assert.ok(stapel.includes('Im Vault ablegen<span class="sr-only">: Eigener Text'));
-    assert.ok(!stapel.includes('Im Vault ablegen<span class="sr-only">: Kurzmeldung'));
+    assert.match(stapel, new RegExp(`action="/aktion/lesen/ingest/entwerfen"[^>]*>(?:<input [^>]*>)*<input type="hidden" name="id" value="${own.id}">`));
+    assert.ok(!stapel.includes(`name="id" value="${news.id}"`));
 
     // Auch per Formular nicht in den Vault; „Fertig, weg“ geht.
     const vault = await call('/aktion/lesen/doc/vault', { form: { csrf, back: '/lesen/stapel', id: news.id, volltext: '1' } });
     assert.match(await toastAfter(call, vault), /Aus einem Feed „nur lesen“: kein Ingest, auch nicht in den Vault/);
     const ablegen = await call('/aktion/lesen/ablegen', { form: { csrf, back: '/lesen/stapel', id: news.id } });
     assert.match(await toastAfter(call, ablegen), /nur lesen/);
-    assert.deepEqual(saved, []);
+    assert.deepEqual([saved, requested], [[], []]);
     assert.equal(store.get(news.id).status, 'stapel');
     await call('/aktion/lesen/doc/fertig', { form: { csrf, back: '/lesen/stapel', id: news.id } });
     assert.equal(store.get(news.id).status, 'weg');
 
-    // Wie weiter? Gelesen: nur „Fertig, weg“, kein „Nur in den Vault“.
+    // Wie weiter? Gelesen: nur „Fertig, weg“, kein Ingest.
     const done = store.addDocument({ url: 'https://news.test/2', title: 'Gelesene Meldung', status: 'stapel', origin: `feed:${feed.id}`, content_html: '<p>Kurz.</p>' }).doc;
     store.setProgress(done.id, 1);
     store.setProgress(own.id, 1);
@@ -658,18 +660,18 @@ test('Nur lesen: am Feed oder an der Gruppe einstellen; Einträge ohne Ingest un
     const item = (title) => weiter.slice(weiter.indexOf(`>${title}</a>`), weiter.indexOf('\n  </li>', weiter.indexOf(`>${title}</a>`)));
     // In den Zeilen von „Weiter“ ist kein Knopf der Hauptknopf: Den hat „Als Nächstes“.
     assert.match(item('Gelesene Meldung'), /class="btn">Fertig, weg/);
-    assert.ok(!item('Gelesene Meldung').includes('Nur in den Vault'));
+    assert.ok(!item('Gelesene Meldung').includes('Ins Wiki: entwerfen'));
     assert.ok(!item('Gelesene Meldung').includes('Entwurf'), 'Spur nur „Gelesen“');
-    assert.match(item('Eigener Text'), /Nur in den Vault/);
+    assert.match(item('Eigener Text'), /Ins Wiki: entwerfen/);
 
-    // Eingang: ohne „Im Vault ablegen“.
+    // Eingang: ohne „Ingest“.
     const inbox = store.addDocument({ url: 'https://ticker.test/1', title: 'Tickermeldung', status: 'eingang', origin: `feed:${inGroup.id}` }).doc;
     const eingang = await (await call('/lesen/eingang')).text();
     assert.match(eingang, /Tickermeldung/);
-    assert.ok(!eingang.includes('Im Vault ablegen'));
+    assert.ok(!eingang.includes('/aktion/lesen/ablegen'));
     const inboxJson = JSON.parse(await (await call('/api/lesen/eingang')).text());
     assert.deepEqual([inboxJson.doc.id, inboxJson.doc.noIngest, inboxJson.vault], [inbox.id, true, false]);
-  }, {}, { exporter });
+  }, {}, { exporter, ingest });
 });
 
 test('Feeds-Seite: Feeds einer Gruppe zuordnen, nach Gruppe anzeigen mit neuen Einträgen', async () => {
