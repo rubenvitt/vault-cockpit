@@ -75,6 +75,21 @@ public final class DictationStore {
         if recording != nil { await finish() } else { await start(draftID: draftID, blockID: blockID) }
     }
 
+    /// Aufnahmen verlassen das Gerät nicht, auch nicht im Backup, und sind bei gesperrtem Gerät
+    /// verschlüsselt. Eine laufende Aufnahme darf weiterschreiben.
+    private func prepareDirectory() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        #if canImport(Darwin)
+        var folder = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
+        #endif
+        #if os(iOS)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: directory.path(percentEncoded: false))
+        #endif
+    }
+
     private func start(draftID: String?, blockID: String?) async {
         guard !starting else { return }
         starting = true
@@ -82,7 +97,7 @@ public final class DictationStore {
         error = nil
         let next = Recording(id: UUID().uuidString, created: now(), draftID: draftID, blockID: blockID)
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try prepareDirectory()
             // Die Beschreibung zuerst: Stürzt die App ab, findet der nächste Start die Aufnahme.
             try JSONEncoder().encode(next).write(to: info(next), options: .atomic)
             try await engine.start(recordingTo: file(next))
