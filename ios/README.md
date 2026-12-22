@@ -32,10 +32,10 @@ make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die 
   Keychain-Gruppe; ein noch vorhandener alter Token geht als `replaces` mit und wird dabei
   widerrufen (ein Token je Gerät). Gerätename: „iPhone · iPhone17,1 · 23.10.2026“ (`UIDevice.name` ist nur „iPhone“).
 - **Rahmen** (`Cockpit/Native/MainView.swift`, `AppModel.swift`, docs/ios-nativ.md): nach dem Login
-  die Reiter **Heute · Lesen**, beide nativ; es gibt keinen WKWebView mehr. Die App beginnt mit dem
+  die Reiter **Heute · Lesen · Fragen**, alle nativ; es gibt keinen WKWebView mehr. Die App beginnt mit dem
   Blatt. Mindest-iOS ist 26.1: Tableiste, Leisten und Knöpfe sind Liquid Glass, die Tableiste zieht
   sich beim Scrollen zusammen (`tabBarMinimizeBehavior`). Jeder Reiter hat einen Stapel
-  (`AppModel.todayPath`, `AppModel.libraryPath`). Die
+  (`AppModel.todayPath`, `AppModel.libraryPath`, `AppModel.askPath`). Die
   Bildschirme nehmen die Stores aus `CockpitShared` (`CockpitSession`: API mit dem Geräte-Token,
   Zwischenspeicher, Meldungen); 401 von der API startet den nativen Login und kehrt danach zum
   Reiter zurück. Links aus nativen Inhalten (Notiz, Leseansicht, `redirect` einer Aktion) gehen
@@ -99,6 +99,18 @@ make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die 
   lädt der Bildschirm alle 5 s neu. Der Stapel zeigt oben „n Texte sind gelesen – wie
   weiter?“ (`decide`). Fixtures: `lesen-weiter*.json`, `lesen-stapel-weiter.json`,
   erzeugt aus src/lesen/weiter.js.
+- **Fragen** (`Cockpit/Native/Fragen/AskScreen.swift`, `AskThreadScreen.swift`, `AskBlocks.swift`;
+  Stores `AskStore`, `AskThreadStore` in `CockpitShared`, `GET /api/fragen`, `GET /api/fragen?id=…`):
+  oben das Eingabefeld mit „Auch im Internet“, darunter die Skills aus dem Vault (`main` direkt, der
+  Rest unter „Weitere Skills“ mit Suche) und die Gespräche. Ein Skill öffnet ein Blatt mit
+  optionalem Material. Ohne `skills` (älterer Server) bleibt nur das Fragen. Solange Claude
+  antwortet, lädt das Gespräch alle 2,5 s neu und zeigt die letzte Zeile des Worklogs und die
+  gelesenen Notizen. Vorschläge einer Antwort stehen gesammelt mit Haken darunter; geschrieben wird
+  erst mit „N übernehmen“. „Kristallisieren“ startet den Skill mit dem Gespräch als Material.
+  Text kommt als Markdown und wird in `NoteMarkdown` zu den Blöcken der Notizansicht (Regeln wie
+  src/web/markdown-render.js). Unbekannte Bausteine werden übersprungen und zählen im Index mit.
+  Ohne Netz steht der letzte Stand da; Fragen werden nicht gepuffert, der Text bleibt im Feld.
+  `/fragen` und `/fragen?id=…` öffnen den Reiter. Fixtures: `fragen*.json`, erfunden.
 - **Ingest** (`Cockpit/Native/Lesen/IngestScreen.swift`, `IngestReviewScreen.swift`,
   `IngestReviewFocus.swift`, `IngestReviewScreenParts.swift`; Stores `IngestStore`,
   `IngestReviewStore` in `CockpitShared`): Bereich „Ingest“ im Lesen mit der Zahl bereiter
@@ -290,7 +302,7 @@ Den ersten Build einer Version prüft Apple (meist unter einem Tag), weitere Bui
 
 | Ordner | Inhalt |
 | --- | --- |
-| `Cockpit/` | App-Target: SwiftUI, Login, native Bildschirme (`Cockpit/Native/`, je Bereich ein Ordner: `Lesen/`, `Notiz/`, `Suche/`, `Feeds/`, `Einstellungen/`) |
+| `Cockpit/` | App-Target: SwiftUI, Login, native Bildschirme (`Cockpit/Native/`, je Bereich ein Ordner: `Lesen/`, `Notiz/`, `Fragen/`, `Suche/`, `Feeds/`, `Einstellungen/`) |
 | `Shared/` | Lokales Swift Package `CockpitShared`: Konfiguration, Keychain, API-Client. Alles, was App und Extension teilen |
 | `CockpitTests/` | Unit-Tests (laufen in der App als Host) |
 | `ShareExtension/` | Share Extension „Zum Lesestapel“ (VCP-93) |

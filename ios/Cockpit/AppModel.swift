@@ -7,9 +7,17 @@ import WebKit
 import WidgetKit
 
 /// Reiter nach dem Login: Heute ist das Blatt mit den Bögen für Tag und Woche, Lesen alles vom
-/// Eingang bis zum Ingest (`LesenSection`).
+/// Eingang bis zum Ingest (`LesenSection`), Fragen die Skills und Gespräche mit dem Vault.
 enum AppTab: Hashable {
-    case today, reading
+    case today, reading, ask
+}
+
+/// Ziele im Stapel des Reiters „Fragen“.
+enum AskDestination: Hashable {
+    /// Gespräch mit seiner ID.
+    case thread(String)
+    /// „Weitere Skills“.
+    case skills
 }
 
 /// Ziele im Stapel des Reiters „Heute“.
@@ -51,6 +59,8 @@ final class AppModel {
     var readingSection: LesenSection = .eingang
     /// Stapel des Reiters „Lesen“ (Leseansicht, Prüfansicht).
     var libraryPath: [ReadingRoute] = []
+    /// Stapel des Reiters „Fragen“.
+    var askPath: [AskDestination] = []
     /// Auswahl für „Wissen“ (`/wissen?q=&art=&status=&lesen=1`).
     var wissenQuery = WissenQuery()
     /// Blatt „Hinzufügen“ (Adresse oder PDF) über allen Reitern.
@@ -130,7 +140,13 @@ final class AppModel {
     /// Die API hat den Geräte-Token abgelehnt (401): wie eine abgelaufene Sitzung, zurück auf Reiter und Bereich.
     func apiUnauthorized() {
         guard phase == .loggedIn, !isLoggingIn else { return }
-        sessionExpired(next: tab == .reading ? readingSection.path : "/")
+        switch tab {
+        case .today: sessionExpired(next: "/")
+        case .reading: sessionExpired(next: readingSection.path)
+        case .ask:
+            let thread: String? = if case .thread(let id)? = askPath.last { id } else { nil }
+            sessionExpired(next: PageRoute.ask(thread: thread).webPath)
+        }
     }
 
     // MARK: Native Bildschirme
@@ -188,8 +204,8 @@ final class AppModel {
         }
     }
 
-    /// Notiz, Graph, Suche, Wissen, Zustand, Einstellungen oder Feeds. Feeds und Wissen wechseln
-    /// in den Reiter „Lesen“; die übrigen kommen als Blatt, und ist schon eines offen, auf dessen
+    /// Notiz, Graph, Suche, Wissen, Zustand, Einstellungen, Feeds oder Fragen. Feeds und Wissen wechseln
+    /// in den Reiter „Lesen“, Fragen in seinen eigenen; die übrigen kommen als Blatt, und ist schon eines offen, auf dessen
     /// Stapel (zurück führt zur Seite, von der der Link kam). Die Einstellungen sind ein Blatt
     /// mit der Übersicht als Wurzel, ein Abschnitt liegt darauf.
     func open(page route: PageRoute) {
@@ -205,6 +221,10 @@ final class AppModel {
             closePageSheet()
             wissenQuery = query
             show(.wissen)
+        case .ask(let thread):
+            closePageSheet()
+            tab = .ask
+            askPath = thread.map { [.thread($0)] } ?? []
         case .note, .graph, .wholeGraph, .search, .health:
             if let sheet = pageSheet {
                 if (pageSheetPath.last ?? sheet.root) != route { pageSheetPath.append(route) }
@@ -322,6 +342,7 @@ final class AppModel {
         todayPath = []
         readingSection = .eingang
         libraryPath = []
+        askPath = []
         wissenQuery = WissenQuery()
         showsAdd = false
         closePageSheet()

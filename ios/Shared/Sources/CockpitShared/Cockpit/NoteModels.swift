@@ -337,6 +337,20 @@ public struct NoteWikilink: Decodable, Equatable, Sendable {
         src = try c.decodeIfPresent(String.self, forKey: .src)
     }
 
+    /// Link auf eine Notiz aus Markdown, das die App selbst liest (`NoteMarkdown`).
+    init(note path: String, text: String) {
+        status = .note
+        self.text = text
+        target = path
+        heading = nil
+        alias = nil
+        embed = false
+        self.path = path
+        isSelf = false
+        anchor = nil
+        src = nil
+    }
+
     /// Ziel fehlt im Vault (Web: „fehlt“).
     public var isMissing: Bool { status == .missing }
 

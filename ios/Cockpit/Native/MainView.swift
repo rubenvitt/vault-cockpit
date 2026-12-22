@@ -1,7 +1,7 @@
 import CockpitShared
 import SwiftUI
 
-/// Rahmen nach dem Login: die Reiter Heute und Lesen. Die Tableiste ist Liquid Glass und zieht sich beim
+/// Rahmen nach dem Login: die Reiter Heute, Lesen und Fragen. Die Tableiste ist Liquid Glass und zieht sich beim
 /// Scrollen zusammen.
 /// Notiz, Graph, Suche, Zustand und die Einstellungen kommen als Blatt mit eigenem Stapel
 /// (`AppModel.pageSheet`), „Hinzufügen“ als Blatt über allen Reitern. App und Sitzung stehen im
@@ -18,6 +18,9 @@ struct MainView: View {
             }
             Tab("Lesen", systemImage: "book", value: AppTab.reading) {
                 LibraryTab(model: model, session: session)
+            }
+            Tab("Fragen", systemImage: "questionmark.bubble", value: AppTab.ask) {
+                AskTab(model: model, session: session)
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -83,6 +86,26 @@ struct TodayTab: View {
                     switch destination {
                     case .sheet(let kind):
                         SheetScreen(model: model, session: session, kind: kind)
+                    }
+                }
+        }
+        .tint(Ink.ink)
+    }
+}
+
+/// Reiter „Fragen“: Start mit Eingabe, Skills und Gesprächen, darauf ein Gespräch.
+@MainActor
+struct AskTab: View {
+    @Bindable var model: AppModel
+    let session: CockpitSession
+
+    var body: some View {
+        NavigationStack(path: $model.askPath) {
+            AskScreen(model: model, session: session)
+                .navigationDestination(for: AskDestination.self) { destination in
+                    switch destination {
+                    case .thread(let id): AskThreadScreen(model: model, session: session, id: id).id(id)
+                    case .skills: AskSkillsScreen(model: model, session: session)
                     }
                 }
         }
@@ -195,6 +218,8 @@ struct PageSheetView: View {
 @MainActor
 struct PageView: View {
     let route: PageRoute
+    @Environment(AppModel.self) private var model
+    @Environment(CockpitSession.self) private var session
 
     var body: some View {
         switch route {
@@ -223,6 +248,9 @@ struct PageView: View {
             FeedsScreen()
                 .navigationTitle("Feeds")
                 .navigationBarTitleDisplayMode(.inline)
+        case .ask:
+            // `AppModel.open(page:)` wechselt in den Reiter; hier nur der Vollständigkeit halber.
+            AskScreen(model: model, session: session)
         }
     }
 }

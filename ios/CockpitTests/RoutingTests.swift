@@ -25,6 +25,7 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(decide("https://vault.test/notiz?pfad=inbox%2Fa.md#h-idee"), .page(.note(path: "inbox/a.md", anchor: "h-idee")))
         XCTAssertEqual(decide("https://vault.test/graph?pfad=a.md"), .page(.graph(path: "a.md")))
         XCTAssertEqual(decide("https://vault.test/graph?q=Hund"), .page(.search("Hund")))
+        XCTAssertEqual(decide("https://vault.test/fragen?id=g1#antwort-1"), .page(.ask(thread: "g1")))
         XCTAssertEqual(decide("https://VAULT.test/zustand"), .page(.health), "Host ohne Groß und klein")
         // Ohne nativen Bildschirm: im SFSafariViewController.
         XCTAssertEqual(decide("https://vault.test/static/app.css"), .browser(URL(string: "https://vault.test/static/app.css")!))
@@ -201,6 +202,21 @@ final class RoutingTests: XCTestCase {
         model.open(page: .search(""))
         XCTAssertEqual(model.pageSheet?.root, .search(""), "Suche aus einem Link als Blatt")
         XCTAssertEqual(model.tab, .today)
+    }
+
+    @MainActor
+    func testAskLinksOpenTheirTab() async {
+        let model = app()
+        model.open(path: "/notiz?pfad=a.md")
+        model.open(path: "/fragen?id=g1#antwort-1")
+        XCTAssertEqual(model.tab, .ask)
+        XCTAssertEqual(model.askPath, [.thread("g1")])
+        XCTAssertNil(model.pageSheet)
+        model.phase = .loggedIn
+        model.apiUnauthorized()
+        XCTAssertEqual(model.startPath, "/fragen?id=g1", "nach dem Login zurück ins Gespräch")
+        model.open(path: "/fragen")
+        XCTAssertEqual(model.askPath, [], "der Start")
     }
 
     @MainActor
