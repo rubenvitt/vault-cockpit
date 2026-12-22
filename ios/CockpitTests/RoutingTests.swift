@@ -234,7 +234,7 @@ final class RoutingTests: XCTestCase {
     }
 
     func testReadingSections() {
-        XCTAssertEqual(LesenSection.library.map(\.label), ["Eingang", "Stapel", "Weiter", "Ingest", "Feeds"])
+        XCTAssertEqual(LesenSection.library.map(\.label), ["Sichten", "Stapel", "Weiter", "Ingest", "Feeds"])
         // Nach einem abgelaufenen Login führt jeder Bereich zu sich selbst zurück.
         XCTAssertEqual(LesenSection.allCases.filter { NavigationDecision.decide(path: $0.path, server: server) == .browser(URL(string: $0.path, relativeTo: server)!.absoluteURL) }, [])
     }
