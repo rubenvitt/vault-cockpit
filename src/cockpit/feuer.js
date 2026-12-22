@@ -73,7 +73,8 @@ export const dayLabel = (iso) => `${DAY_NAMES[(new Date(`${iso}T00:00:00Z`).getU
 /** Ein Absatz für die Notiz: Zeilenumbrüche werden zu Leerzeichen. */
 const oneParagraph = (text) => String(text ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
 
-const baseName = (path) => path.split('/').pop().replace(/\.md$/i, '');
+/** Dateiname ohne Endung, so wie Wikilinks ihn brauchen. */
+export const baseName = (path) => path.split('/').pop().replace(/\.md$/i, '');
 const folderOf = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
 /** Laufender Feuersturm (`type: feuersturm`), in dessen Zeitraum der Montag liegt, sonst null; `closed` nimmt auch abgeschlossene. */

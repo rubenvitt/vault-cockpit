@@ -595,6 +595,12 @@ test('week plan: note, steps and flames; the day shows goal and flame, resend an
   assert.deepEqual([s.zunder.all.get('shelf').planned_on, s.zunder.all.get('shelf').phoenix, s.zunder.all.get('new1').status], [null, null, 'dropped']);
 });
 
+test('week plan: no flame in the past', async () => {
+  const s = setup({ notes: WEEK, now: new Date('2026-02-10T18:00:00Z'), claude: [WEEK_PLAN] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
+  assert.deepEqual(sheet.blocks.filter((b) => b.use === 'flame').map((b) => b.id), ['f3']);
+});
+
 test('week plan: an edited note survives undo, an existing one is never replaced', async () => {
   const s = setup({ notes: WEEK, now: MONDAY, claude: [WEEK_PLAN, EVALUATION] });
   const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
@@ -618,7 +624,7 @@ test('week plan: without a running Feuersturm it says so and writes nothing', as
 });
 
 test('week review: prepared on Monday, writes note, status and tracker; the plan follows', async () => {
-  const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n## Feuer-Ziel\n\nDas Regal steht.\n\n- Belege `b1` ⏳ 1× verschoben\n';
+  const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n# Anderer Titel\n\n## Feuer-Ziel\n\nDas Regal steht.\n\n- Belege `b1` ⏳ 1× verschoben\n';
   const fire = '2026-W07';
   const tasks = [
     { id: 'a1', title: 'Holz kaufen', status: 'done', phoenix: { role: 'feuer_schritt', fire } },
@@ -646,6 +652,7 @@ test('week review: prepared on Monday, writes note, status and tracker; the plan
   const done = s.sheets.get(sheet.id);
   assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['drop', 'applied'], ['weekNote', 'applied'], ['closeWeek', 'applied'], ['tracker', 'applied'], ['evaluation', 'applied']]);
   const note = s.note(REVIEW_NOTE);
+  assert.match(note, /feuer: "\[\[Feuer W1 - 2026-Q1\]\]"/);
   assert.match(note, /score: 50\nziel_status: teilweise/);
   assert.match(note, /- Belege `b1`: ⏳ 2× verschoben/);
   assert.match(note, /## Fazit\nPasst in den Tag\./);
