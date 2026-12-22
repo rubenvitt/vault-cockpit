@@ -1341,6 +1341,12 @@ trägt der Server die bestätigten Antworten selbst ein (Zunder, Tagesnotiz, auf
 von Lichtung), Claude wertet danach aus. Jeder Eintrag lässt sich einzeln zurücknehmen, solange er seitdem
 unverändert ist. Bögen liegen in `/data/boegen` und sind Teil der Sicherung. Die App zeigt sie unter „Heute“.
 
+Für die Woche gibt es denselben Weg (`src/sheet/week.js`): Montags entsteht der Rückblick auf die alte Woche, nach
+dem Absenden die Planung der neuen. Er legt die Review-Notiz an, schließt die Feuer-Notiz und füllt leere Zellen im
+Wochen-Tracker des Feuersturms; die Planung legt Feuer-Notiz, Schritte und Flammen an. Ordner, Name und
+Wochennummer kommen aus der Notiz vom Typ `feuersturm`, in deren Zeitraum (`start`, `ende`) die Woche liegt.
+Ohne eine solche Notiz wird keine Woche geplant. Vorhandene Notizen werden nie überschrieben.
+
 ### Traum
 
 Ein nächtlicher Lauf (VCP-156, `src/traum/`) konsolidiert das Mycel aus dem
