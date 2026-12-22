@@ -10,7 +10,7 @@ import { TRIAGE_LABELS } from './jev.js';
 
 /**
  * Eingang sortieren (VCP-70): eine Karte nach der anderen, je Karte Weg,
- * Stapel oder Jetzt lesen, dazu „Im Vault ablegen“ (VCP-96) als eigenes
+ * Stapel oder Jetzt lesen, dazu „Ingest“ (VCP-96) als eigenes
  * Formular. Ohne JavaScript ein Formular mit drei Knöpfen und
  * Weiterleitung; mit JavaScript schickt `/static/cockpit.js` es als JSON
  * (Formular `.act`, mit Rückgängig in der Meldung) und lädt `main` neu,
@@ -124,13 +124,13 @@ export function renderInboxPage({ doc, left, today, filter, triage = null, next 
       ${choice('lesen', `Jetzt lesen ${arrow('→')}`, '↵', 'ArrowRight Enter', ' primary')}
     </form>`
     : '';
-  // Im Vault ablegen (VCP-96): ein Knopf, kein Wischen; die Aktion steht in src/lesen/doc.js.
+  // Ingest ohne Lesen (VCP-96): ein Knopf, kein Wischen; die Aktion steht in src/lesen/doc.js.
   const file = doc && vault && !doc.no_ingest
-    ? `<form method="post" action="/aktion/lesen/ablegen" class="act inbox-ablegen">${hidden({ ...write, id: doc.id })}<button type="submit" class="btn quiet" aria-keyshortcuts="a">Im Vault ablegen <kbd aria-hidden="true">A</kbd></button></form>`
+    ? `<form method="post" action="/aktion/lesen/ablegen" class="act inbox-ablegen">${hidden({ ...write, id: doc.id })}<button type="submit" class="btn quiet" aria-keyshortcuts="a">Ingest <kbd aria-hidden="true">A</kbd></button></form>`
     : '';
   const row = undo || file ? `<div class="inbox-row">${undo}${file}</div>` : '';
   const actions = row || decide ? `<div class="inbox-actions">${row}${decide}</div>` : '';
-  // Die nächsten Karten für ohne Netz (VCP-144); „Im Vault ablegen“ braucht Netz und fehlt dort.
+  // Die nächsten Karten für ohne Netz (VCP-144); „Ingest“ braucht Netz und fehlt dort.
   const later = next.length ? `<template class="inbox-next">${next.map((n, i) => card(n.doc, ctx, { getFeed, more: left - i > 2, triage: n.triage })).join('')}</template>` : '';
   const body = `${groupChips('/lesen/eingang', filter)}<div class="inbox">${progress}${stack}${actions}${later}</div>
 <details class="more inbox-save"${doc && !keptUrl(ctx) ? '' : ' open'}><summary>Adresse speichern</summary>${saveForm(ctx)}</details>`;
@@ -168,18 +168,18 @@ function inboxJson({ doc, next = [], left, today, filter, triage = null }, { sto
     groups: groupsJson(filter.groups).map((g) => ({ ...g, count: perGroup[g.id] ?? 0 })),
     noFeedCount: store.counts({ group: NO_FEED }).eingang,
     showGroups: filter.groups.length > 0 || Boolean(filter.group),
-    // Aus einem Feed „nur lesen“ gibt es „Im Vault ablegen“ nicht.
+    // Aus einem Feed „nur lesen“ gibt es keinen Ingest.
     vault: vault && !doc?.no_ingest,
-    // Ob es „Im Vault ablegen“ überhaupt gibt; je Karte aus `next` entscheidet die App mit `noIngest`.
+    // Ob es „Ingest“ überhaupt gibt; je Karte aus `next` entscheidet die App mit `noIngest`.
     vaultEnabled: Boolean(vault),
   };
 }
 
 /**
- * Seite, JSON und Aktion für src/lesen/http.js; `vault` zeigt „Im Vault ablegen“.
+ * Seite, JSON und Aktion für src/lesen/http.js; `vault` zeigt „Ingest“, `inVault(id)` sagt, ob es die Notiz schon gibt.
  * `triage()`: ob vorsortiert wird (Jev eingerichtet). `now` nur für Tests.
  */
-export function inboxRoutes({ store, vault = false, triage = () => false, now = () => Date.now() }) {
+export function inboxRoutes({ store, vault = false, inVault = () => false, triage = () => false, now = () => Date.now() }) {
   const model = (ctx) => {
     const filter = groupFilter(store, ctx.url);
     const { group } = filter;
@@ -211,7 +211,7 @@ export function inboxRoutes({ store, vault = false, triage = () => false, now = 
         if (r.changed) store.setTriageDecision(doc.id, status === 'eingang' ? null : ziel);
         const message = { weg: 'Weg', stapel: 'Auf dem Stapel', eingang: 'Zurück im Eingang' }[status];
         return {
-          message: `${message}: ${name(doc)}${r.changed && r.previous === 'abgelegt' ? ' (die Notiz im Vault bleibt)' : ''}`,
+          message: `${message}: ${name(doc)}${r.changed && r.previous === 'abgelegt' && inVault(doc.id) ? ' (die Notiz im Vault bleibt)' : ''}`,
           doc: { id: doc.id, status: r.doc.status },
           undo: r.changed ? { action: SORT, fields: { id: doc.id, ziel: r.previous } } : null,
           // `von=eingang`: „Fertig, weg“ führt danach zurück in den Eingang (src/lesen/doc.js), obwohl der Text jetzt auf dem Stapel liegt.

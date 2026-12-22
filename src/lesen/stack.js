@@ -8,7 +8,7 @@ import { ingestBadge } from './ingest-page.js';
 /**
  * Stapel nach Zeitfenster (VCP-72): `/lesen/stapel?zeit=15` füllt die Zeit
  * mit passenden Texten, ohne `zeit` steht der ganze Stapel da, sortiert nach
- * `?sort=passt|neu|kurz`. Links und je Eintrag „Im Vault ablegen“ als
+ * `?sort=passt|neu|kurz`. Links und je Eintrag „Ingest“ als
  * Formular (VCP-96), funktioniert ohne JavaScript. `?gruppe=` schränkt auf
  * eine Feed-Gruppe oder „ohne Feed“ ein (VCP-97), auch im Eingang.
  * `/api/lesen/stapel` liefert dieselbe Auswahl als JSON für die App.
@@ -22,7 +22,7 @@ import { ingestBadge } from './ingest-page.js';
  * Aufbau der Seite: eine Werkzeugzeile (Zeitfenster links; rechts die Sortierung oder,
  * mit Zeitfenster, der Füllbalken), dann die Liste. Jeder Eintrag ist Titel
  * plus eine Metazeile, die ganze Zeile führt zur Leseansicht; das Abzeichen
- * steht rechts, „Im Vault ablegen“ im Menü „⋯“ (`<details>`).
+ * steht rechts, „Ingest“ im Menü „⋯“ (`<details>`).
  */
 
 export const WINDOWS = [5, 15, 30, 60];
@@ -183,24 +183,13 @@ export function stackRoutes({ store, vault = false, ingest = null }) {
     pages: {
       async '/lesen/stapel'(ctx) {
         const { minutes, sortParam, sort, filter, docs, decide } = query(ctx.url);
-        // Im Vault ablegen (VCP-96): je Eintrag ein Formular im Menü „⋯“, die Aktion steht in src/lesen/doc.js.
-        // Aus einem Feed „nur lesen“ weder ablegen noch ingestieren: nur lesen, dann „Fertig, weg“.
-        const ablegen = vault
-          ? (d) => d.no_ingest ? '' : `<details class="menu stapel-mehr"><summary class="menu-button" aria-label="${esc(`Mehr zu: ${d.title || d.url}`)}" title="Im Vault ablegen"><span aria-hidden="true">⋯</span></summary><div class="menu-panel"><p class="menu-title">${esc(d.title || d.url)}</p><form method="post" action="/aktion/lesen/ablegen" class="act lesen-ablegen">${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: d.id })}<button type="submit" class="btn">Im Vault ablegen<span class="sr-only">: ${esc(d.title || d.url)}</span></button></form><p class="meta">Ungelesen als Notiz mit Volltext, verlässt den Stapel.</p></div></details>`
-          : null;
         let badge = null;
         if (ingest) {
           const statuses = ingest.statusFor(docs.map((d) => d.id));
           const available = Boolean(ingest.available()?.ok);
           badge = (d) => d.no_ingest ? '' : ingestBadge(d.id, statusIn(statuses, d.id), { ctx, title: d.title || d.url, available });
         }
-        // Rechts in der Zeile: erst das Abzeichen, dann das Menü.
-        const extras = badge || ablegen
-          ? (d) => {
-              const parts = [badge ? badge(d) : '', ablegen ? ablegen(d) : ''].filter(Boolean).join('');
-              return parts ? `<div class="lesen-item-acts">${parts}</div>` : '';
-            }
-          : null;
+        const extras = badge ? (d) => { const b = badge(d); return b ? `<div class="lesen-item-acts">${b}</div>` : ''; } : null;
         const selection = stackSelection(docs, { zeit: minutes, sort });
         const weiter = decide ? `<p class="stapel-weiter"><a href="/lesen/weiter#entscheiden">${decide === 1 ? 'Ein Text ist' : `${decide} Texte sind`} gelesen – wie weiter?</a></p>` : '';
         const content = !docs.length ? `<p class="empty">${decide ? 'Alles auf dem Stapel ist gelesen.' : 'Auf dem Stapel liegt nichts.'}</p>` : minutes ? windowBody(selection, extras) : list(selection.items, extras);

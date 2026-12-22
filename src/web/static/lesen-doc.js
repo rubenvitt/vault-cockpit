@@ -1,6 +1,6 @@
 // Leseansicht (VCP-71, src/lesen/doc.js): Fortschritt speichern, Verbinden, Schriftgröße, Fokus (nur der Text) und Tastenkürzel. Braucht /static/cockpit.js
 // (window.cockpit) davor. Ohne Script bleibt der Text lesbar, jede Entscheidung
-// (Fertig, weg · In den Vault) ist ein Formular.
+// (Fertig, weg · Ingest entwerfen) ist ein Formular.
 //
 // Anker zählen Zeichen in `textContent` von `.lesen-text`, genau wie
 // src/lesen/anchor.js auf dem Server. Deshalb steht dort nur der Artikel. Auch der Strich am
@@ -33,7 +33,7 @@
     '/aktion/lesen/doc/fortschritt': 'Lesefortschritt',
     '/aktion/lesen/doc/status': 'Status',
     '/aktion/lesen/doc/fertig': 'Fertig, weg',
-    '/aktion/lesen/doc/vault': 'In den Vault',
+    '/aktion/lesen/doc/vault': 'Ingest entwerfen',
   };
 
   /** Zeichen im Lesetext vor (`node`, `offset`). */
@@ -120,7 +120,7 @@
     return true;
   }
 
-  // Entscheidungen ohne Netz (Fertig, weg · In den Vault · Zurück auf den Stapel): in den Puffer, der Server
+  // Entscheidungen ohne Netz (Fertig, weg · Ingest entwerfen · Zurück auf den Stapel): in den Puffer, der Server
   // schreibt die Notiz beim Nachsenden. Die Knöpfe bleiben, wie sie sind; die Meldung sagt, dass es wartet.
   const decision = (form) => buffer(form.getAttribute('action'), Object.fromEntries(new FormData(form)));
   document.addEventListener(
@@ -350,7 +350,7 @@
       if (current) link();
       else linkBlock();
     } else if (key === 'e' || key === 'v') {
-      // E: Fertig, weg · V: In den Vault (mit der Wahl im Formular).
+      // E: Fertig, weg · V: Ingest entwerfen.
       e.preventDefault();
       document.querySelector(`form[data-decide=${key === 'e' ? 'fertig' : 'vault'}]`)?.requestSubmit();
     } else if (key === 'j' || key === 'k') {

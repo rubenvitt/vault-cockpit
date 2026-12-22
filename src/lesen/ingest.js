@@ -1006,8 +1006,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
 
       // (a) Rohquelle mit Volltext, gelesen.
       await step('raw', () => {
-        // Ohne `ingest: offen`: Sonst holte der Skill den Text nach einem Abbruch hier ein zweites Mal.
-        const r = exporter.save(id, { read: true, fullText: true, markIngest: false });
+        const r = exporter.save(id, { read: true, fullText: true });
         if (r.state === 'übersprungen' || r.state === 'weg') throw new IngestError(r.reason ?? 'Die Rohquelle ließ sich nicht anlegen', 409);
         applied.raw = r.path ?? exporter.notePath(id);
         if (!applied.raw) throw new IngestError('Die Rohquelle ließ sich nicht anlegen', 409);
@@ -1208,7 +1207,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
 
   /**
    * Entwurf verwerfen; `done`: Dokument „weg“ mit Lesedatum (gelesen, ohne Wiki).
-   * Liegt es schon im Vault (archiviert oder abgelegt, etwa nach V), bleibt der Status: Die Notiz steht ja da.
+   * Liegt der Text schon im Vault, bleibt der Status. Sonst käme er nach dem Verwerfen in keiner Liste mehr vor: zurück auf den Stapel.
    */
   function discard(docId, { done = false } = {}) {
     const id = String(docId ?? '');
@@ -1229,10 +1228,11 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
         logger.warn?.(`Ingest verworfen, ingest: offen nicht zurückgesetzt: ${err.message}`);
       }
     }
-    if (done) {
-      const doc = store.get(id);
-      store.setStatus(id, ['archiv', 'abgelegt'].includes(doc.status) ? doc.status : 'weg', { read: true });
-    }
+    const { status } = store.get(id);
+    const put = ['archiv', 'abgelegt'].includes(status);
+    const inVault = put && Boolean(exporter.notePath?.(id));
+    if (done) store.setStatus(id, inVault ? status : 'weg', { read: true });
+    else if (put && !inVault) store.setStatus(id, 'stapel');
     return get(id);
   }
 
