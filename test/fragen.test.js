@@ -105,7 +105,7 @@ function setup(dir, { answers = [], options = {} } = {}) {
   const research = {
     open: async ({ inbox }) => {
       calls.opened += 1;
-      assert.equal(typeof inbox, 'function', 'Inbox-Werkzeug ist dabei');
+      calls.inboxTool = typeof inbox === 'function';
       return { mcp: { name: 'vault', config: {} }, read: () => ['projekte/Hund.md', 'privat/x.md'], created: () => [{ path: 'inbox/Plan.md', title: 'Plan' }], close: async () => {} };
     },
   };
@@ -167,6 +167,7 @@ test('Fragen: Frage, Antwort mit Quellen und angelegter Notiz, Nachfrage mit Ver
     assert.deepEqual(a.read, ['projekte/Hund.md', 'privat/x.md']);
     const job = calls.writes[0];
     assert.deepEqual(job.tools, []);
+    assert.equal(calls.inboxTool, true, 'Inbox-Werkzeug ist dabei');
     assert.match(job.prompt, /Kein Internet/);
     assert.match(job.system, /vault_inbox_note/);
     assert.match(job.system, /proposal/);
@@ -361,6 +362,8 @@ test('Fragen: Worklog zeigt grob, was Claude tut, live und danach eingeklappt', 
     assert.deepEqual(api.thread.turns[1].worklog.map((w) => w.text), ['Claude bekommt die Frage, nur Vault', 'Sucht im Vault nach „Schlaf“', 'Liest „Hund“ und „2026-10-20“', 'Schreibt das Ergebnis zusammen', 'Antwort fertig: 1 Baustein, 1 Notiz gelesen']);
   }));
 
+const MANY = Array.from({ length: 90 }, (_, i) => `quelle-${i}`);
+
 /** Erfundener Vault mit zwei Wiki-Skills und einem übrigen. */
 function skillVault(dir) {
   const put = (name, text) => {
@@ -406,6 +409,7 @@ test('Skills: Fragen nimmt wiki-query, ein gewählter Skill bekommt das ganze Ge
 
     await chat.ask({ id, question: '', skill: 'wiki-crystallize' }).done;
     assert.match(calls.writes[8].system, /REGEL-KRISTALL/);
+    assert.equal(calls.inboxTool, false, 'ein gewählter Skill schreibt nur über Vorschläge');
     assert.doesNotMatch(calls.writes[8].system, /REGEL-NACHSCHLAGEN/);
     assert.match(calls.writes[8].input, /Frage 1\n[\s\S]*Kristallisiere dieses Gespräch\.$/);
     assert.equal(chat.canCrystallize(chat.get(id)), false);
@@ -426,7 +430,7 @@ test('Skills: mehrere Vorschläge zusammen übernehmen, ein Fehler hält die üb
       answers: [{
         title: 'T',
         blocks: [
-          { type: 'proposal', action: 'frontmatter', path: 'projekte/Hund.md', set: [{ key: 'sources', value: '', values: ['a', 'b'] }], why: 'w' },
+          { type: 'proposal', action: 'frontmatter', path: 'projekte/Hund.md', set: [{ key: 'sources', value: '', values: MANY }], why: 'w' },
           { type: 'proposal', action: 'replace', path: 'projekte/Hund.md', old_text: 'fehlt', new_text: 'x', why: 'w' },
           { type: 'proposal', action: 'append', path: 'projekte/Hund.md', text: '- neu', why: 'w' },
           { type: 'proposal', action: 'append', path: 'projekte/Hund.md', text: '- nicht angehakt', why: 'w' },
@@ -449,7 +453,7 @@ test('Skills: mehrere Vorschläge zusammen übernehmen, ein Fehler hält die üb
     const form = new URLSearchParams({ id, turn: '1' });
     for (const b of ['0', '1', '2']) form.append('bloecke', b);
     assert.equal((await routes.actions['/aktion/fragen/uebernehmen'](form, {})).message, '2 von 3 übernommen');
-    assert.deepEqual(calls.edits[0], ['frontmatter', { path: 'projekte/Hund.md', set: { sources: ['a', 'b'] } }]);
+    assert.deepEqual(calls.edits[0], ['frontmatter', { path: 'projekte/Hund.md', set: { sources: MANY } }]);
     assert.equal(calls.edits.length, 2, 'nicht Angehaktes bleibt draußen');
     const { thread } = JSON.parse((await routes.pages['/api/fragen'](c(`/api/fragen?id=${id}`))).body);
     assert.equal(thread.turns[1].open, 2);
