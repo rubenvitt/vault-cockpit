@@ -5,7 +5,7 @@
  * („12.10.2026 – 18.10.2026“) im Frontmatter und einem Abschnitt
  * „## Feuer-Ziel“. Das Cockpit zeigt dessen ersten Absatz; gepflegt wird die
  * Notiz weiter in Obsidian. Fehlt die Notiz einer Woche, legt `planFeuer` sie
- * nach dem Muster der letzten Feuer-Notiz an (gleicher Ordner und Feuersturm).
+ * passend zum laufenden Feuersturm an.
  */
 
 export const FEUER_TYPE = '1-wochen-feuer';
@@ -65,21 +65,43 @@ const dmy = (iso) => iso.split('-').reverse().join('.');
 const dm = (iso) => dmy(iso).slice(0, 6);
 const plusDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
+/** Text für eine Tabellenzelle: eine Zeile, ohne Spaltentrenner. */
+export const cell = (text) => oneParagraph(text).replaceAll('|', '/');
+/** „Mi 30.12.“ */
+export const dayLabel = (iso) => `${DAY_NAMES[(new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7]} ${dm(iso)}`;
+
 /** Ein Absatz für die Notiz: Zeilenumbrüche werden zu Leerzeichen. */
 const oneParagraph = (text) => String(text ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
 
-/**
- * Neue Feuer-Notiz für eine Woche, nach dem Muster der letzten Feuer-Notiz
- * davor: gleicher Ordner, gleicher Feuersturm, Wochennummer und Dateiname
- * weitergezählt („Feuer W3 - 2026-Q4“ → „Feuer W4 - 2026-Q4“). Struktur wie in
- * der Feuer-Planung (Feuer-Ziel, Erster Zug, Tägliche Schritte, Flammen,
- * Notizen, Daily Notes); Alignment, Schritte und Flammen bleiben der Planung
- * in Obsidian überlassen.
- *
- * Wirft mit deutscher Meldung, wenn es kein Muster gibt oder der Feuersturm
- * mit dieser Woche vorbei wäre (dann gehört ein neuer Feuersturm geplant).
- */
-export function planFeuer(index, week, { goal, firstMove = '' }) {
+const baseName = (path) => path.split('/').pop().replace(/\.md$/i, '');
+const folderOf = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+
+/** Laufender Feuersturm (`type: feuersturm`), in dessen Zeitraum der Montag liegt, sonst null; `closed` nimmt auch abgeschlossene. */
+export function findFeuersturm(index, monday, { closed = false } = {}) {
+  const note = index.notesOfType('feuersturm').find((n) => {
+    if (!closed && String(n.status ?? '').toLowerCase() === 'abgeschlossen') return false;
+    const start = stormStart(n);
+    const end = String(n.frontmatter.ende ?? '').slice(0, 10) || (start && plusDays(start, FEUERSTURM_WEEKS * 7 - 1));
+    return start && start <= monday && monday <= end;
+  });
+  if (!note) return null;
+  const title = baseName(note.path);
+  // Die Notiz liegt in `feuerstürme/`, die der Wochen daneben in `feuer/` und `reviews/`.
+  const own = folderOf(note.path);
+  const base = /^feuerst/i.test(own.split('/').pop()) ? folderOf(own) : own;
+  const inBase = (name) => (base ? `${base}/${name}` : name);
+  return {
+    path: note.path, title,
+    label: title.replace(/^Feuersturm\s+/i, ''),
+    number: Math.floor((Date.parse(monday) - Date.parse(stormStart(note))) / (7 * DAY_MS)) + 1,
+    feuerFolder: inBase('feuer'),
+    reviewFolder: inBase('reviews'),
+  };
+}
+const stormStart = (n) => (/^\d{4}-\d{2}-\d{2}/.test(String(n.frontmatter.start ?? '')) ? String(n.frontmatter.start).slice(0, 10) : zeitraumStart(n.frontmatter.zeitraum));
+
+/** Ort, Name und Wochennummer nach dem Muster der letzten Feuer-Notiz davor. */
+function placeAfterLast(index, week) {
   const before = index
     .notesOfType(FEUER_TYPE)
     .map((n) => ({ ...n, start: zeitraumStart(n.frontmatter.zeitraum) }))
@@ -95,13 +117,30 @@ export function planFeuer(index, week, { goal, firstMove = '' }) {
   if (number > FEUERSTURM_WEEKS) {
     throw new Error(`Mit dieser Woche wäre es W${number}, der Feuersturm hat nur ${FEUERSTURM_WEEKS} Wochen. Den nächsten Feuersturm bitte in Obsidian planen.`);
   }
+  return { folder: folderOf(last.path), fileName: name.replace(/\bW\d+\b/, `W${number}`), number, feuersturm: typeof last.frontmatter.feuersturm === 'string' ? last.frontmatter.feuersturm : null };
+}
 
-  const folder = last.path.includes('/') ? last.path.slice(0, last.path.lastIndexOf('/')) : '';
-  const fileName = name.replace(/\bW\d+\b/, `W${number}`);
+/**
+ * Neue Feuer-Notiz für eine Woche: Name, Ordner und Wochennummer aus dem laufenden Feuersturm,
+ * ohne einen solchen nach der letzten Feuer-Notiz weitergezählt („Feuer W3 - 2026-Q4“ → „Feuer
+ * W4 - 2026-Q4“). Struktur wie in der Feuer-Planung. `steps` (`{date, text, id}`) und `flames`
+ * (`{date, from, to, text, id}`) sind schon eingetragene Aufgaben; ohne sie bleiben die Tabellen leer.
+ *
+ * Wirft mit deutscher Meldung, wenn es kein Muster gibt oder der Feuersturm
+ * mit dieser Woche vorbei wäre (dann gehört ein neuer Feuersturm geplant).
+ */
+export function planFeuer(index, week, { goal, firstMove = '', alignment = '', steps = [], flames = [], notes = '' }) {
+  const storm = findFeuersturm(index, week.monday);
+  const place = storm ? { folder: storm.feuerFolder, fileName: `Feuer W${storm.number} - ${storm.label}.md`, number: storm.number, feuersturm: `[[${storm.title}]]` } : placeAfterLast(index, week);
+  const { folder, fileName, number, feuersturm } = place;
   const title = fileName.replace(/\.md$/i, '');
-  const feuersturm = typeof last.frontmatter.feuersturm === 'string' ? last.frontmatter.feuersturm : null;
+  const withId = (x) => `${cell(x.text)}${x.id ? ` \`${x.id}\`` : ''}`;
   const zeitraum = `${dmy(week.monday)} – ${dmy(week.sunday)}`;
-  const days = DAY_NAMES.map((d, i) => `| ${d} ${dm(plusDays(week.monday, i))} | – | 🔲 |`);
+  const days = DAY_NAMES.map((d, i) => {
+    const own = steps.filter((x) => x.date === plusDays(week.monday, i));
+    return `| ${d} ${dm(plusDays(week.monday, i))} | ${own.map(withId).join(' · ') || '–'} | 🔲 |`;
+  });
+  const flameRows = flames.map((f, i) => `| ${i + 1} | ${dayLabel(f.date)} | ${f.from}–${f.to} | ${withId(f)} | 🔲 |`);
 
   const content = [
     '---',
@@ -110,6 +149,7 @@ export function planFeuer(index, week, { goal, firstMove = '' }) {
     `woche: W${number}`,
     `zeitraum: "${zeitraum}"`,
     'status: aktiv',
+    ...(alignment ? [`alignment: ${JSON.stringify(oneParagraph(alignment))}`] : []),
     'tags:',
     '  - phönix-progression',
     `  - ${FEUER_TYPE}`,
@@ -137,9 +177,11 @@ export function planFeuer(index, week, { goal, firstMove = '' }) {
     '',
     '| # | Tag | Uhrzeit | Thema | Status |',
     '|---|-----|---------|-------|--------|',
+    ...flameRows,
     '',
     '## Notizen',
     '',
+    ...(notes ? [notes, ''] : []),
     '## Daily Notes',
     '',
     '→ `/feuer-review`',

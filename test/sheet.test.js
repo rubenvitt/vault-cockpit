@@ -8,6 +8,7 @@ import { createCollector } from '../src/sheet/collect.js';
 import { createFlameCalendar } from '../src/sheet/lichtung.js';
 import { createSheets } from '../src/sheet/service.js';
 import { createSheetStore } from '../src/sheet/store.js';
+import { fillTracker, weekTargets } from '../src/sheet/week.js';
 import { written } from '../src/sheet/apply.js';
 import { createEditor } from '../src/vault/edit.js';
 import { buildIndex, openIndex } from '../src/vault/index.js';
@@ -33,7 +34,7 @@ function fakeZunder(tasks) {
     },
     async filterTasks(f) {
       this.guard('filter');
-      return [...all.values()].filter((t) => (f.planned_on ? t.planned_on === f.planned_on : f.status.includes(t.status))).map((t) => ({ ...t }));
+      return [...all.values()].filter((t) => (f.planned_on ? t.planned_on === f.planned_on : f.phoenix_fire ? t.phoenix?.fire === f.phoenix_fire : f.phoenix_role ? t.phoenix?.role === f.phoenix_role : f.status.includes(t.status))).map((t) => ({ ...t }));
     },
     async getTask(id) {
       return all.has(id) ? { ...all.get(id) } : null;
@@ -59,14 +60,14 @@ function fakeZunder(tasks) {
       ids.forEach((id, i) => Object.assign(all.get(id), { planned_on: date, day_rank: `a${i}` }));
     },
     async doneLog() {
-      return [{ minutes: 90, done: [{ title: 'Regal bauen', minutes: 90 }], worked: [] }];
+      return [{ date: '2026-02-10', minutes: 90, done: [{ title: 'Regal bauen', minutes: 90 }], worked: [] }];
     },
-    async createTask({ title, clientRef }) {
+    async createTask({ title, clientRef, due = null, phoenix = null, location = null }) {
       this.guard('create');
       if (refs.has(clientRef)) return { id: refs.get(clientRef), existing: true, task: all.get(refs.get(clientRef)) };
       const id = `new${refs.size + 1}`;
       refs.set(clientRef, id);
-      all.set(id, { id, title, status: 'open', planned_on: null, deferrals: 0 });
+      all.set(id, { id, title, status: 'open', planned_on: null, deferrals: 0, due, phoenix, location });
       return { id };
     },
     order: (date) => [...all.values()].filter((t) => t.planned_on === date && !closed(t)).sort((a, b) => a.day_rank.localeCompare(b.day_rank)).map((t) => t.id),
@@ -132,7 +133,7 @@ function setup({ tasks = TASKS, notes = {}, claude = null, now = new Date('2026-
     store, editor, settings, state: jots, claude: writer, zunder: () => zunder, flameCalendar: () => flameCalendar, now: () => clock.now, logger: quiet,
     collector: createCollector({ index, settings, zunder: () => zunder, calendars, now: () => clock.now, logger: quiet }),
   });
-  return { root, dir, store, zunder, asked, flames, flameCalendar, calendars, events, jots, clock, make, sheets: make(), note: (p = NOTE) => readFileSync(join(root, p), 'utf8'), writeNote: (t) => writeFileSync(join(root, NOTE), t), hasNote: (p = NOTE) => existsSync(join(root, p)) };
+  return { root, dir, index, store, zunder, asked, flames, flameCalendar, calendars, events, jots, clock, make, sheets: make(), note: (p = NOTE) => readFileSync(join(root, p), 'utf8'), writeNote: (t) => writeFileSync(join(root, NOTE), t), hasNote: (p = NOTE) => existsSync(join(root, p)) };
 }
 const send = (s, sheet, answers, sendId = 'send-0001') => s.sheets.submit({ id: sheet.id, revision: sheet.revision, answers, sendId });
 
@@ -504,4 +505,178 @@ test('no flame suggestion without a calendar, on Mondays only after noon', async
   assert.equal(flame(await down.sheets.create({ date: DAY, kind: 'plan' })), undefined);
   const monday = setup({ claude: [new Error('aus')] });
   assert.equal(flame(await monday.sheets.create({ date: '2026-02-16', kind: 'plan' })).suggestion.from, '12:00');
+});
+
+// --- Wochenbögen (erfundener Feuersturm; W1 beginnt am 09.02.2026) ---
+
+const STORM = 'phoenix/feuerstürme/Feuersturm 2026-Q1.md';
+const WEEK = {
+  [STORM]: `---
+type: feuersturm
+status: aktiv
+start: '2026-02-09'
+ende: '2026-05-03'
+---
+
+# Feuersturm
+
+## Ziele (max. 3)
+
+### Ziel 1: Werkstatt einrichten
+
+### Ziel 2: Chor
+
+## Wochen-Tracker (Lead-Metriken)
+
+| Woche | Werkstatt | Score | Review |
+|-------|-----------|-------|--------|
+| W1 |  |  |  |
+
+## Schluss
+
+Bleibt stehen.
+`,
+};
+const MONDAY = new Date('2026-02-09T07:00:00Z');
+const WEEK_PLAN = {
+  situation: 'Eine ruhige Woche.',
+  blocks: [
+    { id: 'g', kind: 'choice', use: 'goal', question: 'Worum geht es?', reason: '', options: [{ id: 'a', text: 'Das Regal steht.' }, { id: 'b', text: 'Belege fertig.' }], suggestion: ['a'] },
+    { id: 'z', kind: 'choice', use: 'alignment', question: 'Welches Ziel?', reason: '', options: [{ id: 'x', text: 'Erfunden' }], suggestion: ['g1'] },
+    { id: 's', kind: 'checks', use: 'steps', question: 'Welche Schritte?', reason: '', options: [{ id: 's1', text: 'Holz kaufen', date: '2026-02-10' }, { id: 's2', text: 'Bohren | dübeln', date: '2026-02-12' }, { id: 's3', text: 'Falsche Woche', date: '2026-03-12' }], suggestion: ['s1'] },
+    { id: 'f1', kind: 'timeslot', use: 'flame', question: 'Am Regal?', reason: '', date: DAY, from: '14:00', to: '15:30', suggestion: ['shelf'] },
+    { id: 'f2', kind: 'timeslot', use: 'flame', question: 'Noch einmal?', reason: '', date: DAY, from: '16:00', to: '17:30', suggestion: ['shelf'] },
+    { id: 'f3', kind: 'timeslot', use: 'flame', question: 'Am Freitag?', reason: '', date: '2026-02-13', from: '14:00', to: '15:30', suggestion: ['tax'] },
+  ],
+};
+const WEEK_ANSWERS = {
+  g: { confirmed: true, value: { option: 'a' } },
+  z: { confirmed: true, value: { option: 'g1' } },
+  s: { confirmed: true, value: { options: ['s1', 's2'] } },
+  f1: { confirmed: true, value: { from: '14:00', to: '15:30', task: 'shelf' } },
+  f3: { confirmed: true, value: { none: true } },
+};
+const FEUER = 'phoenix/feuer/Feuer W1 - 2026-Q1.md';
+const REVIEW_NOTE = 'phoenix/reviews/Feuer-Review W1 - 2026-Q1.md';
+
+test('week plan: note, steps and flames; the day shows goal and flame, resend and undo are exact', async () => {
+  const s = setup({ notes: WEEK, now: MONDAY, claude: [WEEK_PLAN, EVALUATION, new Error('aus')] });
+  assert.equal((await s.sheets.today(DAY)).weekly.plan.ok, true);
+  const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
+  assert.equal(sheet.id, '2026-02-09-weekPlan');
+  assert.deepEqual(sheet.blocks.map((b) => b.id), ['g', 'z', 's', 'f1', 'f3', 'firstMove']);
+  assert.deepEqual(sheet.blocks[1].options.map((o) => o.text), ['Ziel 1: Werkstatt einrichten', 'Ziel 2: Chor', 'Keinem direkt']);
+  assert.match(sheet.blocks[3].question, /^Di 10\.02\.: /);
+  await assert.rejects(send(s, sheet, { s: WEEK_ANSWERS.s }), /worum es diese Woche geht/);
+  await send(s, sheet, WEEK_ANSWERS);
+  await send(s, sheet, WEEK_ANSWERS);
+  await s.sheets.idle();
+  const done = s.sheets.get(sheet.id);
+  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['step', 'applied'], ['step', 'applied'], ['flame', 'applied'], ['weekNote', 'applied']]);
+  const note = s.note(FEUER);
+  assert.match(note, /woche: W1\nzeitraum: "09\.02\.2026 – 15\.02\.2026"\nstatus: aktiv\nalignment: "Ziel 1: Werkstatt einrichten"/);
+  assert.match(note, /\| Di 10\.02\. \| Holz kaufen `new1` \|/);
+  assert.match(note, /\| Do 12\.02\. \| Bohren \/ dübeln `new2` \|/);
+  assert.match(note, /\| 1 \| Di 10\.02\. \| 14:00–15:30 \| Regal bauen `shelf` \|/);
+  assert.deepEqual([s.zunder.all.get('new1').due, s.zunder.all.get('new1').phoenix], [DAY, { role: 'feuer_schritt', fire: '2026-W07' }]);
+  assert.equal(s.flames.length, 1);
+  assert.equal(s.flames[0].start, '2026-02-10T13:00:00.000Z');
+
+  const day = await s.sheets.today(DAY);
+  assert.equal(day.goal, 'Das Regal steht.');
+  assert.ok(day.tasks.some((t) => t.id === 'shelf' && t.flame));
+  // Die Flamme der Woche genügt: Der Tagesbogen drängt keine zweite auf.
+  assert.equal((await s.sheets.create({ date: DAY, kind: 'plan' })).blocks.some((b) => b.use === 'flame'), false);
+
+  for (const e of done.entries) await s.sheets.undo(sheet.id, e.id);
+  assert.equal(s.hasNote(FEUER), false);
+  assert.equal((await s.sheets.today(DAY)).goal, null);
+  assert.equal(s.flames.length, 0);
+  assert.deepEqual([s.zunder.all.get('shelf').planned_on, s.zunder.all.get('shelf').phoenix, s.zunder.all.get('new1').status], [null, null, 'dropped']);
+});
+
+test('week plan: an edited note survives undo, an existing one is never replaced', async () => {
+  const s = setup({ notes: WEEK, now: MONDAY, claude: [WEEK_PLAN, EVALUATION] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
+  await send(s, sheet, { g: WEEK_ANSWERS.g });
+  await s.sheets.idle();
+  writeFileSync(join(s.root, FEUER), `${s.note(FEUER)}\nVon Hand ergänzt.\n`);
+  await assert.rejects(s.sheets.undo(sheet.id, 'weekNote-1'), /seitdem geändert/);
+  assert.match(s.note(FEUER), /Von Hand/);
+  const other = setup({ notes: { ...WEEK, [FEUER]: '---\ntype: 1-wochen-feuer\nzeitraum: "09.02.2026 – 15.02.2026"\n---\n' }, now: MONDAY });
+  await assert.rejects(other.sheets.create({ date: DAY, kind: 'weekPlan' }), /schon eine Feuer-Notiz/);
+});
+
+test('week plan: without a running Feuersturm it says so and writes nothing', async () => {
+  const s = setup({ now: MONDAY });
+  const { plan } = (await s.sheets.today()).weekly;
+  assert.equal(plan.ok, false);
+  assert.match(plan.hint, /kein Feuersturm/);
+  await assert.rejects(s.sheets.create({ date: DAY, kind: 'weekPlan' }), /kein Feuersturm/);
+  await s.sheets.tick();
+  assert.equal(s.store.get('2026-02-09-weekPlan'), null);
+});
+
+test('week review: prepared on Monday, writes note, status and tracker; the plan follows', async () => {
+  const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n## Feuer-Ziel\n\nDas Regal steht.\n\n- Belege `b1` ⏳ 1× verschoben\n';
+  const fire = '2026-W07';
+  const tasks = [
+    { id: 'a1', title: 'Holz kaufen', status: 'done', phoenix: { role: 'feuer_schritt', fire } },
+    { id: 'b1', title: 'Belege', phoenix: { role: 'feuer_schritt', fire } },
+    { id: 'late', title: 'Alte Idee', deferrals: 3 },
+    { id: 'keep', title: 'Behalten', deferrals: 2 },
+  ];
+  const review = { situation: 'Das Holz ist da.', blocks: [
+    { id: 'st', kind: 'choice', use: 'goalStatus', question: 'Ziel?', reason: '', suggestion: ['partly'] },
+    { id: 'o', kind: 'checks', use: 'outputs', question: 'Was ist entstanden?', reason: '', options: [{ id: 'o1', text: 'Holz <img src=x> gekauft' }], suggestion: ['o1'] },
+  ] };
+  const s = setup({ notes: { ...WEEK, [FEUER]: feuer }, tasks, now: new Date('2026-02-16T07:00:00Z'), claude: [review, new Error('aus'), EVALUATION, WEEK_PLAN] });
+  await s.sheets.tick();
+  const sheet = s.sheets.get('2026-02-09-weekReview');
+  assert.equal(s.store.get('2026-02-16-weekPlan'), null);
+  assert.deepEqual(sheet.blocks.map((b) => b.use), ['goalStatus', 'outputs', 'results', 'deferred', 'good', 'blocked', 'adjust']);
+  await send(s, sheet, {
+    st: { confirmed: true, value: { option: 'partly' } },
+    o: { confirmed: true, value: { options: ['o1'] } },
+    results: { confirmed: true, value: { items: { a1: 'reached', b1: 'missed' } } },
+    deferred: { confirmed: true, value: { buckets: { keep: ['keep'], drop: ['late'] } } },
+    adjust: { confirmed: true, value: { text: 'Früher anfangen.' } },
+  });
+  for (let n = 0; n < 5; n += 1) await s.sheets.idle();
+  const done = s.sheets.get(sheet.id);
+  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['drop', 'applied'], ['weekNote', 'applied'], ['closeWeek', 'applied'], ['tracker', 'applied'], ['evaluation', 'applied']]);
+  const note = s.note(REVIEW_NOTE);
+  assert.match(note, /score: 50\nziel_status: teilweise/);
+  assert.match(note, /- Belege `b1`: ⏳ 2× verschoben/);
+  assert.match(note, /## Fazit\nPasst in den Tag\./);
+  assert.doesNotMatch(note, /<img/);
+  assert.match(s.note(FEUER), /status: abgeschlossen/);
+  assert.match(s.note(STORM), /\| W1 \| – \| 50\/100 \| \[\[Feuer-Review W1 - 2026-Q1\]\] \|/);
+  assert.match(s.note(STORM), /Bleibt stehen\./);
+  assert.equal(s.store.get('2026-02-16-weekPlan')?.week.storm.number, 2);
+  // Die Planung bekommt, was der Rückblick geändert haben wollte.
+  assert.match(s.asked.find((r) => r.input.includes('"days":["2026-02-16"')).input, /Früher anfangen/);
+
+  for (const id of ['tracker-4', 'closeWeek-3', 'weekNote-2']) await s.sheets.undo(sheet.id, id);
+  assert.equal(s.hasNote(REVIEW_NOTE), false);
+  assert.match(s.note(FEUER), /status: aktiv/);
+  assert.equal(s.note(STORM).replace(/\n+/g, '\n'), WEEK[STORM].replace(/\n+/g, '\n'));
+});
+
+test('weekly sheets are part of the backup; ISO week 53 and Sundays are handled', async () => {
+  const s = setup({ notes: WEEK, now: MONDAY, claude: [new Error('aus')] });
+  await s.sheets.create({ date: DAY, kind: 'weekPlan' });
+  const other = createSheetStore({ dir: mkdtempSync(join(tmpdir(), 'vc-sheets-')) });
+  other.replaceWith(s.store.snapshot());
+  assert.equal(other.get('2026-02-09-weekPlan').source, 'short');
+  assert.deepEqual(weekTargets('2026-12-28'), { weekPlan: '2026-12-28', weekReview: '2026-12-21' });
+  assert.deepEqual(weekTargets('2027-01-03'), { weekPlan: '2027-01-04', weekReview: '2026-12-28' });
+});
+
+test('fillTracker keeps foreign cells, adds a missing row, leaves odd rows alone', () => {
+  const table = '| Woche | Sport | Score |\n|---|---|---|\n| W1 | 2/3 | 70/100 |';
+  assert.equal(fillTracker(table, 1, { score: '50/100' }), null);
+  assert.equal(fillTracker(table, 2, { score: '50/100' }), `${table}\n| W2 | – | 50/100 |`);
+  assert.equal(fillTracker('| Woche | Score |\n|---|---|\n| W1 | [[a|b]] |  |', 1, { score: '1' }), null);
+  assert.equal(fillTracker('Kein Text', 1, {}), null);
 });

@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import { writePrivate } from '../cockpit/settings.js';
 
 /**
- * Bögen als JSON-Dateien, eine je Bogen: `2026-02-10-plan.json`. Wird ein Bogen neu erstellt,
+ * Bögen als JSON-Dateien, eine je Bogen: `2026-02-10-plan.json`, für die Woche unter ihrem Montag. Wird ein Bogen neu erstellt,
  * bleibt der alte als `2026-02-10-plan~1.json` liegen; gelöscht wird nie.
  */
-const ID = /^\d{4}-\d{2}-\d{2}-(plan|review)$/;
-const FILE = /^\d{4}-\d{2}-\d{2}-(plan|review)(~\d+)?\.json$/;
+const ID = /^\d{4}-\d{2}-\d{2}-(plan|review|weekPlan|weekReview)$/;
+const FILE = /^\d{4}-\d{2}-\d{2}-(plan|review|weekPlan|weekReview)(~\d+)?\.json$/;
 
 export const sheetId = (date, kind) => `${date}-${kind}`;
 
@@ -39,10 +39,10 @@ export function createSheetStore({ dir }) {
       while (taken.includes(`${id}~${n}.json`)) n += 1;
       renameSync(pathOf(id), join(dir, `${id}~${n}.json`));
     },
-    /** Abgeschickte Bögen vor `date`, neueste zuerst. */
-    recent(date, limit) {
+    /** Abgeschickte Bögen vor `date`, neueste zuerst; `week` trennt Wochen- von Tagesbögen. */
+    recent(date, limit, { week = false } = {}) {
       return files()
-        .filter((f) => !f.includes('~') && f.slice(0, 10) < date)
+        .filter((f) => !f.includes('~') && f.includes('-week') === week && f.slice(0, 10) < date)
         .reverse()
         .slice(0, limit * 2)
         .map((f) => read(join(dir, f)))

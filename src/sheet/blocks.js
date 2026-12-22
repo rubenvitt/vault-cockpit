@@ -2,10 +2,11 @@
  * Bausteine eines Bogens. Claude wählt aus diesem festen Satz und liefert nur Daten; die App
  * zeichnet sie. `use` sagt dem Server, was eine Antwort bewirkt (src/sheet/apply.js).
  */
+import { dayLabel } from '../cockpit/feuer.js';
 
 export const KINDS = ['timeslot', 'sort', 'choice', 'checks', 'compare', 'scale', 'text'];
 
-/** Zweck → erlaubte Arten, je Bogen. Alles außer `note` gibt es höchstens einmal. */
+/** Zweck → erlaubte Arten, je Bogen. Alles außer `note` gibt es höchstens einmal, Flammen der Woche eine je Tag. */
 export const USES = {
   plan: { flame: ['timeslot'], tasks: ['sort'], note: ['choice', 'checks', 'scale', 'text'] },
   review: {
@@ -17,16 +18,36 @@ export const USES = {
     note: ['choice', 'checks', 'scale', 'text'],
   },
   free: { note: ['choice', 'scale', 'text'] },
+  weekPlan: {
+    goal: ['choice', 'text'],
+    firstMove: ['choice', 'text'],
+    alignment: ['choice'],
+    steps: ['checks'],
+    flame: ['timeslot'],
+    note: ['choice', 'checks', 'scale', 'text'],
+  },
+  weekReview: {
+    goalStatus: ['choice'],
+    outputs: ['checks'],
+    results: ['compare'],
+    deferred: ['sort'],
+    good: ['text', 'choice', 'checks'],
+    blocked: ['text', 'choice', 'checks'],
+    adjust: ['text', 'choice', 'checks'],
+    note: ['choice', 'checks', 'scale', 'text'],
+  },
 };
 
 /** Die Fächer legt der Server fest: Jedes löst eine bestimmte Änderung in Zunder aus. */
 export const BUCKETS = {
   tasks: [{ id: 'today', text: 'Heute' }, { id: 'tomorrow', text: 'Morgen' }, { id: 'rest', text: 'Ruhen lassen' }, { id: 'drop', text: 'Streichen' }],
   leftover: [{ id: 'tomorrow', text: 'Morgen' }, { id: 'later', text: 'Nächste Woche' }, { id: 'done', text: 'Erledigt' }, { id: 'rest', text: 'Ruhen lassen' }, { id: 'drop', text: 'Streichen' }],
+  deferred: [{ id: 'keep', text: 'Behalten' }, { id: 'done', text: 'Erledigt' }, { id: 'rest', text: 'Ruhen lassen' }, { id: 'drop', text: 'Streichen' }],
 };
 export const RESULTS = [{ id: 'reached', text: 'Erreicht' }, { id: 'partly', text: 'Teilweise' }, { id: 'missed', text: 'Nicht' }];
 
-const MAX_BLOCKS = { plan: 6, review: 6, free: 2 };
+const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 9, weekReview: 9 };
+const MAX_FLAMES = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -46,8 +67,9 @@ export const sheetSchema = (mode) =>
         use: { type: 'string', enum: Object.keys(USES[mode]) },
         question: str,
         reason: str,
-        options: list(obj(['id', 'text'], { id: str, text: str, hint: str })),
+        options: list(obj(['id', 'text'], { id: str, text: str, hint: str, ...(mode === 'weekPlan' ? { date: str } : {}) })),
         suggestion: list(str),
+        ...(mode === 'weekPlan' ? { date: str } : {}),
         from: str,
         to: str,
         min: int,
@@ -110,15 +132,22 @@ function cleanBlock(raw, mode, ctx) {
   const base = { id: ID.test(raw.id) ? raw.id : use, question: line(raw.question, 160), reason: line(raw.reason, 240) };
   if (!base.question) return null;
   if (kind === 'sort') {
-    const tasks = use === 'tasks' ? ctx.tasks : ctx.leftover;
+    const tasks = ctx[use];
     return tasks.length ? sortBlock(use, tasks, { ...raw, ...base }) : null;
   }
   if (kind === 'compare') return ctx.top.length ? compareBlock(ctx.top, { ...raw, ...base }) : null;
+  // Zuordnung und Ziel-Ergebnis: Die Auswahl legt der Server fest, Claude schlägt nur vor.
+  const fixed = use === 'alignment' ? ctx.goals : use === 'goalStatus' ? RESULTS : null;
+  if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, 1) } : null;
   if (kind === 'timeslot') {
+    if (mode === 'plan' && ctx.hasFlame) return null;
+    if (mode === 'weekPlan' && !ctx.days.includes(raw.date)) return null;
     if (!TIME.test(raw.from ?? '') || !TIME.test(raw.to ?? '') || minutesOf(raw.to) - minutesOf(raw.from) < 15) return null;
     const known = new Map(ctx.tasks.map((t) => [t.id, t]));
     const options = [...new Set([...(raw.suggestion ?? []), ...(raw.options ?? []).map((o) => o?.id)])].filter((id) => known.has(id)).slice(0, 5).map((id) => taskOption(known.get(id)));
-    return options.length ? { ...base, kind, use, options, suggestion: { from: raw.from, to: raw.to, task: options[0].id } } : null;
+    if (!options.length) return null;
+    const day = mode === 'weekPlan' ? { date: raw.date, question: `${dayLabel(raw.date)}: ${base.question}` } : {};
+    return { ...base, ...day, kind, use, options, suggestion: { from: raw.from, to: raw.to, task: options[0].id } };
   }
   if (kind === 'scale') {
     const min = Number.isInteger(raw.min) ? raw.min : 1;
@@ -127,12 +156,15 @@ function cleanBlock(raw, mode, ctx) {
   }
   if (kind === 'text') return { ...base, kind, use };
   const seen = new Set();
+  const steps = use === 'steps';
   const options = (raw.options ?? [])
-    .map((o) => ({ id: String(o?.id ?? ''), text: line(o?.text, 120), hint: line(o?.hint, 80) }))
-    .filter((o) => ID.test(o.id) && o.text && !seen.has(o.id) && seen.add(o.id))
-    .slice(0, 6);
-  if (options.length < 2) return null;
-  const suggestion = (raw.suggestion ?? []).map(String).filter((id) => seen.has(id) && options.some((o) => o.id === id)).slice(0, kind === 'choice' ? 1 : 6);
+    .map((o) => ({ id: String(o?.id ?? ''), text: line(o?.text, 120), hint: line(o?.hint, 80), ...(steps ? { date: o?.date } : {}) }))
+    .filter((o) => ID.test(o.id) && o.text && (!steps || ctx.days.includes(o.date)) && !seen.has(o.id) && seen.add(o.id))
+    .slice(0, steps ? 10 : 6)
+    .sort((a, b) => (steps ? a.date.localeCompare(b.date) : 0))
+    .map((o) => (steps ? { ...o, step: o.text, text: `${dayLabel(o.date)}: ${o.text}` } : o));
+  if (options.length < (kind === 'checks' ? 1 : 2)) return null;
+  const suggestion = (raw.suggestion ?? []).map(String).filter((id) => seen.has(id) && options.some((o) => o.id === id)).slice(0, kind === 'choice' ? 1 : 10);
   return { ...base, kind, use, options, suggestion };
 }
 
@@ -166,6 +198,23 @@ function required(mode, ctx) {
       ...(ctx.gap ? [{ id: 'flame', kind: 'timeslot', use: 'flame', question: 'Wann brennt die Flamme, und wofür?', reason: 'Die erste Lücke, die lang genug ist.', options, suggestion: { ...ctx.gap, task: options[0].id } }] : []),
     ];
   }
+  if (mode === 'weekPlan') {
+    return [
+      text('goal', 'Worum geht es diese Woche?'),
+      text('firstMove', 'Was ist der erste Zug?'),
+      ...(ctx.goals.length ? [{ id: 'alignment', kind: 'choice', use: 'alignment', question: 'Auf welches Ziel zahlt das ein?', reason: '', options: ctx.goals, suggestion: [] }] : []),
+    ];
+  }
+  if (mode === 'weekReview') {
+    return [
+      ...(ctx.goal ? [{ id: 'goalStatus', kind: 'choice', use: 'goalStatus', question: 'Was ist aus dem Wochenziel geworden?', reason: ctx.goal, options: RESULTS, suggestion: [] }] : []),
+      ...(ctx.top.length ? [compareBlock(ctx.top, { question: 'Was ist aus den Schritten geworden?', reason: '', suggestion: ctx.top.filter((t) => t.done).map((t) => `${t.id}:reached`) })] : []),
+      ...(ctx.deferred.length ? [sortBlock('deferred', ctx.deferred, { question: 'Schon mehrmals verschoben. Was soll damit geschehen?', reason: '' })] : []),
+      text('good', 'Was lief gut?'),
+      text('blocked', 'Was hat gebremst?'),
+      text('adjust', 'Was änderst du nächste Woche?'),
+    ];
+  }
   if (mode === 'free') return [text('note', 'Möchtest du etwas festhalten?')];
   return [
     ...(ctx.top.length ? [compareBlock(ctx.top, { question: 'Was ist aus den ersten drei geworden?', reason: '', suggestion: ctx.top.filter((t) => t.done).map((t) => `${t.id}:reached`) })] : []),
@@ -182,7 +231,9 @@ export function cleanSheet(raw, mode, ctx) {
   const ids = new Set();
   const blocks = [];
   const add = (b) => {
-    if (!b || (b.use !== 'note' && uses.has(b.use))) return;
+    if (!b) return;
+    const sameDay = b.use === 'flame' && mode === 'weekPlan' ? blocks.filter((x) => x.use === 'flame') : null;
+    if (sameDay ? sameDay.length >= MAX_FLAMES || sameDay.some((x) => x.date === b.date) : b.use !== 'note' && uses.has(b.use)) return;
     let id = b.id;
     for (let n = 2; ids.has(id); n += 1) id = `${b.id}-${n}`;
     ids.add(id);

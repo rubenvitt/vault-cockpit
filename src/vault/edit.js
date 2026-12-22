@@ -178,6 +178,24 @@ export function createEditor({ vaultPath, index }) {
       return { path: to, changed: true };
     },
 
+    /** Steht die Notiz schon da, und zwar mit einem Inhalt, den `same` erkennt? */
+    holds({ path, same }) {
+      try {
+        return same(readFileSync(resolveTarget(path).absolute, 'utf8'));
+      } catch {
+        return false;
+      }
+    },
+
+    /** Löscht eine Notiz, aber nur, wenn `unchanged(inhalt)` sie noch als die eigene erkennt. */
+    remove({ path, unchanged }) {
+      const { relPath, absolute } = resolveTarget(path);
+      if (!unchanged(readFileSync(absolute, 'utf8'))) throw new Error(`„${relPath.split('/').pop()}“ wurde seitdem geändert und bleibt stehen`);
+      unlinkSync(absolute);
+      reindex([relPath]);
+      return { path: relPath, changed: true };
+    },
+
     /**
      * Schreibt Wikilinks und Einbettungen auf `from` (der Linktext vor `|` oder
      * `#`, genau so geschrieben) auf `to` um, außerhalb von Frontmatter,
