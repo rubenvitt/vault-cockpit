@@ -209,7 +209,7 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  *   Ist die Sitzung abgelaufen, geht es über den Login zurück, ein Text aus
  *   Schnelleingabe oder Anhängen steht danach wieder im Feld.
  * - `POST /einstellungen/tokens` legt einen API-Token an (Recht `search` für
- *   `/api/search` oder `capture` für `/capture` und `/funke`) und zeigt ihn einmal, `POST /einstellungen/tokens/widerrufen` löscht einen.
+ *   `/api/search` oder `capture` für `/capture`) und zeigt ihn einmal, `POST /einstellungen/tokens/widerrufen` löscht einen.
  * - `POST /einstellungen/sicherung` liefert die verschlüsselte Sicherung von
  *   `/data` als Datei, `POST /einstellungen/sicherung/wiederherstellen`
  *   (`multipart/form-data`) schreibt eine zurück und startet das Cockpit neu

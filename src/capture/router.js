@@ -4,7 +4,7 @@ import { localDate, weekOf, weekId } from '../cockpit/week.js';
 
 /**
  * Ein Eingang für alles, was von außen erfasst wird (Kurzbefehl, Sprachmemo,
- * Mail, Funke): Text mit `!` vorne wird eine Aufgabe in der Zunder-Inbox,
+ * Mail): Text mit `!` vorne wird eine Aufgabe in der Zunder-Inbox,
  * alles andere eine neue Notiz im Capture-Ordner des Vaults. Am Ende der
  * Titelzeile einer Aufgabe dürfen Fälligkeit, Ziel und `+woche` stehen
  * (`syntax.js`); dann legt Zunder sie gleich dort an.
@@ -14,7 +14,6 @@ export const SOURCES = {
   'ios-kurzbefehl': 'iOS-Kurzbefehl',
   sprachmemo: 'Sprachmemo',
   mail: 'Mail',
-  funke: 'Funke',
   api: 'Capture-Endpunkt',
   cockpit: 'Laterne',
 };
@@ -23,7 +22,7 @@ const TITLE_MAX = 80;
 
 /**
  * Erlaubte Erfassungs-IDs (`id` bei `/capture`, `cid` der Schnelleingabe im
- * Web-Cockpit, Funke, Mail): dieselbe Form wie `capture_id` im Frontmatter.
+ * Web-Cockpit, Mail): dieselbe Form wie `capture_id` im Frontmatter.
  */
 export const CAPTURE_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 
@@ -114,7 +113,7 @@ export function createCaptureRouter({ capture, zunder = null, state, tz = 'Europ
   }
 
   // Laufende Anlagen je Capture-ID: Ein Nachsenden, während die erste Anfrage
-  // noch auf Zunder wartet (Funke nach einem Timeout), legt nichts doppelt an.
+  // noch auf Zunder wartet (Kurzbefehl nach einem Timeout), legt nichts doppelt an.
   const inFlight = new Map();
 
   async function toZunder({ text, title, source, captureId }) {
@@ -230,10 +229,9 @@ export function createCaptureRouter({ capture, zunder = null, state, tz = 'Europ
      * @param {string} [input.title]   optionaler Titel; Notizen ohne heißen nach Quelle und Zeit, Aufgaben nach der ersten Zeile
      * @param {string} input.source    Herkunft (Schlüssel aus SOURCES)
      * @param {string} [input.captureId] macht das Anlegen idempotent
-     * @param {Date}   [input.created] Zeitpunkt der Erfassung (Funke, Mail)
-     * @param {boolean} [input.allowTask=true] `!` auswerten (Funke-Notizen: nein)
+     * @param {Date}   [input.created] Zeitpunkt der Erfassung (Mail)
      */
-    async route({ text, title = null, source, captureId = null, created = null, allowTask = true }) {
+    async route({ text, title = null, source, captureId = null, created = null }) {
       if (!SOURCES[source]) throw new CaptureError(`Unbekannte Quelle "${source}"`);
       // Gilt für Notizen und Aufgaben gleich, damit der Schlüssel im Merkzettel sauber bleibt.
       if (captureId !== null && !CAPTURE_ID.test(String(captureId))) {
@@ -242,7 +240,7 @@ export function createCaptureRouter({ capture, zunder = null, state, tz = 'Europ
       const body = String(text ?? '').trim();
       if (!body) throw new CaptureError('Text darf nicht leer sein');
 
-      if (allowTask && body.startsWith('!')) {
+      if (body.startsWith('!')) {
         return toZunder({ text: body.slice(1).trim(), title, source, captureId });
       }
       return toVault({ text: body, title, source, captureId, created });

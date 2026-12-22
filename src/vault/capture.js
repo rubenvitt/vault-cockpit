@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
  * Bestehende Notizen veraendert nur edit.js, mit eigenem Scope.
  *
  * `source` landet im Frontmatter (woher die Notiz kam: claude-mcp, ios-kurzbefehl,
- * sprachmemo, mail, funke). Eine optionale `captureId` macht das Anlegen
+ * sprachmemo, mail). Eine optionale `captureId` macht das Anlegen
  * idempotent: Kommt dieselbe ID noch einmal (Offline-Queue, erneuter Abruf),
  * wird die vorhandene Notiz gemeldet statt eine zweite angelegt.
  *

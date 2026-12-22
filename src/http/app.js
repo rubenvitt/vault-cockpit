@@ -81,7 +81,7 @@ export function createApp({ config, verifyToken, mcpHandler, captureHttp = null,
       return mcpHandler(req, res, principal, body);
     }
 
-    // Capture-Endpunkte mit eigenem Token (Kurzbefehl, Funke), siehe capture/http.js.
+    // Capture-Endpunkte mit eigenem Token (Kurzbefehl), siehe capture/http.js.
     if (captureHttp?.matches(path)) {
       const body = req.method === 'POST' ? await readBody(req) : null;
       return captureHttp.handle(req, res, url, body);

@@ -110,7 +110,7 @@ Die übrigen lassen sich nicht neu bauen, ohne sie ist alles neu einzurichten:
 | Datei | Inhalt |
 |---|---|
 | `cockpit-settings.json` | alle Einstellungen: Kalender mit Adressen und Passwörtern, Zunder-Zugang, Brücke, Mail-Token, Embeddings, Vorlesen (ElevenLabs-Key), Anzeige |
-| `api-tokens.json` | API-Tokens für Kurzbefehle, Funke und Suche (nur Hashes; fehlen sie, müssen alle Kurzbefehle neue Tokens bekommen) |
+| `api-tokens.json` | API-Tokens für Kurzbefehle und Suche (nur Hashes; fehlen sie, müssen alle Kurzbefehle neue Tokens bekommen) |
 | `capture-state.json` | Merkzettel von Capture und Brücke (keine doppelten Aufgaben, zuletzt gesehene Checkbox-Stände) |
 | `session-secret` | Secret des Sitzungs-Cookies (bei gesetztem `SESSION_SECRET` ohne Bedeutung) |
 | `fragen/` | Gespräche unter [Fragen](#fragen-an-den-vault), je eins als JSON; ohne sind sie weg, sonst nichts |
@@ -309,7 +309,7 @@ nicht, Eingänge schreiben nur in ein festes Projekt.
 Eine Notiz ohne eigenen Titel heißt nach Quelle und Zeitpunkt
 (`2026-10-13 1430 - Sprachmemo.md`, Titel „Sprachmemo, 13.10.2026 14:30“), der
 erfasste Text steht vollständig im Inhalt. Einen Titel setzen nur ein
-ausdrückliches `title`, der Mail-Betreff und der Dateiname aus Funke. Bei
+ausdrückliches `title`, der Mail-Betreff. Bei
 Aufgaben mit `!` bleibt die erste Zeile der Titel.
 
 **Fälligkeit und Ziel gleich mitgeben.** Am Ende der Titelzeile einer Aufgabe
@@ -349,7 +349,6 @@ nicht erreichbar, entsteht die Aufgabe trotzdem, in der Inbox.
 |---|---|
 | iOS-Kurzbefehl | Unter **Einstellungen → API-Tokens** einen Token mit dem Recht **Capture** anlegen, dann „Notiz ins Cockpit“ unter **Einstellungen → Kurzbefehle** laden und importieren und beim Import den Token eintragen. Läuft aus dem Share-Sheet oder fragt den Text ab. Von Hand: `POST <PUBLIC_URL>/capture?source=ios-kurzbefehl` mit dem Text als Body, Header `Authorization: Bearer vct_…` |
 | Sprachmemo | „Sprachmemo ins Cockpit“ ebenso aus den Einstellungen importieren: „Audio aufnehmen“, „Audio transkribieren“, dann wie oben mit `source=sprachmemo`. Transkribiert wird auf dem Gerät, das Cockpit bekommt nur Text. |
-| Funke | Als Relay-URL `<PUBLIC_URL>/funke` und als Relay-Token einen Capture-Token eintragen. Notizen landen im Capture-Ordner (der Ordner aus der App wird ignoriert). Aufgaben schickt Funke an `/funke/tasks`: Der Titel geht durch dieselbe Syntax wie oben (Fälligkeit, `#Ziel`, `+woche`), die Funke-Task-ID macht das Nachsenden idempotent. Ist im Cockpit kein Zunder eingerichtet (`503`), legt Funke die Aufgabe wie früher selbst in der Zunder-Inbox an. |
 | Mail | Unter **Einstellungen → Mail** Fastmail-API-Token und freigegebene Absender eintragen. Eine Adresse (Alias) anlegen und per Regel in den Ordner zum Abholen sortieren (Standard `Vault`). Betreff = Titel, `!` im Betreff = Aufgabe. Verarbeitete Mails wandern in die Ablage (Standard `Archive`). |
 
 `POST /capture` nimmt Klartext oder JSON `{"text", "title"?, "source"?, "id"?}`.
@@ -389,8 +388,8 @@ Dateien, iOS fragt ihn beim Import ab.
 
 Capture-Tokens (`vct_…` mit dem Recht **Capture**) können nur anlegen, nicht
 suchen oder lesen; Such-Tokens kommen umgekehrt nicht an `/capture`. Ohne
-Capture-Token (und ohne `CAPTURE_TOKEN` aus älteren Deployments) lehnen `/capture`
-und `/funke` jede Anfrage mit `401` ab.
+Capture-Token (und ohne `CAPTURE_TOKEN` aus älteren Deployments) lehnt `/capture`
+jede Anfrage mit `401` ab.
 
 Mail-Abruf: Nur freigegebene Absender (Einstellungen → Mail) werden zu Notizen oder
 Aufgaben. Mails anderer Absender landen im Eingang des Lesestapels (so kommen direkt
@@ -490,7 +489,7 @@ Einrichtung:
    abmelden“ und unter **API-Tokens** die Tokens für Suche und Capture.
 
 Der Zunder-Zugang aus den Einstellungen gilt für das ganze Cockpit:
-Wochenansicht, `!`-Capture (Kurzbefehl, Mail, Funke), Zunder-Brücke und Graph.
+Wochenansicht, `!`-Capture (Kurzbefehl, Mail), Zunder-Brücke und Graph.
 Alles auf der Seite wirkt ohne Neustart: Die Brücke ruht ohne Zugang oder wenn sie
 aus ist und legt los, sobald beides passt; Mail-Abruf und Embeddings starten mit
 dem neuen Stand neu. Woher der Zugang kommt, zeigen Startlog und `vault_stats`.

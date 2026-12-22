@@ -4,8 +4,8 @@ import { SettingsError, writePrivate } from './settings.js';
 
 /**
  * API-Tokens, erzeugt auf der Seite `/einstellungen`. Jeder Token hat genau ein
- * Recht (`scope`): `search` für `GET /api/search`, `capture` für `/capture` und
- * `/funke` (iOS-Kurzbefehle, Funke), `lesestapel` für `/lesestapel/speichern`
+ * Recht (`scope`): `search` für `GET /api/search`, `capture` für `/capture`
+ * (iOS-Kurzbefehle), `lesestapel` für `/lesestapel/speichern`
  * (Artikel und PDFs in den Lesestapel), `app` für `/api/app/…` (Geräte-Token
  * der iOS-App, src/web/app-access.js), `sync` für `/sync/v1/…` (ein Gerät des
  * eigenen Syncs, src/sync/server/http.js), `dokumente` für `/dokumente/hochladen`

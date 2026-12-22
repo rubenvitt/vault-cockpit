@@ -105,7 +105,7 @@ Bericht und ist auf der Seite „Träume“ rückgängig zu machen.
 
 0. Übernahme des bestehenden Vault-MCP (Index, Link-Graph, Capture, Bearbeiten, OAuth) — erledigt
 1. Headless-Sync als Sidecar mit Adapter (umgesetzt: `sync/`, `src/sync/`), Host-Unit ablösen, Deployment vom alten Vault-MCP übernehmen
-2. Capture mit Zunder-Weiterleitung (umgesetzt: `src/capture/`, Endpunkte `/capture` und `/funke`, Mail über JMAP, Zunder-Brücke)
+2. Capture mit Zunder-Weiterleitung (umgesetzt: `src/capture/`, Endpunkt `/capture`, Mail über JMAP, Zunder-Brücke)
 3. Cockpit-Web-UI (umgesetzt: `src/web/`, `src/cockpit/`, Wochenansicht unter `/` mit OIDC-Login, Kalender per iCal/CalDAV und Einstellungen im Browser, Big Rocks aus Zunder je Bereich)
 4. Graph + semantische Suche (umgesetzt: `src/semantic/`, `src/graph/`, Embeddings mit bge-m3 über einen Ollama-Sidecar, hybride `vault_search`, `vault_similar`, `vault_graph`, Seite `/graph`)
 5. Eigener Sync (eigenes Projekt: Konflikte, mobile Clients, E2E), zerlegt in VCP-120 bis VCP-126. Umgesetzt: Server im Cockpit (VCP-120: `src/sync/server/`, Adapter `cockpit`, Protokoll `/sync/v1` mit Basis-Hash statt stillem Überschreiben) und Konfliktlösung auf dem Server (VCP-122: `src/sync/server/merge.js`, zeilenweiser 3-Wege-Merge, Frontmatter feldweise, sonst Konfliktkopie). Client als Obsidian-Plugin für Desktop und Mobil (VCP-121: `obsidian-plugin/`) mit Schattenbetrieb neben Obsidian Sync und Abweichungsbericht unter Zustand (VCP-133). Offen: Geräte im Web-Cockpit (VCP-123), Verlauf und Papierkorb (VCP-124), E2E (VCP-125), Umstieg (VCP-126).
@@ -116,8 +116,7 @@ Obsidian selbst zu ersetzen ist kein Ziel — Editor und Apps sind der teure Tei
 
 - **Capture** überschneidet sich mit der Zunder-Inbox und vorhandenen Capture-Apps:
   Weiterleiten statt einen zweiten Eingang bauen. Umgesetzt so: Aufgaben gehen
-  immer in die Zunder-Inbox (das Cockpit speichert keine), Funke schickt Notizen
-  an `/funke` statt an einen eigenen Relay, Aufgaben weiter direkt an Zunder.
+  immer in die Zunder-Inbox (das Cockpit speichert keine).
 - **Timing-Anreicherung:** Zunder misst Deep-Work-Blöcke bereits mit Timing — Daten dort
   abholen, nicht doppelt erfassen. Umgesetzt so: Die Tabelle in der Feuer-Notiz entsteht
   bei jedem Lauf neu aus Zunder (`filter_tasks` der Phönix-Woche), das Cockpit speichert
