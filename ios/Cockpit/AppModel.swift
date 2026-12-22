@@ -5,11 +5,11 @@ import OSLog
 import UIKit
 import WebKit
 
-/// Reiter nach dem Login, alle nativ: die App ist ums Lesen gebaut (VCP-153). Sichten ist der
-/// Eingang, Lesen der Stapel mit Folgen, Markiert, Wiedersehen, Ingest, Wissen und Feeds, Weiter
-/// der Ablauf nach dem Lesen; die Woche bleibt, bis Zunder sie übernimmt (ZUN-59).
+/// Reiter nach dem Login, alle nativ. Heute ist das Blatt mit Tagesplanung und Tagesabschluss,
+/// die Woche liegt darunter; Sichten ist der Eingang des Lesens, Lesen der Stapel mit Folgen,
+/// Markiert, Wiedersehen, Ingest, Wissen und Feeds, Weiter der Ablauf nach dem Lesen.
 enum AppTab: Hashable {
-    case inbox, reading, weiter, week, search
+    case today, inbox, reading, weiter, search
 
     /// Web-Pfad, auf den nach einem abgelaufenen Login zurückgesprungen wird.
     var path: String {
@@ -17,7 +17,7 @@ enum AppTab: Hashable {
         case .inbox: "/lesen/eingang"
         case .reading: "/lesen/stapel"
         case .weiter: "/lesen/weiter"
-        case .week, .search: "/"
+        case .today, .search: "/"
         }
     }
 
@@ -27,8 +27,12 @@ enum AppTab: Hashable {
     }
 }
 
-/// Ziele im Stapel des Reiters „Woche“.
-enum WeekDestination: Hashable {
+/// Ziele im Stapel des Reiters „Heute“.
+enum TodayDestination: Hashable {
+    /// Bogen des gezeigten Tages.
+    case sheet(SheetKind)
+    /// Wochenseite.
+    case week
     /// „Woche planen“ bzw. „Einplanen“: Woche und Vorbelegung wie `/planen?woche=…&aus=…`;
     /// `flame` springt zu „Flamme einplanen“ (`#flamme`).
     case plan(String?, PlanQuery, flame: Bool = false)
@@ -94,30 +98,30 @@ final class AppModel {
     /// Baut die Player; Tests setzen eigene ein, damit kein Ton und kein Netz anläuft.
     @ObservationIgnored var players = PlayerFactory.live
 
-    /// Gewählter Reiter; die App beginnt beim Sichten.
-    var tab: AppTab = .inbox
-    /// Stapel des Reiters „Woche“ (Planen, Rückblick).
-    var weekPath: [WeekDestination] = []
+    /// Gewählter Reiter; die App beginnt mit dem Blatt.
+    var tab: AppTab = .today
+    /// Stapel des Reiters „Heute“ (Bogen, Woche, Planen, Rückblick).
+    var todayPath: [TodayDestination] = []
     /// Bereich des Reiters „Lesen“ (Stapel, Folgen, Markiert, Wiedersehen, Ingest, Wissen, Feeds).
     var readingSection: LesenSection = .stapel
     /// Stapel der drei Reiter des Lesens (Leseansicht, Neue Folge, Prüfansicht).
     var inboxPath: [ReadingRoute] = []
     var libraryPath: [ReadingRoute] = []
     var weiterPath: [ReadingRoute] = []
-    /// Stapel des Reiters, der gerade zu sehen ist; aus Woche und Suche heraus der des Reiters „Lesen“.
+    /// Stapel des Reiters, der gerade zu sehen ist; aus Heute und Suche heraus der des Reiters „Lesen“.
     var readingPath: [ReadingRoute] {
         get {
             switch tab {
             case .inbox: inboxPath
             case .weiter: weiterPath
-            case .reading, .week, .search: libraryPath
+            case .reading, .today, .search: libraryPath
             }
         }
         set {
             switch tab {
             case .inbox: inboxPath = newValue
             case .weiter: weiterPath = newValue
-            case .reading, .week, .search: libraryPath = newValue
+            case .reading, .today, .search: libraryPath = newValue
             }
         }
     }
@@ -149,6 +153,11 @@ final class AppModel {
         #if DEBUG
         // Player ohne Anmeldung im Simulator vorführen (`-PlayerDemo`, siehe ios/README.md).
         // Im `init` läuft `didSet` nicht, deshalb ausdrücklich.
+        // Simulator gegen einen lokalen Server: `-DeviceToken vct_…`, dort fehlt die Keychain-Gruppe.
+        if token == nil, let token = UserDefaults.standard.string(forKey: "DeviceToken") {
+            phase = .loggedIn
+            startCockpit(token: token)
+        }
         if DemoListenService.isRequested { play(ListenRequest(minutes: 15)) }
         #endif
     }
@@ -265,18 +274,26 @@ final class AppModel {
         closePageSheet()
         switch route {
         case .week(let week, let focusCapture):
-            tab = .week
-            weekPath = []
+            tab = .today
+            todayPath = week == nil ? [] : [.week]
             if focusCapture { captureFocusRequest += 1 }
-            if let cockpit { Task { await cockpit.week.load(week: week) } }
+            if week != nil, let cockpit { Task { await cockpit.week.load(week: week) } }
         case .review(let week):
-            tab = .week
-            weekPath = [.review]
+            tab = .today
+            todayPath = [.week, .review]
             if let cockpit { Task { await cockpit.review.load(week: week) } }
         case .plan(let week, let query):
-            tab = .week
-            weekPath = [.plan(week, query)]
+            tab = .today
+            todayPath = [.week, .plan(week, query)]
         }
+    }
+
+    /// Wochenseite auf dem Stapel von „Heute“; nil = laufende Woche.
+    func showWeek(_ week: String?) {
+        closePageSheet()
+        tab = .today
+        todayPath = [.week]
+        if let cockpit { Task { await cockpit.week.load(week: week) } }
     }
 
     /// Reiter „Lesen“ auf einer Seite öffnen, z. B. „Markierungen dieser Woche wiedersehen“ aus dem Rückblick.
@@ -286,8 +303,8 @@ final class AppModel {
 
     /// Rückblick aus der Woche heraus: wie der Link „Rückblick“ im Web die Woche, die gerade offen ist.
     func openReviewOfShownWeek() {
-        guard weekPath.last != .review else { return }
-        weekPath.append(.review)
+        guard todayPath.last != .review else { return }
+        todayPath.append(.review)
         guard let cockpit, let shown = cockpit.week.model?.week else { return }
         let week = shown.current ? nil : shown.id
         if cockpit.review.requestedWeek != week || cockpit.review.model == nil {
@@ -403,6 +420,14 @@ final class AppModel {
         follow(NavigationDecision.decide(url, server: config.serverURL))
     }
 
+    /// Link von außen (`dev.rubeen.cockpit://heute`, z. B. aus Zunder): das Blatt von heute. Aus
+    /// fremden Apps öffnet sich nur diese eine Seite.
+    func open(incoming url: URL) {
+        guard url.scheme == "dev.rubeen.cockpit", url.host() == "heute", phase == .loggedIn else { return }
+        open(.week(nil, focusCapture: false))
+        if let cockpit { Task { await cockpit.sheets.load() } }
+    }
+
     /// Führt eine Entscheidung aus: Reiter, Abschnitt, Blatt oder raus aus der App.
     func follow(_ decision: NavigationDecision) {
         switch decision {
@@ -476,8 +501,8 @@ final class AppModel {
         cockpit = nil
         closePlayer()
         SnapshotStore.applicationSupport().removeAll()
-        tab = .inbox
-        weekPath = []
+        tab = .today
+        todayPath = []
         readingSection = .stapel
         inboxPath = []
         libraryPath = []

@@ -1,0 +1,326 @@
+import Foundation
+import Observation
+
+/// „Heute“ mit Tagesplanung und Tagesabschluss: zeigt sofort den letzten Stand, hält Entwürfe auf
+/// dem Gerät und schickt Abgeschicktes nach, sobald Netz da ist.
+@MainActor
+@Observable
+public final class SheetStore {
+    /// Entwürfe nach `Draft.id`.
+    public private(set) var drafts: [String: SheetDrafts.Draft] = [:]
+    /// Bogen, der gerade erstellt wird.
+    public private(set) var creating: SheetKind?
+    /// Einträge, Vorschläge und Aufgaben, an denen gerade eine Aktion läuft.
+    public private(set) var busy: Set<String> = []
+    /// Eine Antwort ließ sich nicht auf dem Gerät speichern; die Oberfläche warnt.
+    public private(set) var storageError: String?
+
+    private let remote: RemoteModel<SheetDay>
+    private let context: CockpitContext
+    private let files: SheetDrafts
+    private let pollInterval: Duration
+    @ObservationIgnored private var polling: Task<Void, Never>?
+    @ObservationIgnored private var sending = false
+
+    public init(context: CockpitContext, drafts files: SheetDrafts, pollInterval: Duration = .seconds(2)) {
+        self.context = context
+        self.files = files
+        self.pollInterval = pollInterval
+        remote = RemoteModel(context: context, path: "api/blatt")
+        drafts = Dictionary(files.all().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    public var day: SheetDay? { remote.model }
+    public var state: LoadState { remote.state }
+    /// Der Server hat den Tagesbogen ausgeschaltet (oder kennt ihn noch nicht).
+    public var isOff: Bool {
+        if case .failed(let status, _, _)? = state.error { return status == 503 || status == 404 }
+        return false
+    }
+
+    // MARK: Laden
+
+    /// Gezeigter Tag (`JJJJ-MM-TT`); nil folgt dem Kalender, auch über Mitternacht.
+    public private(set) var selected: String?
+    public var date: String { selected ?? todayString }
+    public var isToday: Bool { date == todayString }
+    @ObservationIgnored private var shown: String?
+
+    private var todayString: String { CockpitFormat.dayString(context.now(), in: .current) }
+
+    /// Zeigt den gespeicherten Stand des Tages und lädt ihn neu.
+    public func load(_ date: String? = nil) async {
+        selected = date == todayString ? nil : date
+        await refresh()
+    }
+
+    /// Einen Tag weiter oder zurück; Bögen gibt es eine Woche in beide Richtungen.
+    public func move(by days: Int) async {
+        guard let next = neighbour(days) else { return }
+        await load(next)
+    }
+
+    public func neighbour(_ days: Int) -> String? {
+        guard let day = CockpitFormat.day(from: date, in: .current),
+              let next = Calendar.current.date(byAdding: .day, value: days, to: day),
+              let distance = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: context.now()), to: next).day,
+              abs(distance) <= 7
+        else { return nil }
+        return CockpitFormat.dayString(next, in: .current)
+    }
+
+    public func refresh() async {
+        if shown != date {
+            shown = date
+            remote.select(key: "blatt/\(date)", query: [URLQueryItem(name: "datum", value: date)]) { _ in false }
+        }
+        await send()
+        await remote.refresh()
+        settle()
+        poll()
+    }
+
+    /// Der Tag, für den ein Bogen ohne Netz noch da ist: aus dem Entwurf, falls die Tagesansicht fehlt.
+    public func sheet(_ kind: SheetKind) -> DaySheet? {
+        day?.sheet(kind) ?? drafts.values.filter { $0.sheet.kind == kind && $0.sheet.date == date }.max { $0.sheet.revision < $1.sheet.revision }?.sheet
+    }
+
+    /// Bestätigte Sendungen brauchen keinen Entwurf mehr.
+    private func settle() {
+        for draft in drafts.values where !draft.isSubmitted && draft.error == nil {
+            guard let sheet = day?.sheet(draft.sheet.kind), sheet.id == draft.sheet.id, sheet.revision == draft.sheet.revision, sheet.state != .open else { continue }
+            // Auf einem anderen Gerät abgeschickt: Eigene Antworten bleiben als „nicht angekommen“ lesbar.
+            if draft.confirmedCount == 0 {
+                drop(draft)
+            } else {
+                store(draft) { $0.error = "Dieser Bogen wurde schon auf einem anderen Gerät abgeschickt." }
+            }
+        }
+    }
+
+    /// Solange der Server arbeitet, kurz hintereinander nachsehen (höchstens drei Minuten).
+    private func poll() {
+        guard polling == nil, isWorking else { return }
+        polling = Task { [weak self, pollInterval] in
+            for _ in 0..<90 {
+                try? await Task.sleep(for: pollInterval)
+                guard !Task.isCancelled, let self, self.isWorking else { break }
+                await self.remote.refresh()
+            }
+            self?.polling = nil
+        }
+    }
+
+    private var isWorking: Bool {
+        guard let day else { return false }
+        return !day.busy.isEmpty || SheetKind.allCases.contains { day.sheet($0)?.state == .working }
+    }
+
+    public func stop() {
+        polling?.cancel()
+        polling = nil
+    }
+
+    // MARK: Entwurf
+
+    public func draft(for sheet: DaySheet) -> SheetDrafts.Draft? { drafts["\(sheet.id)-\(sheet.revision)"] }
+
+    /// Antwort eines Bausteins: eigene, sonst der unbestätigte Vorschlag.
+    public func answer(_ block: SheetBlock, in sheet: DaySheet) -> SheetAnswer {
+        draft(for: sheet)?.answers[block.id] ?? SheetAnswer(value: block.suggestion ?? SheetValue(), confirmed: false)
+    }
+
+    /// Speichert sofort auf dem Gerät.
+    public func set(_ value: SheetValue, confirmed: Bool = true, for block: SheetBlock, in sheet: DaySheet) {
+        let draft = draft(for: sheet) ?? SheetDrafts.Draft(sheet: sheet, updatedAt: context.now())
+        guard !draft.isSubmitted else { return }
+        store(draft) { $0.answers[block.id] = SheetAnswer(value: value, confirmed: confirmed) }
+    }
+
+    /// Hängt Gesprochenes an das Textfeld eines Bausteins. `false`: Der Bogen ist schon weg.
+    public func append(_ text: String, recording: String, toBlock blockID: String, draftID: String) -> Bool {
+        guard let draft = drafts[draftID], !draft.isSubmitted, draft.error == nil else { return false }
+        let old = draft.answers[blockID]?.value.text ?? ""
+        store(draft) {
+            guard $0.spoken?.contains(recording) != true else { return }
+            $0.spoken = ($0.spoken ?? []).union([recording])
+            $0.answers[blockID] = SheetAnswer(value: SheetValue(text: old.isEmpty ? text : "\(old)\n\(text)"), confirmed: true)
+        }
+        return storageError == nil
+    }
+
+    /// Legt den Entwurf an, damit eine Aufnahme ein Ziel hat, das einen Neustart übersteht.
+    public func openDraft(for sheet: DaySheet) -> String {
+        let draft = draft(for: sheet) ?? SheetDrafts.Draft(sheet: sheet, updatedAt: context.now())
+        store(draft) { _ in }
+        return draft.id
+    }
+
+    private func store(_ draft: SheetDrafts.Draft, _ change: (inout SheetDrafts.Draft) -> Void) {
+        var next = draft
+        change(&next)
+        next.updatedAt = context.now()
+        drafts[next.id] = next
+        do {
+            try files.save(next)
+            storageError = nil
+        } catch {
+            storageError = "Die Antworten lassen sich gerade nicht auf dem Gerät sichern."
+        }
+    }
+
+    public func drop(_ draft: SheetDrafts.Draft) {
+        files.remove(draft)
+        drafts[draft.id] = nil
+    }
+
+    /// Antworten zu einer Fassung, die es auf dem Server nicht mehr gibt (neu vorbereitet).
+    public func outdated(_ kind: SheetKind) -> [SheetDrafts.Draft] {
+        guard let current = day?.sheet(kind) else { return [] }
+        return drafts.values.filter { $0.sheet.id == current.id && $0.sheet.revision != current.revision && $0.confirmedCount > 0 && !$0.isSubmitted }.sorted { $0.id < $1.id }
+    }
+
+    /// Angefangene Bögen anderer Tage, etwa der Abschluss von gestern.
+    public var unfinished: [SheetDrafts.Draft] {
+        drafts.values.filter { !$0.isSubmitted && $0.error == nil && $0.confirmedCount > 0 && $0.sheet.date != date }.sorted { $0.id < $1.id }
+    }
+
+    // MARK: Abschicken
+
+    /// Abgeschickte Bögen, die noch auf Netz warten.
+    public var waiting: [SheetDrafts.Draft] { drafts.values.filter(\.isSubmitted).sorted { $0.id < $1.id } }
+    /// Abgelehnte Sendungen; die Antworten stehen noch im Entwurf.
+    public var rejected: [SheetDrafts.Draft] { drafts.values.filter { $0.error != nil }.sorted { $0.id < $1.id } }
+
+    /// Schickt den Bogen ab. Ohne Netz wartet er auf dem Gerät und geht von selbst raus.
+    public func submit(_ sheet: DaySheet) async {
+        let draft = draft(for: sheet) ?? SheetDrafts.Draft(sheet: sheet, updatedAt: context.now())
+        store(draft) {
+            $0.isSubmitted = true
+            $0.error = nil
+        }
+        await send()
+        if waiting.contains(where: { $0.id == draft.id }) {
+            context.toasts.show("Der Bogen wartet auf Netz und geht automatisch raus.")
+        } else if drafts[draft.id] == nil {
+            context.toasts.signal(.success)
+        }
+        poll()
+    }
+
+    /// Sendet, was wartet.
+    public func send() async {
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
+        for draft in waiting {
+            do {
+                let reply = try await context.api.action("/aktion/blatt/absenden", fields: Self.fields(draft), as: SheetReply.self)
+                drop(draft)
+                show(reply.sheet)
+            } catch let error as CockpitError where error.isOffline || error.isUnauthorized {
+                if error.isUnauthorized { context.onUnauthorized() }
+                return
+            } catch CockpitError.decoding {
+                // Angekommen, aber die Antwort passt nicht zur App: nicht noch einmal fragen.
+                drop(draft)
+            } catch {
+                if CockpitError.isCancellation(error) { return }
+                store(draft) {
+                    $0.isSubmitted = false
+                    $0.error = CockpitError.from(error, action: true).message
+                }
+                context.toasts.signal(.error)
+            }
+        }
+    }
+
+    static func fields(_ draft: SheetDrafts.Draft) -> [String: String] {
+        let answers = (try? JSONEncoder().encode(draft.answers)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        return ["id": draft.sheet.id, "fassung": String(draft.sheet.revision), "sendung": draft.sendID, "antworten": answers]
+    }
+
+    // MARK: Aktionen
+
+    /// Der Bogen entsteht gerade, hier angestoßen oder von selbst auf dem Server.
+    public func isPreparing(_ kind: SheetKind) -> Bool {
+        creating == kind || (day?.busy.contains(kind.rawValue) == true && day?.sheet(kind) == nil)
+    }
+
+    /// Lässt einen Bogen erstellen; `renew` ersetzt den vorhandenen.
+    public func create(_ kind: SheetKind, free: Bool? = nil, renew: Bool = false) async -> DaySheet? {
+        guard creating == nil else { return nil }
+        creating = kind
+        defer { creating = nil }
+        var fields = ["datum": date, "art": kind.rawValue, "neu": renew ? "1" : "0"]
+        if let free { fields["frei"] = free ? "1" : "0" }
+        guard let sheet = await run("erstellen", fields, busy: "create") else {
+            // Dauert es länger als die Anfrage, arbeitet der Server weiter (`busy`).
+            await remote.refresh()
+            poll()
+            return nil
+        }
+        if free != nil { await remote.refresh() }
+        return sheet
+    }
+
+    public func undo(_ entry: SheetEntry, in sheet: DaySheet) async {
+        if await run("zuruecknehmen", ["id": sheet.id, "eintrag": entry.id], busy: entry.id) != nil { await remote.refresh() }
+    }
+
+    public func retry(_ sheet: DaySheet) async {
+        _ = await run("nochmal", ["id": sheet.id], busy: sheet.id)
+        poll()
+    }
+
+    public func answerQuestion(_ text: String, in sheet: DaySheet) async {
+        _ = await run("rueckfrage", ["id": sheet.id, "antwort": text], busy: sheet.id)
+        poll()
+    }
+
+    public func accept(_ proposal: SheetEvaluation.Proposal, in sheet: DaySheet) async {
+        _ = await run("aufgabe", ["id": sheet.id, "vorschlag": proposal.id], busy: proposal.id)
+    }
+
+    private func run(_ action: String, _ fields: [String: String], busy key: String) async -> DaySheet? {
+        guard busy.insert(key).inserted else { return nil }
+        defer { busy.remove(key) }
+        do {
+            let reply = try await context.api.action("/aktion/blatt/\(action)", fields: fields, as: SheetReply.self)
+            show(reply.sheet)
+            return reply.sheet
+        } catch {
+            context.report(error)
+            return nil
+        }
+    }
+
+    private func show(_ sheet: DaySheet) {
+        guard remote.model?.date == sheet.date else { return }
+        if sheet.kind == .plan { remote.model?.plan = sheet } else { remote.model?.review = sheet }
+    }
+
+    /// Kästchen: sofort sichtbar, bei Ablehnung zurück; „Rückgängig“ in der Meldung.
+    public func toggle(_ task: SheetTask) async {
+        guard busy.insert(task.id).inserted else { return }
+        defer { busy.remove(task.id) }
+        let next = task.isDone ? "open" : "done"
+        setStatus(task.id, next)
+        do {
+            let response = try await context.api.action("/aktion/status", fields: ["id": task.id, "status": next, "prev": task.status])
+            context.toasts.signal(.success)
+            context.toasts.show(response.message, action: Toast.Action(label: "Rückgängig") { [weak self] in
+                guard let self, let now = self.day.flatMap({ ($0.tasks + $0.done).first { $0.id == task.id } }) else { return }
+                Task { await self.toggle(now) }
+            })
+        } catch {
+            setStatus(task.id, task.status)
+            context.report(error)
+        }
+    }
+
+    private func setStatus(_ id: String, _ status: String) {
+        if let i = remote.model?.tasks.firstIndex(where: { $0.id == id }) { remote.model?.tasks[i].status = status }
+        if let i = remote.model?.done.firstIndex(where: { $0.id == id }) { remote.model?.done[i].status = status }
+    }
+}

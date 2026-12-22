@@ -33,16 +33,16 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   Keychain-Gruppe; ein noch vorhandener alter Token geht als `replaces` mit und wird dabei
   widerrufen (ein Token je Gerät). Gerätename: „iPhone · iPhone17,1 · 23.10.2026“ (`UIDevice.name` ist nur „iPhone“).
 - **Rahmen** (`Cockpit/Native/MainView.swift`, `AppModel.swift`, docs/ios-nativ.md): nach dem Login
-  die Reiter **Sichten · Lesen · Weiter · Woche** und die **Suche** als eigener Reiter rechts in der
-  Tableiste, alle nativ; es gibt keinen WKWebView mehr. Die App ist ums Lesen gebaut (VCP-153) und
-  beginnt beim Sichten; die Woche bleibt, bis Zunder sie übernimmt (ZUN-59). Mindest-iOS ist 26.1:
+  die Reiter **Heute · Sichten · Lesen · Weiter** und die **Suche** als eigener Reiter rechts in der
+  Tableiste, alle nativ; es gibt keinen WKWebView mehr. Die App
+  beginnt mit dem Blatt, die Woche liegt auf dessen Stapel (`AppModel.todayPath`). Mindest-iOS ist 26.1:
   Tableiste, Leisten und Knöpfe sind Liquid Glass, die Tableiste zieht sich beim Scrollen zusammen
   (`tabBarMinimizeBehavior`). Jeder Lese-Reiter hat seinen eigenen Stapel (`inboxPath`,
   `libraryPath`, `weiterPath`; `AppModel.readingPath` ist der des sichtbaren Reiters). Die
   Bildschirme nehmen die Stores aus `CockpitShared` (`CockpitSession`: API mit dem Geräte-Token,
   Zwischenspeicher, Meldungen); 401 von der API startet den nativen Login und kehrt danach zum
   Reiter zurück. Links aus nativen Inhalten (Notiz, Leseansicht, `redirect` einer Aktion) gehen
-  über `NavigationDecision` (`Cockpit/Native/Links.swift`): `/` und `/planen` wechseln in die Woche,
+  über `NavigationDecision` (`Cockpit/Native/Links.swift`): `/` wechselt zu Heute, `/planen` in die Woche,
   `/rueckblick` legt den Rückblick auf deren Stapel, Seiten des Lesens wählen Reiter bzw. Bereich
   (`AppModel.show(_:)`); Notiz, Graph, ganzer Vault, Suche aus einem Link, Zustand und die
   **Einstellungen** kommen als Blatt mit eigenem Stapel (`AppModel.pageSheet`, Links darin legen
@@ -67,6 +67,12 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   öffnet den Text zum Reinlesen, ohne zu entscheiden. Glas-Leiste: Rückgängig, Weg, Stapel, Lesen,
   Ablegen; mit Tastatur Pfeile, Z und A. Oben der Gruppenfilter als Menü und „x von y heute“ als
   Ring. Weg, Stapel und Lesen zeigen keine Meldung mehr.
+- **Heute** (`Cockpit/Native/Blatt/`, Stores `SheetStore` und `DictationStore`): Tagesplanung und Tagesabschluss,
+  von Claude auf dem Server vorbereitet (`src/sheet/`, `/api/blatt`), dazu Aufgaben und Termine. Vorschläge sind
+  gestrichelt und zählen erst bestätigt. Entwürfe liegen in `Application Support/Boegen` und gehen mit fester
+  Sendungs-ID raus, sobald Netz da ist; Aufnahmen in `Application Support/Aufnahmen` werden erst gelöscht, wenn
+  ihr Text gesichert ist. Erkannt wird auf dem Gerät (`SpeechEngine`). `dev.rubeen.cockpit://heute` öffnet das Blatt.
+  Im Simulator gegen einen lokalen Server: `-DeviceToken vct_… -DictationDemo "Text"` (Debug-Build).
 - **Woche** (`Cockpit/Native/WeekScreen.swift` und Nachbarn), nicht neu gestaltet: zeigt sofort den gespeicherten
   Stand („Stand von …“), Abhaken ändert die Zeile vor der Antwort des Servers, Menü ⋯ als Blatt,
   Schnelleingabe unten mit Vorschau und Puffer ohne Netz, Meldungen mit „Rückgängig“ und Haptik;

@@ -12,8 +12,14 @@ public struct CaptureOutbox: Sendable {
         /// Ablehnung des Servers; solche Einträge gehen nur mit „Erneut senden“ wieder raus.
         public var error: String?
         public var failedAt: Date?
+        /// Erlebtes: geht in die Tagesnotiz statt durch den Capture-Router.
+        public var isMoment: Bool?
+        /// Gesprochenes wartet kurz, damit sich das Ziel noch ändern lässt.
+        public var holdUntil: Date?
 
-        public init(id: String, text: String, created: Date, error: String? = nil, failedAt: Date? = nil) {
+        public init(id: String, text: String, created: Date, error: String? = nil, failedAt: Date? = nil, isMoment: Bool? = nil, holdUntil: Date? = nil) {
+            self.isMoment = isMoment
+            self.holdUntil = holdUntil
             self.id = id
             self.text = text
             self.created = created
@@ -21,8 +27,15 @@ public struct CaptureOutbox: Sendable {
             self.failedAt = failedAt
         }
 
-        /// „Aufgabe“, „Artikel“ oder „Notiz“ wie im Puffer des Webs.
-        public var kind: String { CaptureText.kind(of: text) }
+        /// „Aufgabe“, „Artikel“ oder „Notiz“ wie im Puffer des Webs, dazu „Erlebtes“.
+        public var kind: String { isMoment == true ? CapturePlace.moment.title : CaptureText.kind(of: text) }
+
+        public var place: CapturePlace { isMoment == true ? .moment : CaptureText.isTask(text) ? .task : .note }
+
+        /// Derselbe Eintrag mit anderem Ziel.
+        public func moved(to place: CapturePlace, holdUntil: Date?) -> Entry {
+            Entry(id: id, text: CapturePlace.text(text, for: place), created: created, isMoment: place == .moment ? true : nil, holdUntil: holdUntil)
+        }
     }
 
     public let file: URL

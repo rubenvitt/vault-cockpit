@@ -1,0 +1,238 @@
+import Foundation
+
+/// Tag aus `/api/blatt` (src/sheet/service.js, `today`): was heute zählt und die beiden Bögen.
+public struct SheetDay: Decodable, Equatable, Sendable {
+    public let date: String
+    public let today: String
+    /// Freier Tag (Aschezeit): keine Aufgaben, keine Wertung.
+    public let free: Bool
+    public let goal: String?
+    public let week: String
+    public var tasks: [SheetTask]
+    public var done: [SheetTask]
+    public let events: [SheetEvent]
+    public let upcoming: [SheetEvent]
+    public let sources: [String: SheetSource]
+    public let notePath: String?
+    public var plan: DaySheet?
+    public var review: DaySheet?
+    /// Bögen, an denen der Server gerade arbeitet (`plan`, `review`).
+    public let busy: [String]
+    public let reviewHour: Int
+
+    public func sheet(_ kind: SheetKind) -> DaySheet? { kind == .plan ? plan : review }
+    /// Quellen, die gerade nicht gelesen wurden, in Worten.
+    public var missingSources: [String] {
+        let names = ["zunder": "Zunder", "calendar": "Kalender", "vault": "Wochenziel"]
+        return sources.filter { !$0.value.ok }.compactMap { names[$0.key] }.sorted()
+    }
+}
+
+public enum SheetKind: String, Codable, CaseIterable, Sendable {
+    case plan, review
+    public var title: String { self == .plan ? "Tagesplanung" : "Tagesabschluss" }
+}
+
+public struct SheetSource: Decodable, Equatable, Sendable {
+    public let ok: Bool
+    public let error: String?
+}
+
+public struct SheetTask: Decodable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let ref: String?
+    public let title: String
+    public var status: String
+    public let weight: String?
+    public let forWhom: String?
+    public let flame: Bool
+    public let running: Bool
+    public let url: URL?
+    public var isDone: Bool { status == "done" }
+}
+
+public struct SheetEvent: Codable, Equatable, Identifiable, Sendable {
+    public let title: String
+    public let date: String
+    public let allDay: Bool
+    public let from: String?
+    public let to: String?
+    public let location: String?
+    public var id: String { "\(date) \(from ?? "") \(title)" }
+    public var time: String { allDay ? "ganztägig" : "\(from ?? "")–\(to ?? "")" }
+}
+
+/// Ein Bogen: von Claude zusammengestellte Bausteine, Antworten, Einträge und Auswertung.
+public struct DaySheet: Codable, Equatable, Identifiable, Sendable {
+    public enum State: String, Codable, Sendable {
+        case open, working, done, unknown
+        public init(from decoder: Decoder) throws {
+            self = State(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
+    }
+
+    public let id: String
+    public let date: String
+    public let kind: SheetKind
+    public let revision: Int
+    public let free: Bool
+    public let state: State
+    /// `claude` oder `short` (fester Kurzbogen, wenn Claude ausfiel).
+    public let source: String
+    public let situation: String
+    public let blocks: [SheetBlock]
+    public let answers: [String: SheetValue]
+    public let events: [SheetEvent]
+    public let entries: [SheetEntry]
+    public let evaluation: SheetEvaluation?
+    public let evaluationError: String?
+
+    public var failedEntries: [SheetEntry] { entries.filter { $0.state == .failed } }
+}
+
+public struct SheetOption: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let text: String
+    public let hint: String?
+    /// Fächer, in die diese Aufgabe nicht kann (Wiederkehrendes, dritter Aufschub).
+    public let barred: [String]?
+
+    public init(id: String, text: String, hint: String? = nil, barred: [String]? = nil) {
+        self.id = id
+        self.text = text
+        self.hint = hint
+        self.barred = barred
+    }
+}
+
+public struct SheetBlock: Codable, Equatable, Identifiable, Sendable {
+    /// Unbekanntes aus einem neueren Server wird als Textfeld gezeigt.
+    public enum Kind: String, Codable, Sendable {
+        case timeslot, sort, choice, checks, compare, scale, text
+        public init(from decoder: Decoder) throws {
+            self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .text
+        }
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let use: String
+    public let question: String
+    public let reason: String
+    public let options: [SheetOption]
+    public let buckets: [SheetOption]
+    public let suggestion: SheetValue?
+    public let min: Int
+    public let max: Int
+
+    private enum CodingKeys: String, CodingKey { case id, kind, use, question, reason, options, buckets, suggestion, min, max }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        use = try c.decode(String.self, forKey: .use)
+        question = try c.decode(String.self, forKey: .question)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason) ?? ""
+        options = try c.decodeIfPresent([SheetOption].self, forKey: .options) ?? []
+        buckets = try c.decodeIfPresent([SheetOption].self, forKey: .buckets) ?? []
+        min = try c.decodeIfPresent(Int.self, forKey: .min) ?? 1
+        max = try c.decodeIfPresent(Int.self, forKey: .max) ?? 5
+        // Die Form des Vorschlags hängt an der Art; selbst gespeichert (Entwurf) ist es ein `SheetValue`.
+        if let ids = try? c.decode([String].self, forKey: .suggestion) {
+            suggestion = ids.isEmpty ? nil : kind == .choice ? SheetValue(option: ids[0]) : SheetValue(options: ids)
+        } else if kind == .sort, let buckets = try? c.decode([String: [String]].self, forKey: .suggestion) {
+            suggestion = buckets.values.allSatisfy(\.isEmpty) ? nil : SheetValue(buckets: buckets)
+        } else if kind == .compare, let items = try? c.decode([String: String].self, forKey: .suggestion) {
+            suggestion = items.isEmpty ? nil : SheetValue(items: items)
+        } else {
+            suggestion = try? c.decode(SheetValue.self, forKey: .suggestion)
+        }
+    }
+
+    public func option(_ id: String?) -> SheetOption? { options.first { $0.id == id } }
+}
+
+/// Antwort eines Bausteins; je Art sind andere Felder gesetzt (`cleanAnswers` in src/sheet/blocks.js).
+public struct SheetValue: Codable, Equatable, Sendable {
+    public var text: String?
+    public var number: Int?
+    public var option: String?
+    public var options: [String]?
+    public var from: String?
+    public var to: String?
+    public var task: String?
+    public var none: Bool?
+    public var buckets: [String: [String]]?
+    public var items: [String: String]?
+
+    public init(text: String? = nil, number: Int? = nil, option: String? = nil, options: [String]? = nil, from: String? = nil, to: String? = nil, task: String? = nil, none: Bool? = nil, buckets: [String: [String]]? = nil, items: [String: String]? = nil) {
+        self.text = text
+        self.number = number
+        self.option = option
+        self.options = options
+        self.from = from
+        self.to = to
+        self.task = task
+        self.none = none
+        self.buckets = buckets
+        self.items = items
+    }
+}
+
+/// Antwort im Entwurf: Vorbelegtes zählt erst, wenn jemand es bestätigt hat.
+public struct SheetAnswer: Codable, Equatable, Sendable {
+    public var value: SheetValue
+    public var confirmed: Bool
+
+    public init(value: SheetValue, confirmed: Bool) {
+        self.value = value
+        self.confirmed = confirmed
+    }
+}
+
+public struct SheetEntry: Codable, Equatable, Identifiable, Sendable {
+    public enum State: String, Codable, Sendable {
+        case pending, applied, failed, undone, unknown
+        public init(from decoder: Decoder) throws {
+            self = State(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
+    }
+
+    public let id: String
+    public let kind: String
+    public let title: String
+    public let state: State
+    public let message: String?
+    public let path: String?
+}
+
+public struct SheetEvaluation: Codable, Equatable, Sendable {
+    public struct Proposal: Codable, Equatable, Identifiable, Sendable {
+        public let id: String
+        public let title: String
+        public let reason: String
+        /// Eintrag in Zunder, sobald übernommen.
+        public let entry: String?
+    }
+
+    public struct Question: Codable, Equatable, Sendable {
+        public let text: String
+        public let options: [String]
+        public let answer: String?
+    }
+
+    public let conclusion: String
+    public let patterns: [String]
+    public let tasks: [Proposal]
+    public let score: Int?
+    public let scoreReason: String?
+    public let question: Question?
+}
+
+/// Antwort der Bogen-Aktionen (`/aktion/blatt/…`): `{ok, message, sheet}`.
+public struct SheetReply: ActionReply, Equatable, Sendable {
+    public let ok: Bool
+    public let message: String
+    public let sheet: DaySheet
+}

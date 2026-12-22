@@ -1,0 +1,324 @@
+import CockpitShared
+import SwiftUI
+
+/// Tagesplanung oder Tagesabschluss: ausfüllen, abschicken, danach die Auswertung und alles, was
+/// der Server eingetragen hat, jeweils mit „Rückgängig“.
+@MainActor
+struct SheetScreen: View {
+    let model: AppModel
+    let session: CockpitSession
+    let kind: SheetKind
+
+    @State private var renews = false
+
+    private var store: SheetStore { session.sheets }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(store.outdated(kind)) { draft in
+                    SheetRejected(draft: draft, error: draft.error ?? "Der Bogen wurde neu vorbereitet. Deine Antworten auf die alte Fassung stehen hier, bis du sie verwirfst.", store: store, canResend: false)
+                }
+                if let sheet = store.sheet(kind), store.creating != kind {
+                    content(sheet)
+                } else if store.isPreparing(kind) {
+                    preparing
+                } else {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Der Bogen für \(CockpitFormat.fullDay(store.date)) ist noch nicht vorbereitet.")
+                        Button("Jetzt vorbereiten") { Task { _ = await store.create(kind) } }
+                            .buttonStyle(InkButton(filled: true, wide: true))
+                    }
+                    .padding(.top, 24)
+                }
+            }
+            .foregroundStyle(Ink.ink)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Ink.paper)
+        .tint(Ink.ink)
+        .refreshable { await store.refresh() }
+        .toasts(session.toasts)
+        .toolbar(.hidden, for: .tabBar)
+        .navigationTitle(kind.title)
+        .navigationSubtitle(CockpitFormat.fullDay(store.date))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if store.sheet(kind) != nil, store.creating == nil {
+                Menu {
+                    Button("Neu vorbereiten", systemImage: "arrow.clockwise") { renews = true }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Mehr")
+            }
+        }
+        .confirmationDialog("Bogen neu vorbereiten?", isPresented: $renews, titleVisibility: .visible) {
+            Button("Neu vorbereiten") { Task { _ = await store.create(kind, renew: true) } }
+        } message: {
+            Text("Der bisherige Bogen wird aufgehoben. Schon Eingetragenes bleibt, wie es ist.")
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SpokenStrip(dictation: session.dictation, capture: session.week.capture)
+                .padding(.horizontal, 20)
+                .background(Ink.paper)
+        }
+    }
+
+    private var preparing: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ProgressView()
+            Text("Claude liest Aufgaben, Termine und Notizen und stellt den Bogen zusammen.")
+            Text("Das dauert meist unter einer Minute. Du kannst die App solange verlassen.").font(.subheadline).foregroundStyle(Ink.muted)
+        }
+        .padding(.top, 24)
+    }
+
+    @ViewBuilder private func content(_ sheet: DaySheet) -> some View {
+        let draft = store.draft(for: sheet)
+        if let draft, let error = draft.error {
+            SheetRejected(draft: draft, error: error, store: store, canResend: sheet.state == .open)
+        }
+        if draft?.isSubmitted == true, sheet.state == .open {
+            note("Abgeschickt. Der Bogen wartet auf dem Gerät und geht mit Netz von selbst raus.")
+            Button("Jetzt senden") { Task { await store.refresh() } }.buttonStyle(InkButton()).padding(.top, 12)
+        } else if sheet.state == .open {
+            form(sheet, draft: draft)
+        } else {
+            SheetResult(sheet: sheet, store: store, model: model)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).padding(.top, 24)
+    }
+
+    @ViewBuilder private func form(_ sheet: DaySheet, draft: SheetDrafts.Draft?) -> some View {
+        let confirmed = sheet.blocks.filter { store.answer($0, in: sheet).confirmed }.count
+        let open = sheet.blocks.filter { $0.suggestion != nil && !store.answer($0, in: sheet).confirmed }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: sheet.situation).font(.body)
+            if sheet.source == "short" {
+                Text("Kurzer Bogen: Claude war beim Vorbereiten nicht erreichbar.").font(.footnote).foregroundStyle(Ink.muted)
+            }
+        }
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) { InkLine() }
+        ForEach(sheet.blocks) { block in
+            SheetBlockView(block: block, sheet: sheet, store: store, dictation: session.dictation)
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            if let error = store.storageError { Text(error).font(.footnote).foregroundStyle(Ink.signal) }
+            Text("\(confirmed) von \(sheet.blocks.count) beantwortet\(open.isEmpty ? "" : ". Nicht bestätigte Vorschläge zählen nicht").")
+                .font(.subheadline)
+                .foregroundStyle(Ink.muted)
+            if !open.isEmpty {
+                Button(open.count == 1 ? "Vorschlag übernehmen" : "Alle \(open.count) Vorschläge übernehmen") {
+                    for block in open { store.set(store.answer(block, in: sheet).value, for: block, in: sheet) }
+                }
+                .buttonStyle(InkButton(wide: true))
+            }
+            Button(sheet.free ? "Festhalten" : kind == .plan ? "Tag festlegen" : "Tag abschließen") {
+                Task { await store.submit(sheet) }
+            }
+            .buttonStyle(InkButton(filled: true, wide: true))
+            .disabled(confirmed == 0 || session.dictation.recording != nil || session.dictation.transcribing != nil)
+        }
+        .padding(.top, 20)
+    }
+}
+
+/// Der Server hat die Antworten nicht genommen; sie stehen hier, bis man sie verwirft.
+@MainActor
+private struct SheetRejected: View {
+    let draft: SheetDrafts.Draft
+    let error: String
+    let store: SheetStore
+    let canResend: Bool
+
+    @State private var drops = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Nicht eingetragen").font(.headline)
+            Text(verbatim: error).font(.subheadline).foregroundStyle(Ink.signal)
+            ForEach(texts, id: \.0) { question, text in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: question).font(.footnote).foregroundStyle(Ink.muted)
+                    Text(verbatim: text).textSelection(.enabled)
+                }
+            }
+            HStack {
+                if canResend { Button("Noch einmal senden") { Task { await store.submit(draft.sheet) } }.buttonStyle(InkButton()) }
+                Button("Verwerfen") { drops = true }.buttonStyle(InkButton())
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Ink.signal) }
+        .padding(.top, 16)
+        .confirmationDialog("Diese Antworten verwerfen?", isPresented: $drops, titleVisibility: .visible) {
+            Button("Verwerfen", role: .destructive) { store.drop(draft) }
+        }
+    }
+
+    /// Was selbst geschrieben oder gesprochen wurde; Tipps sind schnell wiederholt.
+    private var texts: [(String, String)] {
+        draft.sheet.blocks.compactMap { block in
+            draft.answers[block.id]?.value.text.flatMap { $0.isEmpty ? nil : (block.question, $0) }
+        }
+    }
+}
+
+/// Auswertung und Einträge eines abgeschickten Bogens.
+@MainActor
+struct SheetResult: View {
+    let sheet: DaySheet
+    let store: SheetStore
+    let model: AppModel
+
+    @State private var ownAnswer = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            evaluation
+            if !sheet.entries.isEmpty { entries }
+        }
+        .padding(.top, 20)
+    }
+
+    @ViewBuilder private var evaluation: some View {
+        if let result = sheet.evaluation {
+            VStack(alignment: .leading, spacing: 14) {
+                if let score = result.score {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(score)").font(.system(size: 34, weight: .semibold)).monospacedDigit()
+                        if let reason = result.scoreReason { Text(verbatim: reason).font(.subheadline).foregroundStyle(Ink.muted) }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Wert \(score). \(result.scoreReason ?? "")")
+                }
+                Text(verbatim: result.conclusion)
+                ForEach(result.patterns, id: \.self) { Text(verbatim: $0).font(.subheadline).foregroundStyle(Ink.ink2) }
+                if let question = result.question { self.question(question) }
+            }
+            if !result.tasks.isEmpty {
+                InkSection(title: "Als Aufgabe übernehmen?") {
+                    ForEach(result.tasks) { proposal in
+                        HStack(alignment: .top, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: proposal.title)
+                                Text(verbatim: proposal.reason).font(.footnote).foregroundStyle(Ink.muted)
+                            }
+                            Spacer(minLength: 0)
+                            if proposal.entry != nil {
+                                Label("In Zunder", systemImage: "checkmark").font(.subheadline).foregroundStyle(Ink.muted).frame(minHeight: 44)
+                            } else {
+                                Button("Anlegen") { Task { await store.accept(proposal, in: sheet) } }
+                                    .buttonStyle(InkButton())
+                                    .disabled(store.busy.contains(proposal.id))
+                            }
+                        }
+                        .padding(.vertical, 10)
+                        InkLine()
+                    }
+                }
+            }
+        } else if sheet.state == .working {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Eingetragen wird sofort, Claude wertet noch aus.")
+            }
+        }
+        if let error = sheet.evaluationError {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: error).font(.subheadline).foregroundStyle(Ink.signal)
+                retry("Noch einmal auswerten")
+            }
+        }
+    }
+
+    @ViewBuilder private func question(_ question: SheetEvaluation.Question) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: question.text).font(.headline)
+            if let answer = question.answer {
+                Text(verbatim: answer).foregroundStyle(Ink.ink2)
+            } else {
+                FlowLayout(spacing: 6) {
+                    ForEach(question.options, id: \.self) { option in
+                        InkChip(text: option, isOn: false) { send(option) }
+                    }
+                }
+                HStack {
+                    TextField("Eigene Antwort", text: $ownAnswer, axis: .vertical)
+                        .padding(12)
+                        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Ink.lineStrong) }
+                    Button("Senden") { send(ownAnswer) }
+                        .buttonStyle(InkButton())
+                        .disabled(ownAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .disabled(store.busy.contains(sheet.id))
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Ink.ink) }
+    }
+
+    private func send(_ text: String) { Task { await store.answerQuestion(text, in: sheet) } }
+
+    private var entries: some View {
+        InkSection(title: "Eingetragen", note: sheet.failedEntries.isEmpty ? nil : "\(sheet.failedEntries.count) offen") {
+            ForEach(sheet.entries) { entry in
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: entry.title)
+                            .strikethrough(entry.state == .undone)
+                            .foregroundStyle(entry.state == .undone ? Ink.muted : Ink.ink)
+                        if let message = entry.message {
+                            Text(verbatim: message).font(.footnote).foregroundStyle(entry.state == .failed ? Ink.signal : Ink.muted)
+                        }
+                        if let path = entry.path, entry.state == .applied {
+                            Button("Notiz öffnen") { model.open(page: .note(path: path, anchor: nil)) }
+                                .font(.footnote.weight(.medium))
+                                .frame(minHeight: 32)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    status(entry)
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, 10)
+                InkLine()
+            }
+            if !sheet.failedEntries.isEmpty, sheet.state != .working { retry("Offenes noch einmal eintragen").padding(.top, 12) }
+        }
+    }
+
+    @ViewBuilder private func status(_ entry: SheetEntry) -> some View {
+        switch entry.state {
+        case .applied:
+            Button {
+                Task { await store.undo(entry, in: sheet) }
+            } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .disabled(store.busy.contains(entry.id) || sheet.state == .working)
+            .accessibilityLabel("\(entry.title) rückgängig")
+        case .undone: Text("Zurückgenommen").font(.footnote).foregroundStyle(Ink.muted)
+        case .failed: Text("Offen").font(.footnote).foregroundStyle(Ink.signal)
+        case .pending, .unknown: ProgressView().controlSize(.small)
+        }
+    }
+
+    private func retry(_ title: String) -> some View {
+        Button(title) { Task { await store.retry(sheet) } }
+            .buttonStyle(InkButton())
+            .disabled(store.busy.contains(sheet.id))
+    }
+}

@@ -1,0 +1,201 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import XCTest
+@testable import CockpitShared
+
+final class SheetStoreTests: XCTestCase {
+    /// Tag der Uhr aus `makeContext`; das Beispiel vom Server bekommt dieses Datum.
+    private let today = CockpitFormat.dayString(Date(timeIntervalSince1970: 1_792_000_000), in: .current)
+
+    private func dayJSON(planState: String = "open") throws -> Data {
+        var text = String(decoding: try fixture("blatt"), as: UTF8.self)
+        let date = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])["date"] as! String
+        text = text.replacingOccurrences(of: date, with: today)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        var plan = object["plan"] as! [String: Any]
+        plan["state"] = planState
+        object["plan"] = plan
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    private func reply(state: String) throws -> Data {
+        let day = try JSONSerialization.jsonObject(with: dayJSON(planState: state)) as! [String: Any]
+        return try JSONSerialization.data(withJSONObject: ["ok": true, "message": "Angekommen", "sheet": day["plan"]!])
+    }
+
+    func testDecodesServerAnswerWithSuggestionsByKind() throws {
+        let day = try CockpitAPI.decode(SheetDay.self, from: dayJSON())
+        let plan = try XCTUnwrap(day.plan)
+        let sort = try XCTUnwrap(plan.blocks.first { $0.kind == .sort })
+        XCTAssertFalse(try XCTUnwrap(sort.suggestion?.buckets?["today"]).isEmpty)
+        let slot = try XCTUnwrap(plan.blocks.first { $0.kind == .timeslot })
+        XCTAssertNotNil(slot.suggestion?.from)
+        let compare = try XCTUnwrap(day.review?.blocks.first { $0.kind == .compare })
+        XCTAssertEqual(compare.suggestion?.items?.values.first, "reached")
+        XCTAssertNotNil(day.review?.evaluation?.question)
+        // Der Entwurf speichert den Bogen selbst: einmal hin und zurück ändert nichts.
+        XCTAssertEqual(try JSONDecoder().decode(DaySheet.self, from: JSONEncoder().encode(plan)), plan)
+    }
+
+    func testUnknownBlockBecomesText() throws {
+        let json = Data(#"{"id":"x","kind":"hologramm","use":"note","question":"?","suggestion":{"a":1}}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(SheetBlock.self, from: json).kind, .text)
+    }
+
+    @MainActor
+    func testDraftSurvivesRestartAndIsSentOnceWhenOnline() async throws {
+        let day = try dayJSON()
+        let transport = FakeTransport { _ in (200, day) }
+        let directory = try temporaryDirectory()
+        let context = makeContext(transport, directory: directory)
+        let files = SheetDrafts(directory: directory.appending(path: "Boegen"))
+        let store = SheetStore(context: context, drafts: files)
+        await store.load()
+        let plan = try XCTUnwrap(store.sheet(.plan))
+        let block = try XCTUnwrap(plan.blocks.first { $0.kind == .sort })
+        XCTAssertFalse(store.answer(block, in: plan).confirmed, "Vorbelegtes gilt erst nach Bestätigung")
+        store.set(try XCTUnwrap(block.suggestion), for: block, in: plan)
+
+        // Flugmodus: abschicken, App beenden.
+        transport.respond { _ in throw URLError(.notConnectedToInternet) }
+        await store.submit(plan)
+        XCTAssertEqual(store.waiting.count, 1)
+        store.stop()
+
+        // Neustart ohne Netz: letzter Stand mit Uhrzeit, Bogen wartet noch.
+        let again = SheetStore(context: context, drafts: files, pollInterval: .milliseconds(10))
+        await again.load()
+        XCTAssertEqual(again.day?.date, today)
+        XCTAssertTrue(again.state.isStale)
+        XCTAssertNotNil(again.state.lastUpdated)
+        let waiting = try XCTUnwrap(again.waiting.first)
+
+        // Netz zurück: genau eine Sendung mit derselben Kennung.
+        let done = try reply(state: "done"), later = try dayJSON(planState: "done")
+        transport.respond { request in (200, request.httpMethod == "POST" ? done : later) }
+        let before = transport.requests.count
+        await again.refresh()
+        await again.refresh()
+        let posts = transport.requests[before...].filter { $0.httpMethod == "POST" }
+        XCTAssertEqual(posts.count, 1)
+        let fields = formFields(try XCTUnwrap(posts.first))
+        XCTAssertEqual(fields["sendung"], waiting.sendID)
+        XCTAssertTrue(try XCTUnwrap(fields["antworten"]).contains(#""confirmed":true"#))
+        XCTAssertTrue(files.all().isEmpty)
+        XCTAssertEqual(again.sheet(.plan)?.state, .done)
+        again.stop()
+    }
+
+    @MainActor
+    func testAnswersToAReplacedSheetStayReachableAndSpokenTextCountsOnce() async throws {
+        let old = try dayJSON()
+        let transport = FakeTransport { _ in (200, old) }
+        let directory = try temporaryDirectory()
+        let store = SheetStore(context: makeContext(transport, directory: directory), drafts: SheetDrafts(directory: directory.appending(path: "Boegen")))
+        await store.load()
+        let plan = try XCTUnwrap(store.sheet(.plan))
+        let block = try XCTUnwrap(plan.blocks.first { $0.kind == .text })
+        let draft = store.openDraft(for: plan)
+        XCTAssertTrue(store.append("Wichtig", recording: "r1", toBlock: block.id, draftID: draft))
+        XCTAssertTrue(store.append("Wichtig", recording: "r1", toBlock: block.id, draftID: draft))
+        XCTAssertEqual(store.answer(block, in: plan).value.text, "Wichtig")
+        XCTAssertTrue(store.outdated(.plan).isEmpty)
+
+        var object = try JSONSerialization.jsonObject(with: old) as! [String: Any]
+        var next = object["plan"] as! [String: Any]
+        next["revision"] = plan.revision + 1
+        object["plan"] = next
+        let renewed = try JSONSerialization.data(withJSONObject: object)
+        transport.respond { _ in (200, renewed) }
+        await store.refresh()
+        XCTAssertEqual(store.outdated(.plan).first?.answers[block.id]?.value.text, "Wichtig")
+        store.stop()
+    }
+
+    @MainActor
+    func testRejectedAnswersStayReadable() async throws {
+        let day = try dayJSON()
+        let transport = FakeTransport { _ in (200, day) }
+        let directory = try temporaryDirectory()
+        let files = SheetDrafts(directory: directory.appending(path: "Boegen"))
+        let store = SheetStore(context: makeContext(transport, directory: directory), drafts: files)
+        await store.load()
+        let plan = try XCTUnwrap(store.sheet(.plan))
+        store.set(SheetValue(text: "Wichtig"), for: plan.blocks[0], in: plan)
+        transport.respond { _ in (409, json(#"{"error":"action_failed","message":"Es gibt einen neueren Bogen."}"#)) }
+        await store.submit(plan)
+        XCTAssertEqual(store.rejected.first?.error, "Es gibt einen neueren Bogen.")
+        XCTAssertEqual(files.all().first?.answers[plan.blocks[0].id]?.value.text, "Wichtig")
+        XCTAssertTrue(store.waiting.isEmpty)
+        store.stop()
+    }
+
+    @MainActor
+    func testSpokenTextIsHeldThenSentOnceToChosenPlace() async throws {
+        let transport = FakeTransport { _ in (200, json(#"{"ok":true,"message":"Steht in der Tagesnotiz","undo":{"action":"/aktion/blatt/erlebtes/zurueck","fields":{"cid":"r1"}}}"#)) }
+        let context = makeContext(transport, directory: try temporaryDirectory())
+        let store = CaptureStore(context: context, retryInterval: 3600, holdTime: 3600)
+        let created = Date(timeIntervalSince1970: 1_791_999_000)
+        XCTAssertTrue(store.take("Spaziergang im Schnee", id: "r1", created: created))
+        XCTAssertTrue(store.take("Spaziergang im Schnee", id: "r1", created: created))
+        await store.flush()
+        XCTAssertTrue(transport.requests.isEmpty, "Bedenkzeit läuft")
+        store.move(try XCTUnwrap(store.held.first), to: .task)
+        XCTAssertEqual(store.held.first?.text, "! Spaziergang im Schnee")
+        store.move(try XCTUnwrap(store.held.first), to: .moment)
+        await store.releaseNow()
+        XCTAssertEqual(transport.requests.count, 1)
+        let request = try XCTUnwrap(transport.requests.first)
+        XCTAssertEqual(path(of: request), "/aktion/blatt/erlebtes")
+        XCTAssertEqual(formFields(request), ["text": "Spaziergang im Schnee", "cid": "r1", "zeit": created.formatted(.iso8601)])
+        XCTAssertTrue(store.entries.isEmpty)
+        store.stop()
+    }
+
+    @MainActor
+    final class FakeEngine: DictationEngine {
+        var result: Result<String, Error> = .success("Hallo")
+        func start(recordingTo file: URL) async throws { try Data("ton".utf8).write(to: file) }
+        func stop() {}
+        func transcribe(_ file: URL) async throws -> String {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path()))
+            return try result.get()
+        }
+    }
+
+    @MainActor
+    func testRecordingIsDeletedOnlyAfterTextIsStored() async throws {
+        let directory = try temporaryDirectory()
+        let engine = FakeEngine()
+        let store = DictationStore(engine: engine, directory: directory)
+        store.deliver = { _, _ in false }
+        await store.toggle()
+        XCTAssertNotNil(store.recording)
+        await store.toggle()
+        let kept = try XCTUnwrap(store.pending.first)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.file(kept).path()))
+
+        // Nach einem Neustart noch da; jetzt klappt das Ablegen.
+        let again = DictationStore(engine: engine, directory: directory)
+        var delivered: [String] = []
+        again.deliver = { item, text in delivered.append("\(item.id) \(text)"); return true }
+        await again.retry(try XCTUnwrap(again.pending.first))
+        XCTAssertEqual(delivered, ["\(kept.id) Hallo"])
+        XCTAssertTrue(again.pending.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.file(kept).path()))
+    }
+
+    @MainActor
+    func testEmptyTranscriptKeepsRecording() async throws {
+        let engine = FakeEngine()
+        engine.result = .success("  ")
+        let store = DictationStore(engine: engine, directory: try temporaryDirectory())
+        store.deliver = { _, _ in XCTFail("leerer Text wird nicht abgelegt"); return true }
+        await store.toggle(draftID: "d", blockID: "b")
+        XCTAssertTrue(store.isRecording(block: "b"))
+        await store.toggle()
+        XCTAssertEqual(store.pending.first?.error, "Nichts verstanden.")
+    }
+}

@@ -22,7 +22,7 @@ struct WeekEnv {
     func plan(from task: ZunderTask? = nil, flame: Bool = false) {
         toasts.signal(.selection)
         let week = store.model?.week
-        model.weekPath.append(.plan(week?.current == true ? nil : week?.id, PlanQuery(from: task?.id ?? ""), flame: flame || task != nil))
+        model.todayPath.append(.plan(week?.current == true ? nil : week?.id, PlanQuery(from: task?.id ?? ""), flame: flame || task != nil))
     }
 
     func openSettings() {

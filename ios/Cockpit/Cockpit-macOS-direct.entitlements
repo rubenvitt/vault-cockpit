@@ -5,6 +5,9 @@
      aber ohne App Sandbox, damit MacUpdater die App in „Programme“ ersetzen kann. Die Share Extension
      behält ihre Sandbox. Von Hand gepflegt; Änderungen an Gruppen oder Domains in allen drei Dateien. -->
 <dict>
+	<!-- Sprechen statt Tippen. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:$(COCKPIT_SERVER_HOST)</string>

@@ -30,6 +30,7 @@ struct CockpitApp: App {
                     await model.cockpit?.foreground()
                 }
             }
+            .onOpenURL { model.open(incoming: $0) }
             // Der große Player; geschlossen spielt er weiter, als Zubehör der Tableiste (`NowPlayingAccessory`).
             .sheet(isPresented: $model.showsPlayer) { NowPlayingSheet(model: model) }
             #if targetEnvironment(macCatalyst)
@@ -67,7 +68,7 @@ struct LoginView: View {
                 .resizable()
                 .frame(width: 120, height: 120)
                 .accessibilityHidden(true)
-            Text("Cockpit")
+            Text("Laterne")
                 .font(.largeTitle.bold())
             Text(model.config.serverURL.absoluteString)
                 .font(.footnote.monospaced())

@@ -1,7 +1,7 @@
 import CockpitShared
 import SwiftUI
 
-/// Rahmen nach dem Login (VCP-153): Reiter Sichten, Lesen, Weiter und Woche, dazu die Suche als
+/// Rahmen nach dem Login: Reiter Heute, Sichten, Lesen und Weiter, dazu die Suche als
 /// eigener Reiter rechts in der Tableiste. Die Tableiste ist Liquid Glass und zieht sich beim
 /// Scrollen zusammen; läuft etwas, steht der Player als Zubehör darüber (`NowPlayingAccessory`).
 /// Notiz, Graph, Zustand und die Einstellungen kommen als Blatt mit eigenem Stapel
@@ -14,6 +14,9 @@ struct MainView: View {
 
     var body: some View {
         TabView(selection: $model.tab) {
+            Tab("Heute", systemImage: "square.and.pencil", value: AppTab.today) {
+                TodayTab(model: model, session: session)
+            }
             Tab("Sichten", systemImage: "tray.full", value: AppTab.inbox) {
                 InboxTab(model: model, session: session)
             }
@@ -25,9 +28,6 @@ struct MainView: View {
                 WeiterTab(model: model, session: session)
             }
             .badge(session.ingest.readyCount ?? 0)
-            Tab("Woche", systemImage: "calendar", value: AppTab.week) {
-                WeekTab(model: model, session: session)
-            }
             Tab(value: AppTab.search, role: .search) {
                 SearchTab()
             }
@@ -128,24 +128,29 @@ struct WeiterTab: View {
     }
 }
 
-/// Reiter „Woche“ mit eigenem Stapel für „Woche planen“ und den Rückblick.
+/// Reiter „Heute“: das Blatt; darauf liegen der Bogen, die Woche, „Woche planen“ und der Rückblick.
 @MainActor
-struct WeekTab: View {
+struct TodayTab: View {
     @Bindable var model: AppModel
     let session: CockpitSession
 
     var body: some View {
-        NavigationStack(path: $model.weekPath) {
-            WeekScreen(model: model, store: session.week, toasts: session.toasts)
-                .navigationDestination(for: WeekDestination.self) { destination in
+        NavigationStack(path: $model.todayPath) {
+            TodayScreen(model: model, session: session)
+                .navigationDestination(for: TodayDestination.self) { destination in
                     switch destination {
+                    case .sheet(let kind):
+                        SheetScreen(model: model, session: session, kind: kind)
+                    case .week:
+                        WeekScreen(model: model, store: session.week, toasts: session.toasts).tint(Theme.accent)
                     case .plan(let week, let query, let flame):
-                        PlanScreen(model: model, store: session.plan, toasts: session.toasts, can: session.week.model?.capabilities ?? .all, week: week, query: query, focusFlame: flame)
+                        PlanScreen(model: model, store: session.plan, toasts: session.toasts, can: session.week.model?.capabilities ?? .all, week: week, query: query, focusFlame: flame).tint(Theme.accent)
                     case .review:
-                        ReviewScreen(model: model, store: session.review, toasts: session.toasts)
+                        ReviewScreen(model: model, store: session.review, toasts: session.toasts).tint(Theme.accent)
                     }
                 }
         }
+        .tint(Ink.ink)
     }
 }
 

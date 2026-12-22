@@ -53,6 +53,26 @@ public enum CaptureText {
     }
 }
 
+/// Wohin eine Erfassung geht. Aufgaben erkennt der Server am `!` vorne.
+public enum CapturePlace: String, CaseIterable, Sendable {
+    case note, task, moment
+
+    public var title: String {
+        switch self {
+        case .note: "Notiz"
+        case .task: "Aufgabe"
+        case .moment: "Erlebtes"
+        }
+    }
+
+    /// Text mit oder ohne `!` vorne, passend zum Ziel.
+    public static func text(_ text: String, for place: CapturePlace) -> String {
+        let isTask = CaptureText.isTask(text)
+        if place == .task { return isTask ? text : "! \(text)" }
+        return isTask ? String(CaptureText.trimmedStart(text).dropFirst().drop(while: { $0.isWhitespace })) : text
+    }
+}
+
 /// Schnelleingabe der Woche: Feld, Vorschau, Senden mit Erfassungs-ID und der Puffer ohne Netz.
 ///
 /// Ohne Verbindung (oder mit abgelaufener Anmeldung) wandert der Text mit seiner `cid` in den
@@ -88,17 +108,23 @@ public final class CaptureStore {
     @ObservationIgnored public var onFlushed: (@MainActor () -> Void)?
 
     private var storedText = ""
+    private var isMoment = false
     private let context: CockpitContext
     private let previewDelay: UInt64
     private let retryInterval: UInt64
     @ObservationIgnored private var previewTask: Task<Void, Never>?
     @ObservationIgnored private var previewSerial = 0
     @ObservationIgnored private var retryTask: Task<Void, Never>?
+    private let holdTime: TimeInterval
+    /// In dieser Sitzung gesprochen, die Bedenkzeit ist vorbei.
+    @ObservationIgnored private var released: Set<String> = []
+    @ObservationIgnored private var releaseTask: Task<Void, Never>?
     @ObservationIgnored private var flushing: Task<Void, Never>?
 
     /// `previewDelay` und `retryInterval` in Sekunden (Tests verkürzen sie).
-    public init(context: CockpitContext, previewDelay: TimeInterval = 0.25, retryInterval: TimeInterval = 30) {
+    public init(context: CockpitContext, previewDelay: TimeInterval = 0.25, retryInterval: TimeInterval = 30, holdTime: TimeInterval = 8) {
         self.context = context
+        self.holdTime = holdTime
         self.previewDelay = UInt64(max(0, previewDelay) * 1_000_000_000)
         self.retryInterval = UInt64(max(0, retryInterval) * 1_000_000_000)
         entries = context.outbox.all()
@@ -106,10 +132,18 @@ public final class CaptureStore {
 
     // MARK: Feld
 
-    public var isTask: Bool { CaptureText.isTask(storedText) }
-    /// Beschriftung des Feldes: „Aufgabe“ oder „Notiz“.
-    public var label: String { isTask ? "Aufgabe" : "Notiz" }
-    public var buttonTitle: String { isTask ? "Aufgabe anlegen" : "Notiz anlegen" }
+    public var isTask: Bool { place == .task }
+    /// Ziel des Textes im Feld; ein `!` vorne macht immer eine Aufgabe daraus.
+    public var place: CapturePlace {
+        get { CaptureText.isTask(storedText) ? .task : isMoment ? .moment : .note }
+        set {
+            isMoment = newValue == .moment
+            text = CapturePlace.text(storedText, for: newValue)
+        }
+    }
+    /// Beschriftung des Feldes: „Aufgabe“, „Notiz“ oder „Erlebtes“.
+    public var label: String { place.title }
+    public var buttonTitle: String { place == .moment ? "Erlebtes festhalten" : "\(place.title) anlegen" }
 
     /// Sendet den Text. Leer: nur `nudge`. Ohne Netz: in den Puffer, das Feld wird frei.
     /// Lehnt der Server ab, bleibt der Text mit derselben `cid` im Feld.
@@ -123,9 +157,11 @@ public final class CaptureStore {
         isSending = true
         defer { isSending = false }
         do {
-            let response = try await context.api.action("/aktion/erfassen", fields: ["text": sent, "cid": cid])
+            let entry = CaptureOutbox.Entry(id: cid, text: sent, created: context.now(), isMoment: place == .moment ? true : nil)
+            let response = try await deliver(entry)
             reset()
             context.toasts.signal(.success)
+            if offerUndo(response) { return }
             if let result = response.result {
                 onCaptured?(result, sent)
                 if result.kind == "task", let link = result.link {
@@ -144,7 +180,7 @@ public final class CaptureStore {
 
     /// Text mit seiner `cid` in den Puffer; das Feld wird frei für den nächsten.
     private func park(_ sent: String, unauthorized: Bool) {
-        let entry = CaptureOutbox.Entry(id: cid, text: sent, created: context.now())
+        let entry = CaptureOutbox.Entry(id: cid, text: sent, created: context.now(), isMoment: place == .moment ? true : nil)
         do {
             try context.outbox.put(entry)
         } catch {
@@ -155,7 +191,7 @@ public final class CaptureStore {
         }
         reset()
         entries = context.outbox.all()
-        context.toasts.show("\(CaptureText.kind(of: sent)) wartet auf Netz und geht automatisch raus.")
+        context.toasts.show("\(entry.kind) wartet auf Netz und geht automatisch raus.")
         if unauthorized {
             loginNeeded = true
             context.onUnauthorized()
@@ -164,8 +200,76 @@ public final class CaptureStore {
         }
     }
 
+    private func deliver(_ entry: CaptureOutbox.Entry) async throws -> ActionResponse {
+        guard entry.isMoment == true else {
+            return try await context.api.action("/aktion/erfassen", fields: ["text": entry.text, "cid": entry.id])
+        }
+        return try await context.api.action("/aktion/blatt/erlebtes", fields: ["text": entry.text, "cid": entry.id, "zeit": entry.created.formatted(.iso8601)])
+    }
+
+    /// Meldung mit „Rückgängig“, wenn der Server es anbietet (Erlebtes).
+    private func offerUndo(_ response: ActionResponse) -> Bool {
+        guard let undo = response.undo else { return false }
+        context.toasts.show(response.message, action: Toast.Action(label: "Rückgängig") { [context] in
+            Task {
+                do { context.toasts.show(try await context.api.replay(undo).message) } catch { context.report(error) }
+            }
+        })
+        return true
+    }
+
+    // MARK: Gesprochenes
+
+    /// Einträge, deren Ziel sich noch ändern lässt, bevor sie von selbst rausgehen.
+    public var held: [CaptureOutbox.Entry] { entries.filter { $0.holdUntil != nil && $0.error == nil } }
+
+    /// Legt Gesprochenes gleich dauerhaft ab und schickt es nach kurzer Bedenkzeit. Dieselbe `id`
+    /// (die der Aufnahme) noch einmal legt nichts doppelt an. `false`: Das Gerät konnte nichts speichern.
+    public func take(_ spoken: String, id: String, created: Date) -> Bool {
+        do {
+            try context.outbox.put(CaptureOutbox.Entry(id: id, text: spoken, created: created).moved(to: place, holdUntil: context.now().addingTimeInterval(holdTime)))
+        } catch {
+            return false
+        }
+        entries = context.outbox.all()
+        release(after: holdTime)
+        return true
+    }
+
+    /// Ein Tipp auf ein anderes Ziel; die Bedenkzeit beginnt neu.
+    public func move(_ entry: CaptureOutbox.Entry, to place: CapturePlace) {
+        guard let current = context.outbox.all().first(where: { $0.id == entry.id }), (current.holdUntil ?? .distantPast) > context.now() else { return }
+        try? context.outbox.put(current.moved(to: place, holdUntil: context.now().addingTimeInterval(holdTime)))
+        entries = context.outbox.all()
+        release(after: holdTime)
+    }
+
+    /// Sofort senden, ohne die Bedenkzeit abzuwarten.
+    public func releaseNow() async {
+        for var entry in context.outbox.all() where entry.holdUntil != nil {
+            entry.holdUntil = nil
+            released.insert(entry.id)
+            try? context.outbox.put(entry)
+        }
+        entries = context.outbox.all()
+        // Ein laufender Versand kennt diese Einträge noch nicht.
+        if let running = flushing { await running.value }
+        await flush()
+    }
+
+    private func release(after seconds: TimeInterval) {
+        releaseTask?.cancel()
+        releaseTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            await self?.releaseNow()
+        }
+    }
+
     private func reset() {
+        isMoment = false
         text = ""
+
         cid = UUID().uuidString
     }
 
@@ -209,8 +313,8 @@ public final class CaptureStore {
     // MARK: Puffer
 
     /// Einträge, die noch warten (ohne Ablehnung).
-    public var waitingCount: Int { entries.filter { $0.error == nil }.count }
-    public var failedCount: Int { entries.count - waitingCount }
+    public var waitingCount: Int { entries.filter { $0.error == nil && $0.holdUntil == nil }.count }
+    public var failedCount: Int { entries.filter { $0.error != nil }.count }
 
     /// „2 Einträge warten auf Netz · 1 nicht gesendet“
     public var outboxSummary: String {
@@ -244,18 +348,19 @@ public final class CaptureStore {
 
     private func sendAll(retry: Bool) async {
         entries = context.outbox.all()
-        let todo = entries.filter { retry || $0.error == nil }
+        // Was noch Bedenkzeit hat, bleibt liegen; nach einem Neustart ist sie vorbei.
+        let todo = entries.filter { (retry || $0.error == nil) && ($0.holdUntil ?? .distantPast) <= context.now() }
         guard !todo.isEmpty else { return }
         isFlushing = true
         defer { isFlushing = false }
-        var sent: [String] = []
+        var sent: [ActionResponse] = []
         var failed = 0
         var stopped = false
         for entry in todo {
             do {
-                let response = try await context.api.action("/aktion/erfassen", fields: ["text": entry.text, "cid": entry.id])
+                let response = try await deliver(entry)
                 context.outbox.remove(entry.id)
-                sent.append(response.message)
+                sent.append(response)
             } catch let error as CockpitError {
                 if error.isUnauthorized {
                     loginNeeded = true
@@ -280,7 +385,12 @@ public final class CaptureStore {
         entries = context.outbox.all()
         if !sent.isEmpty {
             loginNeeded = false
-            context.toasts.show(sent.count == 1 ? "Nachgesendet: \(sent[0])" : "\(sent.count) Einträge nachgesendet")
+            if sent.count > 1 {
+                context.toasts.show("\(sent.count) Einträge nachgesendet")
+            } else if !offerUndo(sent[0]) {
+                // Gerade Gesprochenes ist nicht nachgesendet, es hatte nur Bedenkzeit.
+                context.toasts.show(released.contains(todo[0].id) ? sent[0].message : "Nachgesendet: \(sent[0].message)")
+            }
             onFlushed?()
         }
         if failed > 0 {
@@ -311,6 +421,7 @@ public final class CaptureStore {
     /// Holt einen abgelehnten Eintrag zurück ins Feld (das sicher nicht angekommen ist) und
     /// nimmt ihn aus dem Puffer. Steht schon Text im Feld, fragt die Oberfläche vorher.
     public func backToField(_ entry: CaptureOutbox.Entry) {
+        isMoment = entry.isMoment == true
         text = entry.text
         context.outbox.remove(entry.id)
         entries = context.outbox.all()
@@ -319,6 +430,7 @@ public final class CaptureStore {
     /// Hält Vorschau und Wiederholung an (Abmelden, Bildschirm weg).
     public func stop() {
         previewTask?.cancel()
+        releaseTask?.cancel()
         retryTask?.cancel()
         retryTask = nil
     }

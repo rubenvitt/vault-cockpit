@@ -69,6 +69,14 @@ enum ExternalLink {
         #endif
     }
 
+    /// Lieber in der App, der die Adresse gehört (Zunder), sonst im `SFSafariViewController`.
+    @MainActor
+    static func openApp(_ url: URL) {
+        UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in
+            if !opened { open(url) }
+        }
+    }
+
     @MainActor
     static func system(_ url: URL) {
         UIApplication.shared.open(url)
