@@ -1,5 +1,5 @@
 import { addDays, localDate, weekId, weekOf, zonedToUtc } from '../cockpit/week.js';
-import { answerText, line, RESULTS } from './blocks.js';
+import { answerText, line, plain, RESULTS } from './blocks.js';
 import { dayStart, dayTasks } from './collect.js';
 
 /**
@@ -36,6 +36,7 @@ export function planEntries(sheet) {
   for (const { block, value } of [...by('tasks'), ...by('leftover')]) {
     for (const id of value.buckets.drop ?? []) add('drop', `Gestrichen: ${titleOf(block, id)}`, { task: id });
     for (const id of value.buckets.done ?? []) add('done', `Erledigt: ${titleOf(block, id)}`, { task: id });
+    for (const id of value.buckets.rest ?? []) add('rest', `Ruht: ${titleOf(block, id)}`, { task: id });
     for (const id of value.buckets.tomorrow ?? []) add('defer', `Auf morgen: ${titleOf(block, id)}`, { task: id, until: addDays(sheet.date, 1) });
     for (const id of value.buckets.later ?? []) add('defer', `Auf nächste Woche: ${titleOf(block, id)}`, { task: id, until: nextMonday(sheet.date) });
   }
@@ -86,7 +87,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
     const out = [];
     const { answers } = sheet;
     const answered = sheet.blocks.filter((b) => answers[b.id]);
-    const notes = answered.filter((b) => b.use === 'note').map((b) => `- ${line(b.question, 160)} ${quote(answerText(b, answers[b.id])).replace(/\n+/g, ' ')}`);
+    const notes = answered.filter((b) => b.use === 'note').map((b) => `- ${plain(b.question)} ${quote(answerText(b, answers[b.id], plain)).replace(/\n+/g, ' ')}`);
     const append = (add) => (before) => [before ?? '', add].filter(Boolean).join('\n');
     if (sheet.kind === 'plan' && !sheet.free) {
       const tasks = answered.find((b) => b.use === 'tasks');
@@ -95,12 +96,12 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
         const known = new Map(tasks.options.map((o) => [o.id, o.text]));
         const refs = new Map(sheet.day.tasks.map((t) => [t.id, t.ref]));
         const order = orderOf(answers[tasks.id], flame && answers[flame.id].task);
-        const list = (ids, ref) => ids.map((id, i) => `${i + 1}. ${line(known.get(id))}${ref && refs.get(id) ? ` \`${refs.get(id)}\`` : ''}`).join('\n');
+        const list = (ids, ref) => ids.map((id, i) => `${i + 1}. ${plain(known.get(id))}${ref && refs.get(id) ? ` \`${refs.get(id)}\`` : ''}`).join('\n');
         out.push([H.top, () => list(order.slice(0, 3), false)]);
         out.push([H.order, () => list(order, true)]);
       }
-      if (sheet.day.sources.calendar?.ok) out.push([H.events, (before) => (written(before) ? before : sheet.day.events.map((e) => `- ${e.allDay ? 'ganztägig' : `${e.from}–${e.to}`} ${e.title}`).join('\n'))]);
-      if (flame) out.push([H.flames, (before) => append(`- [ ] ${answers[flame.id].from}–${answers[flame.id].to} — ${line(flame.options.find((o) => o.id === answers[flame.id].task).text)}`)(written(before) ? before : '')]);
+      if (sheet.day.sources.calendar?.ok) out.push([H.events, (before) => (written(before) ? before : sheet.day.events.map((e) => `- ${e.allDay ? 'ganztägig' : `${e.from}–${e.to}`} ${plain(e.title)}`).join('\n'))]);
+      if (flame) out.push([H.flames, (before) => append(`- [ ] ${answers[flame.id].from}–${answers[flame.id].to} — ${plain(flame.options.find((o) => o.id === answers[flame.id].task).text)}`)(written(before) ? before : '')]);
     }
     if (sheet.kind === 'review' && !sheet.free) out.push([H.review, (before) => keepOther(before, reviewText(sheet))]);
     if (notes.length) out.push([H.notes, append(notes.join('\n'))]);
@@ -124,10 +125,10 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
     const reached = Object.values(items).filter((r) => r === 'reached').length;
     const log = sheet.log ?? { done: [], minutes: 0 };
     parts.push(['### Ergebnis', ...(results ? [`- 🎯 TOP 3: ${reached}/${results.options.length} erreicht`] : []), `- 📋 Erledigt: ${log.done.length}`, `- 🕯️ Flammen: ${log.minutes} min`].join('\n'));
-    if (results) parts.push(['### TOP 3', ...results.options.map((o, i) => `${i + 1}. ${line(o.text)} — ${items[o.id] ? RESULTS.find((r) => r.id === items[o.id]).text : 'offen gelassen'}`)].join('\n'));
+    if (results) parts.push(['### TOP 3', ...results.options.map((o, i) => `${i + 1}. ${plain(o.text)} — ${items[o.id] ? RESULTS.find((r) => r.id === items[o.id]).text : 'offen gelassen'}`)].join('\n'));
     for (const [use, title] of [['good', 'Was lief gut?'], ['blocked', 'Was hat gebremst?'], ['tomorrow', 'Morgen']]) {
       const b = get(use);
-      if (b) parts.push(`### ${title}\n${quote(answerText(b, answers[b.id]))}`);
+      if (b) parts.push(`### ${title}\n${quote(answerText(b, answers[b.id], plain))}`);
     }
     return parts.join('\n\n');
   }
@@ -157,6 +158,22 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
         const t = await taskOf(e.task);
         if ((t.due ?? null) !== e.after.due || (t.planned_on ?? null) !== e.after.planned_on) throw new Error('Die Aufgabe wurde seitdem geändert und bleibt, wie sie ist');
         await z().updateTask(e.task, e.before.fields);
+      },
+    },
+    /** Ohne Datum liegen lassen, bewusst: kein Termin, kein Platz im Tag, Aufschübe auf null. */
+    rest: {
+      async prepare(e) {
+        const t = await taskOf(e.task);
+        return { due: t.due ?? null, planned_on: t.planned_on ?? null, day_rank: t.day_rank ?? null, remind_at: t.remind_at ?? null, deferrals: t.deferrals ?? 0, undated_ack: Boolean(t.undated_ack) };
+      },
+      async run(e) {
+        await z().updateTask(e.task, { due: null, planned_on: null, day_rank: null, remind_at: null, deferrals: 0, undated_ack: true });
+        return {};
+      },
+      async undo(e) {
+        const t = await taskOf(e.task);
+        if (t.due || t.planned_on) throw new Error('Die Aufgabe wurde seitdem geändert und bleibt, wie sie ist');
+        await z().updateTask(e.task, e.before);
       },
     },
     flame: {
