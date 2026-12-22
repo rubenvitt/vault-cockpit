@@ -22,6 +22,8 @@ final class CockpitSession {
     let ingest: IngestStore
     /// „Weiter“: wo jeder Text steht und was als Nächstes geht.
     let weiter: WeiterStore
+    /// „Fragen“: Skills und Gespräche; ein einzelnes Gespräch hat seinen eigenen Store.
+    let ask: AskStore
     /// Einstellungen mit API-Tokens, Kurzbefehlen und Sicherung; Zustand der Dienste.
     let settings: SettingsStore
     let tokens: TokensStore
@@ -48,6 +50,7 @@ final class CockpitSession {
         stack = StackStore(context: context)
         ingest = IngestStore(context: context)
         weiter = WeiterStore(context: context)
+        ask = AskStore(context: context)
         settings = SettingsStore(context: context)
         tokens = TokensStore(context: context)
         shortcuts = ShortcutsStore(context: context)
@@ -128,6 +131,7 @@ final class CockpitSession {
             if stack.model != nil, stack.state.isStale || stack.state.isOffline { await stack.refresh() }
             if ingest.model != nil, ingest.state.isStale || ingest.state.isOffline { await ingest.refresh() }
             if weiter.model != nil, weiter.state.isStale || weiter.state.isOffline { await weiter.refresh() }
+            if ask.model != nil, ask.state.isStale || ask.state.isOffline { await ask.refresh() }
             if settings.model != nil, settings.state.isStale || settings.state.isOffline { await settings.refresh() }
             if health.model != nil, health.state.isStale || health.state.isOffline { await health.recheck() }
         }

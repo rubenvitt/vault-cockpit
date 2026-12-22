@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "thread": {
+    "id": "g2",
+    "title": "Kompost anlegen",
+    "createdAt": "2026-12-19T18:00:00.000Z",
+    "updatedAt": "2026-12-19T18:00:00.000Z",
+    "busy": true,
+    "canCrystallize": false,
+    "turns": [
+      { "role": "du", "text": "", "web": false, "skill": { "name": "wiki-crystallize", "title": "Kristallisieren" } },
+      {
+        "role": "claude", "status": "denkt", "error": null, "blocks": [], "followups": [], "web": [],
+        "read": [{ "path": "wiki/Kompost.md", "title": "Kompost" }], "created": [], "saved": null, "progress": 3,
+        "worklog": [{ "at": "2026-12-19T18:00:01.000Z", "text": "Skill gestartet" }, { "at": "2026-12-19T18:00:09.000Z", "text": "Liest „Kompost“" }],
+        "open": 0
+      }
+    ]
+  }
+}

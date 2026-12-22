@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "thread": {
+    "id": "g1",
+    "title": "Moos im Garten",
+    "createdAt": "2026-12-20T09:00:00.000Z",
+    "updatedAt": "2026-12-20T09:30:00.000Z",
+    "busy": false,
+    "canCrystallize": true,
+    "turns": [
+      { "role": "du", "text": "Was weiß ich über Moos?", "web": true, "skill": null },
+      {
+        "role": "claude",
+        "status": "fertig",
+        "error": null,
+        "blocks": [
+          { "type": "text", "markdown": "## Kurz\n\nMoos mag **Schatten** und [[wiki/Boden|feuchten Boden]].\n\n- Rinde\n- [ ] Steine prüfen" },
+          { "type": "hologramm", "tiefe": 3 },
+          { "type": "notes", "title": "Dazu passt", "items": [{ "path": "wiki/Moos.md", "title": "Moos", "why": "Die Grundlagen" }, { "path": "wiki/Farn.md", "title": null, "why": "Wächst daneben" }] },
+          { "type": "table", "title": "Vergleich", "columns": ["Art", "Licht"], "rows": [["Laubmoos", "wenig"], ["Torfmoos", "mehr"]] },
+          { "type": "checklist", "title": "Nächste Schritte", "items": [{ "text": "Steine sammeln", "path": null }, { "text": "Wasser abdecken", "path": "wiki/Teich.md" }], "done": [0] },
+          { "type": "timeline", "title": null, "items": [{ "date": "2026-03-01", "title": "Erste Polster", "text": "Am Nordrand", "path": null }, { "date": "2026-10", "title": "Beet umgelegt", "text": null, "path": "wiki/Moos.md" }] },
+          { "type": "stats", "items": [{ "label": "Arten", "value": "7", "hint": "im Garten" }, { "label": "Fläche", "value": "3 m²", "hint": null }] },
+          { "type": "chart", "title": "Regen", "unit": "mm", "bars": [{ "label": "Mai", "value": 40 }, { "label": "Juni", "value": 22.5 }] },
+          { "type": "quote", "text": "Moos hat Zeit.", "path": "wiki/Moos.md", "source": null },
+          { "type": "callout", "tone": "warnung", "title": null, "text": "Nicht düngen." },
+          { "type": "proposal", "action": "append", "path": "wiki/Moos.md", "heading": "Standort", "text": "- Nordseite", "why": "Fehlt dort" },
+          { "type": "proposal", "action": "replace", "path": "wiki/Boden.md", "old_text": "trocken", "new_text": "", "why": "Stimmt nicht mehr", "error": "Die Stelle steht nicht mehr so in der Notiz" },
+          { "type": "proposal", "action": "create", "folder": "wiki", "name": "Laubmoos", "text": "# Laubmoos\n\nKleine Polster.", "why": "Eigene Seite" },
+          { "type": "proposal", "action": "frontmatter", "path": "wiki/Moos.md", "set": [{ "key": "status", "value": "" }, { "key": "tags", "value": "", "values": ["garten", "pflanzen"] }], "why": "Aufräumen" },
+          { "type": "proposal", "action": "append", "path": "wiki/Farn.md", "heading": null, "text": "Halbschatten", "why": "Ergänzung", "applied": { "at": "2026-12-20T09:20:00.000Z", "path": "wiki/Farn.md" } },
+          { "type": "proposal", "action": "append", "path": "wiki/Farn.md", "heading": null, "text": "Doppelt", "why": "Unnötig", "dismissed": true },
+          { "type": "chart", "title": "Kaputt", "bars": "keine" }
+        ],
+        "followups": ["Welche Moose wachsen auf Stein?"],
+        "web": [{ "title": "Mooskunde", "url": "https://moos.example.org/" }],
+        "read": [{ "path": "wiki/Moos.md", "title": "Moos" }],
+        "created": [{ "path": "00-inbox/Moosbeet.md", "title": "Moosbeet" }],
+        "saved": null,
+        "progress": null,
+        "worklog": [{ "at": "2026-12-20T09:01:00.000Z", "text": "Claude bekommt die Frage" }],
+        "open": 4
+      }
+    ]
+  }
+}

@@ -70,7 +70,7 @@ extension CockpitAPI {
 }
 
 /// Die übrigen Seiten des Cockpits, die die App nativ zeigt: Notiz, Graph, ganzer Vault, Suche, Wissen,
-/// Zustand, Einstellungen und Feeds. Wie `NativeRoute` und `ReadingRoute` für Links und
+/// Zustand, Einstellungen, Feeds und Fragen. Wie `NativeRoute` und `ReadingRoute` für Links und
 /// `redirect` aus Aktionen (`/notiz?pfad=…` nach dem Ablegen).
 public enum PageRoute: Equatable, Hashable, Sendable {
     /// `/notiz?pfad=…`, optional mit Sprungmarke `#h-…`.
@@ -89,6 +89,8 @@ public enum PageRoute: Equatable, Hashable, Sendable {
     case settings(section: String?)
     /// `/lesen/feeds`
     case feeds
+    /// `/fragen?id=…`: ein Gespräch, ohne `id` der Start.
+    case ask(thread: String?)
 
     public init?(webPath: String) {
         guard webPath.hasPrefix("/"), !webPath.hasPrefix("//"), let components = URLComponents(string: webPath) else { return nil }
@@ -122,6 +124,8 @@ public enum PageRoute: Equatable, Hashable, Sendable {
             self = .settings(section: fragment)
         case "/lesen/feeds":
             self = .feeds
+        case "/fragen":
+            self = .ask(thread: value("id").isEmpty ? nil : value("id"))
         default:
             return nil
         }
@@ -155,6 +159,9 @@ public enum PageRoute: Equatable, Hashable, Sendable {
             components.fragment = section
         case .feeds:
             components.path = "/lesen/feeds"
+        case .ask(let thread):
+            components.path = "/fragen"
+            if let thread { items = CockpitAPI.docQuery(thread) }
         }
         components.queryItems = items.isEmpty ? nil : items
         // Wie `encodeURIComponent` im Web: `/` im Pfad bleibt kodiert (`00-inbox%2FIdee.md`).
