@@ -115,6 +115,35 @@ final class SheetStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testWeeklySheetsShowUpAndTheirDraftsAreNotLeftovers() async throws {
+        var object = try JSONSerialization.jsonObject(with: dayJSON()) as! [String: Any]
+        let date = object["date"] as! String
+        let day = try XCTUnwrap(CockpitFormat.day(from: date, in: .current))
+        let toMonday = (Calendar.current.component(.weekday, from: day) + 5) % 7
+        let monday = CockpitFormat.dayString(try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -toMonday, to: day)), in: .current)
+        let before = CockpitFormat.dayString(try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -toMonday - 7, to: day)), in: .current)
+        var sheet = object["plan"] as! [String: Any]
+        sheet["id"] = "\(before)-weekReview"
+        sheet["kind"] = "weekReview"
+        sheet["date"] = before
+        sheet["state"] = "open"
+        object["weekly"] = ["plan": ["date": monday, "busy": false, "ok": false, "hint": "Kein Feuersturm"], "review": ["date": before, "busy": false, "ok": true, "sheet": sheet]]
+        let json = try JSONSerialization.data(withJSONObject: object)
+        let transport = FakeTransport { _ in (200, json) }
+        let directory = try temporaryDirectory()
+        let store = SheetStore(context: makeContext(transport, directory: directory), drafts: SheetDrafts(directory: directory.appending(path: "Boegen")))
+        await store.load(date)
+        let review = try XCTUnwrap(store.sheet(.weekReview))
+        XCTAssertNil(store.sheet(.weekPlan))
+        XCTAssertEqual(store.day?.weekly?.plan.hint, "Kein Feuersturm")
+        let block = try XCTUnwrap(review.blocks.first { $0.kind == .text })
+        store.set(SheetValue(text: "Gut"), for: block, in: review)
+        XCTAssertTrue(store.unfinished.isEmpty, "steht schon als eigener Bogen auf dem Blatt")
+        XCTAssertEqual(store.openingDay(review), date)
+        store.stop()
+    }
+
+    @MainActor
     func testRejectedAnswersStayReadable() async throws {
         let day = try dayJSON()
         let transport = FakeTransport { _ in (200, day) }

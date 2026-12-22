@@ -82,7 +82,17 @@ public final class SheetStore {
 
     /// Der Tag, für den ein Bogen ohne Netz noch da ist: aus dem Entwurf, falls die Tagesansicht fehlt.
     public func sheet(_ kind: SheetKind) -> DaySheet? {
-        day?.sheet(kind) ?? drafts.values.filter { $0.sheet.kind == kind && $0.sheet.date == date }.max { $0.sheet.revision < $1.sheet.revision }?.sheet
+        day?.sheet(kind) ?? drafts.values.filter { $0.sheet.kind == kind && openingDay($0.sheet) == date }.max { $0.sheet.revision < $1.sheet.revision }?.sheet
+    }
+
+    /// Der Tag, an dem ein Bogen auf dem Blatt steht. Der Wochenrückblick gehört zum Montag danach.
+    public func openingDay(_ sheet: DaySheet) -> String {
+        guard sheet.kind.isWeekly else { return sheet.date }
+        let monday = CockpitFormat.day(from: sheet.date, in: .current).flatMap { Calendar.current.date(byAdding: .day, value: sheet.kind == .weekReview ? 7 : 0, to: $0) }
+        guard let monday else { return sheet.date }
+        // Innerhalb der Woche steht er auch auf dem gezeigten Tag.
+        let days = (-1..<6).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: monday) }.map { CockpitFormat.dayString($0, in: .current) }
+        return days.contains(date) ? date : days[1]
     }
 
     /// Bestätigte Sendungen brauchen keinen Entwurf mehr.
@@ -113,7 +123,7 @@ public final class SheetStore {
 
     private var isWorking: Bool {
         guard let day else { return false }
-        return !day.busy.isEmpty || SheetKind.allCases.contains { day.sheet($0)?.state == .working }
+        return SheetKind.allCases.contains { day.isBusy($0) || day.sheet($0)?.state == .working }
     }
 
     public func stop() {
@@ -182,7 +192,7 @@ public final class SheetStore {
 
     /// Angefangene Bögen anderer Tage, etwa der Abschluss von gestern.
     public var unfinished: [SheetDrafts.Draft] {
-        drafts.values.filter { !$0.isSubmitted && $0.error == nil && $0.confirmedCount > 0 && $0.sheet.date != date }.sorted { $0.id < $1.id }
+        drafts.values.filter { !$0.isSubmitted && $0.error == nil && $0.confirmedCount > 0 && openingDay($0.sheet) != date }.sorted { $0.id < $1.id }
     }
 
     // MARK: Abschicken
@@ -244,7 +254,7 @@ public final class SheetStore {
 
     /// Der Bogen entsteht gerade, hier angestoßen oder von selbst auf dem Server.
     public func isPreparing(_ kind: SheetKind) -> Bool {
-        creating == kind || (day?.busy.contains(kind.rawValue) == true && day?.sheet(kind) == nil)
+        creating == kind || (day?.isBusy(kind) == true && day?.sheet(kind) == nil)
     }
 
     /// Lässt einen Bogen erstellen; `renew` ersetzt den vorhandenen.
@@ -296,8 +306,7 @@ public final class SheetStore {
     }
 
     private func show(_ sheet: DaySheet) {
-        guard remote.model?.date == sheet.date else { return }
-        if sheet.kind == .plan { remote.model?.plan = sheet } else { remote.model?.review = sheet }
+        remote.model?.show(sheet)
     }
 
     /// Kästchen: sofort sichtbar, bei Ablehnung zurück; „Rückgängig“ in der Meldung.

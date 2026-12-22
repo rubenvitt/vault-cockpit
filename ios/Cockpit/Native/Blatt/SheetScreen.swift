@@ -25,7 +25,7 @@ struct SheetScreen: View {
                     preparing
                 } else {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Der Bogen für \(CockpitFormat.fullDay(store.date)) ist noch nicht vorbereitet.")
+                        Text("Der Bogen für \(span) ist noch nicht vorbereitet.")
                         Button("Jetzt vorbereiten") { Task { _ = await store.create(kind) } }
                             .buttonStyle(InkButton(filled: true, wide: true))
                     }
@@ -45,7 +45,7 @@ struct SheetScreen: View {
         .toasts(session.toasts)
         .toolbar(.hidden, for: .tabBar)
         .navigationTitle(kind.title)
-        .navigationSubtitle(CockpitFormat.fullDay(store.date))
+        .navigationSubtitle(span)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if store.sheet(kind) != nil, store.creating == nil {
@@ -67,6 +67,14 @@ struct SheetScreen: View {
                 .padding(.horizontal, 20)
                 .background(Ink.paper)
         }
+    }
+
+    /// Tag oder Woche, um die es geht.
+    private var span: String {
+        guard kind.isWeekly else { return CockpitFormat.fullDay(store.date) }
+        let slot = kind == .weekPlan ? store.day?.weekly?.plan : store.day?.weekly?.review
+        guard let monday = slot?.date ?? store.sheet(kind)?.date else { return "die Woche" }
+        return "die Woche ab \(CockpitFormat.shortDay(monday))"
     }
 
     private var preparing: some View {
@@ -93,6 +101,15 @@ struct SheetScreen: View {
         }
     }
 
+    private var submitTitle: String {
+        switch kind {
+        case .plan: "Tag festlegen"
+        case .review: "Tag abschließen"
+        case .weekPlan: "Woche festlegen"
+        case .weekReview: "Woche abschließen"
+        }
+    }
+
     private func note(_ text: String) -> some View {
         Text(text).padding(.top, 24)
     }
@@ -112,7 +129,10 @@ struct SheetScreen: View {
         ForEach(sheet.blocks) { block in
             SheetBlockView(block: block, sheet: sheet, store: store, dictation: session.dictation)
         }
+        // Ohne Wochenziel gibt es keine Feuer-Notiz; der Server nähme den Bogen nicht an.
+        let missesGoal = kind == .weekPlan && !sheet.blocks.contains { $0.use == "goal" && store.answer($0, in: sheet).confirmed }
         VStack(alignment: .leading, spacing: 12) {
+            if missesGoal { Text("Es fehlt noch, worum es diese Woche geht.").font(.subheadline) }
             if let error = store.storageError { Text(error).font(.footnote).foregroundStyle(Ink.signal) }
             Text("\(confirmed) von \(sheet.blocks.count) beantwortet\(open.isEmpty ? "" : ". Nicht bestätigte Vorschläge zählen nicht").")
                 .font(.subheadline)
@@ -123,11 +143,11 @@ struct SheetScreen: View {
                 }
                 .buttonStyle(InkButton(wide: true))
             }
-            Button(sheet.free ? "Festhalten" : kind == .plan ? "Tag festlegen" : "Tag abschließen") {
+            Button(sheet.free ? "Festhalten" : submitTitle) {
                 Task { await store.submit(sheet) }
             }
             .buttonStyle(InkButton(filled: true, wide: true))
-            .disabled(confirmed == 0 || session.dictation.recording != nil || session.dictation.transcribing != nil)
+            .disabled(confirmed == 0 || missesGoal || session.dictation.recording != nil || session.dictation.transcribing != nil)
         }
         .padding(.top, 20)
     }
