@@ -21,8 +21,8 @@ export const USES = {
 
 /** Die Fächer legt der Server fest: Jedes löst eine bestimmte Änderung in Zunder aus. */
 export const BUCKETS = {
-  tasks: [{ id: 'today', text: 'Heute' }, { id: 'tomorrow', text: 'Morgen' }, { id: 'drop', text: 'Streichen' }],
-  leftover: [{ id: 'tomorrow', text: 'Morgen' }, { id: 'later', text: 'Nächste Woche' }, { id: 'done', text: 'Erledigt' }, { id: 'drop', text: 'Streichen' }],
+  tasks: [{ id: 'today', text: 'Heute' }, { id: 'tomorrow', text: 'Morgen' }, { id: 'rest', text: 'Ruhen lassen' }, { id: 'drop', text: 'Streichen' }],
+  leftover: [{ id: 'tomorrow', text: 'Morgen' }, { id: 'later', text: 'Nächste Woche' }, { id: 'done', text: 'Erledigt' }, { id: 'rest', text: 'Ruhen lassen' }, { id: 'drop', text: 'Streichen' }],
 };
 export const RESULTS = [{ id: 'reached', text: 'Erreicht' }, { id: 'partly', text: 'Teilweise' }, { id: 'missed', text: 'Nicht' }];
 
@@ -67,17 +67,23 @@ export function taskHint(t) {
   return [t.deferrals >= 2 ? `${t.deferrals}-mal verschoben` : '', t.forWhom === 'andere' ? 'jemand wartet' : '', t.goal ?? ''].filter(Boolean).join(', ');
 }
 
-/** Vorschlag `aufgabe:fach` auf bekannte Aufgaben und Fächer begrenzt; jede Aufgabe genau einmal. */
+/** Fächer, die für diese Aufgabe nicht gehen: Wiederkehrendes endet nicht, und der dritte Aufschub ist eine Entscheidung. */
+const barred = (t) => [...(t.recurring ? ['drop', 'rest'] : []), ...(t.deferrals >= 2 ? ['tomorrow', 'later'] : [])];
+
+/**
+ * Vorschlag `aufgabe:fach` auf bekannte Aufgaben und erlaubte Fächer begrenzt, jede Aufgabe
+ * höchstens einmal. Ohne Vorschlag gilt das erste Fach; geht das nicht, bleibt sie offen.
+ */
 function sortSuggestion(raw, tasks, buckets) {
   const out = Object.fromEntries(buckets.map((b) => [b.id, []]));
-  const open = new Set(tasks.map((t) => t.id));
+  const open = new Map(tasks.map((t) => [t.id, barred(t)]));
   for (const s of Array.isArray(raw) ? raw : []) {
     const [id, bucket] = String(s).split(':');
-    if (!out[bucket] || !open.has(id) || (bucket === 'drop' && tasks.find((t) => t.id === id).recurring)) continue;
+    if (!out[bucket] || !open.has(id) || open.get(id).includes(bucket)) continue;
     out[bucket].push(id);
     open.delete(id);
   }
-  for (const id of open) out[buckets[0].id].push(id);
+  for (const [id, no] of open) if (!no.includes(buckets[0].id)) out[buckets[0].id].push(id);
   return out;
 }
 
@@ -85,7 +91,7 @@ function sortBlock(use, tasks, { id = use, question, reason, suggestion = [], op
   const hints = new Map((options ?? []).map((o) => [String(o?.id), line(o?.hint, 80)]));
   return {
     id, kind: 'sort', use, question, reason,
-    options: tasks.map((t) => ({ ...taskOption(t, hints.get(t.id)), ...(t.recurring ? { keep: true } : {}) })),
+    options: tasks.map((t) => ({ ...taskOption(t, hints.get(t.id)), barred: barred(t) })),
     buckets: BUCKETS[use],
     suggestion: sortSuggestion(suggestion, tasks, BUCKETS[use]),
   };
@@ -212,9 +218,15 @@ export function cleanAnswers(raw, blocks) {
   return out;
 }
 
-/** Antwort als lesbarer Text, für die Notiz und für die Auswertung durch Claude. */
-export function answerText(b, v) {
-  const name = (id) => b.options?.find((o) => o.id === id)?.text ?? id;
+/**
+ * Fremder oder von Claude geschriebener Text für eine Notiz: Termintitel kommen auch aus
+ * Einladungen. Ohne Links, Einbettungen, HTML und Code, damit die Notiz beim Öffnen nichts lädt.
+ */
+export const plain = (text) => line(text, 2000).replace(/[\\[\]<>`]/g, '\\$&');
+
+/** Antwort als lesbarer Text; `clean` für die Texte der Optionen, Selbstgeschriebenes bleibt. */
+export function answerText(b, v, clean = (t) => t) {
+  const name = (id) => clean(b.options?.find((o) => o.id === id)?.text ?? id);
   if (!v) return '';
   if (v.none) return 'keine';
   if (v.text) return v.text;

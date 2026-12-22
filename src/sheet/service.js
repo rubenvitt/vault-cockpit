@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ActionError } from '../cockpit/actions.js';
 import { addDays, localDate, zonedParts } from '../cockpit/week.js';
-import { answerText, cleanAnswers, cleanSheet, fallbackSheet, line, sheetSchema } from './blocks.js';
+import { answerText, cleanAnswers, cleanSheet, fallbackSheet, line, plain, sheetSchema } from './blocks.js';
 import { createApplier, H, planEntries } from './apply.js';
 import { sectionText } from './collect.js';
 import { createRequest, evaluateRequest, evaluationSchema } from './prompts.js';
@@ -158,7 +158,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         return;
       }
     }
-    const parts = [`### Fazit\n${sheet.evaluation.conclusion}`, ...(score === null ? [] : [`### Tages-Score\n**${score}/10** — ${sheet.evaluation.scoreReason}`])];
+    const parts = [`### Fazit\n${plain(sheet.evaluation.conclusion)}`, ...(score === null ? [] : [`### Tages-Score\n**${score}/10** — ${plain(sheet.evaluation.scoreReason)}`])];
     sheet.entries.push({ id: `evaluation-${sheet.entries.length + 1}`, kind: 'evaluation', title: 'Fazit in der Tagesnotiz', state: 'pending', error: null, text: parts.join('\n\n') });
   }
 

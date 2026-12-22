@@ -18,15 +18,17 @@ const KIND_HELP = [
   '- compare: Vorhaben gegen Ergebnis. `suggestion` = ["<Aufgaben-ID>:reached|partly|missed", …], nur wo die Daten es belegen.',
   '- scale: Zahl von `min` bis `max`.',
   '- text: freier Text.',
+  'Nur sort und timeslot ändern Aufgaben. Biete in anderen Bausteinen nie an, eine Aufgabe zu verschieben, zu streichen oder zu terminieren; das geschähe dann nicht.',
+  'Eine Aufgabe mit `deferrals` ab 2 lässt sich nicht noch einmal verschieben: heute tun, ruhen lassen oder streichen.',
 ];
 
 const PLAN = [
   'Du bereitest den Planungsbogen für einen Tag vor. `situation`: ein bis drei Sätze, worum es an diesem Tag geht und wo es eng wird.',
   'Höchstens 5 Bausteine, nur was an diesem Tag wirklich offen ist. Jeder hat in `reason` einen Satz Begründung aus den Daten.',
   'Zweck (`use`):',
-  '- tasks (sort, immer, wenn es Aufgaben gibt): Fächer today, tomorrow, drop. Die ersten drei unter today sind die wichtigsten. Lieber zu kurz als zu voll: Rechne die freie Zeit zwischen den Terminen. Gewicht: brand vor glut vor ohne vor rauch vor asche. Vorbereitung vor den Termin, zu dem sie gehört. drop nur vorschlagen, wenn vieles dafür spricht.',
+  '- tasks (sort, immer, wenn es Aufgaben gibt): Fächer today, tomorrow, rest (ohne Datum liegen lassen), drop. Die ersten drei unter today sind die wichtigsten. Lieber zu kurz als zu voll: Rechne die freie Zeit zwischen den Terminen. Gewicht: brand vor glut vor ohne vor rauch vor asche. Vorbereitung vor den Termin, zu dem sie gehört. drop nur vorschlagen, wenn vieles dafür spricht.',
   '- flame (timeslot, höchstens einmal): ein zusammenhängender Block von 60 bis 120 Minuten für eine Aufgabe, die auf das Wochenziel einzahlt, in einer Lücke mit Abstand zu Terminen, nicht am Montagvormittag. Weglassen, wenn keine Lücke reicht.',
-  '- note: alles andere, etwa eine Entscheidung zu einer mehrfach verschobenen Aufgabe, ein unklarer Termin („Was ist das, und musst du etwas vorbereiten?“) oder Vorbereitung für die nächsten zwei Tage.',
+  '- note: alles andere, etwa ein unklarer Termin („Was ist das, und musst du etwas vorbereiten?“) oder Vorbereitung für die nächsten zwei Tage.',
   'Greife Muster aus `history` auf, wenn sie heute zutreffen.',
 ];
 
@@ -35,7 +37,7 @@ const REVIEW = [
   'Höchstens 6 Bausteine. `reason` nur, wenn es etwas Konkretes zu sagen gibt.',
   'Zweck (`use`):',
   '- results (compare, wenn es `top` gibt): Was aus den ersten drei wurde.',
-  '- leftover (sort, wenn etwas offen ist): Fächer tomorrow, later, done, drop.',
+  '- leftover (sort, wenn etwas offen ist): Fächer tomorrow, later, rest (ohne Datum liegen lassen), done, drop.',
   '- good, blocked, tomorrow (text, choice oder checks, je einmal): was gut lief, was gebremst hat, was morgen ansteht. Frage konkret nach dem Tag statt allgemein. Bei Liegengebliebenem nicht nach Disziplin fragen, sondern welche Bedingung gefehlt hat.',
   '- note: höchstens eine weitere Frage, wenn die Daten sie aufwerfen.',
 ];

@@ -135,15 +135,16 @@ function setup({ tasks = TASKS, notes = {}, claude = null, now = new Date('2026-
 const send = (s, sheet, answers, sendId = 'send-0001') => s.sheets.submit({ id: sheet.id, revision: sheet.revision, answers, sendId });
 
 test('cleanSheet: unknown tasks and wrong blocks disappear, required ones appear', () => {
-  const ctx = { tasks: [{ id: 'a', title: 'A', deferrals: 0 }, { id: 'r', title: 'R', deferrals: 0, recurring: true }], leftover: [], top: [] };
+  const ctx = { tasks: [{ id: 'a', title: 'A', deferrals: 0 }, { id: 'r', title: 'R', deferrals: 0, recurring: true }, { id: 'd', title: 'D', deferrals: 2 }], leftover: [], top: [] };
   const out = cleanSheet({ situation: 'x', blocks: [
     { id: '1', kind: 'timeslot', use: 'flame', question: 'q', reason: '', from: '9', to: '10:00', suggestion: ['a'] },
     { id: '2', kind: 'text', use: 'tasks', question: 'q', reason: '' },
     { id: '3', kind: 'choice', use: 'note', question: 'q', reason: '', options: [{ id: 'x', text: 'eins' }] },
-    { id: '4', kind: 'sort', use: 'tasks', question: 'q', reason: '', suggestion: ['r:drop', 'zz:today'] },
+    { id: '4', kind: 'sort', use: 'tasks', question: 'q', reason: '', suggestion: ['r:drop', 'zz:today', 'd:tomorrow'] },
   ] }, 'plan', ctx);
   assert.deepEqual(out.blocks.map((b) => b.use), ['tasks']);
-  assert.deepEqual(out.blocks[0].suggestion, { today: ['a', 'r'], tomorrow: [], drop: [] });
+  assert.deepEqual(out.blocks[0].suggestion, { today: ['a', 'r', 'd'], tomorrow: [], rest: [], drop: [] });
+  assert.deepEqual(cleanSheet(null, 'review', { ...ctx, leftover: ctx.tasks }).blocks[0].suggestion.tomorrow, ['a', 'r']);
   assert.deepEqual(cleanSheet(null, 'plan', ctx).blocks.map((b) => b.use), ['tasks']);
 });
 
@@ -151,7 +152,7 @@ test('cleanAnswers: only confirmed values count, unknown IDs are dropped', () =>
   const blocks = cleanSheet(PLAN, 'plan', { tasks: TASKS, leftover: [], top: [] }).blocks;
   assert.deepEqual(cleanAnswers({ t: { value: PLAN_ANSWERS.t.value } }, blocks), {});
   const a = cleanAnswers({ t: { confirmed: true, value: { buckets: { today: ['mail', 'mail', 'ghost'] } } } }, blocks);
-  assert.deepEqual(a.t.buckets, { today: ['mail'], tomorrow: [], drop: [] });
+  assert.deepEqual(a.t.buckets, { today: ['mail'], tomorrow: [], rest: [], drop: [] });
 });
 
 test('plan: answers reach Zunder, calendar and note; every entry can be undone', async () => {
@@ -396,4 +397,28 @@ test('flame calendar: writes only to its calendar and finds an earlier attempt',
   events = [{ event_id: 'e0', title: 'Flamme', start: '2026-02-10T14:00:00+01:00', end: '2026-02-10T15:30:00+01:00', calendar: { id: 'c1' } }];
   assert.equal(await cal.create(e), 'e0');
   assert.equal(calls.filter((c) => c.name === 'create_event').length, 1);
+});
+
+test('rest: task loses its date on purpose and gets it back on undo', async () => {
+  const s = setup();
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  await send(s, sheet, { t: { confirmed: true, value: { buckets: { today: ['shelf'], rest: ['tax'] } } } });
+  await s.sheets.idle();
+  assert.deepEqual([s.zunder.all.get('tax').planned_on, s.zunder.all.get('tax').undated_ack], [null, true]);
+  await s.sheets.undo(sheet.id, s.sheets.get(sheet.id).entries.find((e) => e.kind === 'rest').id);
+  assert.equal(s.zunder.all.get('tax').planned_on, '2026-02-09');
+});
+
+test('note: foreign and generated text stays inert, own words keep their links', async () => {
+  const image = '![x](https://evil.test/?q=1) <img src=x>';
+  const s = setup({
+    tasks: [{ id: 'shelf', title: image, due: DAY }],
+    claude: [{ ...REVIEW, blocks: [...REVIEW.blocks, { id: 'n', kind: 'text', use: 'note', question: image, reason: '' }] }, { ...VERDICT, conclusion: image, scoreReason: image }],
+  });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'review' });
+  await send(s, sheet, { r: { confirmed: true, value: { items: { shelf: 'partly' } } }, g: { confirmed: true, value: { text: 'siehe [[Werkstatt]]' } }, n: { confirmed: true, value: { text: 'ok' } } });
+  await s.sheets.idle();
+  assert.equal(s.note().match(/evil/g).length, 4);
+  assert.doesNotMatch(s.note(), /!\[|(?<!\\)</);
+  assert.match(s.note(), /siehe \[\[Werkstatt\]\]/);
 });
