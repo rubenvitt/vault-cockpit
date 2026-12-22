@@ -877,12 +877,9 @@ a:active, a.pressed { opacity: .55; transition-duration: 0s; }
 .stapel-stand progress::-webkit-progress-bar { background: var(--line); }
 .stapel-stand progress::-webkit-progress-value { background: var(--accent); }
 .stapel-stand progress::-moz-progress-bar { background: var(--accent); }
-/* Abzeichen (src/lesen/ingest-page.js) und Menü „⋯“ rechts neben beiden Zeilen. Kein z-index am Rahmen:
-   Sonst läge das Abzeichen der nächsten Zeile über dem offenen Menü. */
+/* Abzeichen (src/lesen/ingest-page.js) rechts neben beiden Zeilen */
 .stapel-list .lesen-item-acts { grid-column: 2; grid-row: 1 / span 2; flex-wrap: nowrap; margin: 0; }
-.stapel-list .lesen-item-acts :is(a, button, summary) { position: relative; z-index: 1; }
-.stapel-mehr .menu-panel { gap: var(--s-2); }
-.stapel-mehr .menu-panel .meta { margin: 0; }
+.stapel-list .lesen-item-acts :is(a, button) { position: relative; z-index: 1; }
 @media (max-width: 700px) {
   /* Tippziele auf den Seiten der Spalte: Knöpfe und Auswahlen mindestens 40 px (`:where` hält die Regel schwach,
      größere Knöpfe wie die Entscheidung im Eingang bleiben). */
@@ -895,7 +892,7 @@ a:active, a.pressed { opacity: .55; transition-duration: 0s; }
   .stapel-zeit a.chip, .lesen-gruppe a.chip { flex: none; padding: 6px 11px; font-size: 14px; }
   .stapel-fill { flex-basis: 100%; max-width: none; }
   .stapel-karte { padding: var(--s-1) var(--s-4); }
-  /* Titel über die ganze Breite, darunter Metazeile und am Ende Abzeichen und Menü */
+  /* Titel über die ganze Breite, darunter Metazeile und am Ende das Abzeichen */
   .stapel-list .lesen-item { gap: 0 var(--s-2); padding: 10px var(--s-3) 6px; }
   .stapel-list .lesen-item:first-child { padding-top: 10px; }
   .stapel-list .lesen-item:last-child { padding-bottom: 6px; }
@@ -904,10 +901,6 @@ a:active, a.pressed { opacity: .55; transition-duration: 0s; }
   .stapel-list .lesen-item-acts { grid-row: 2; }
   /* Tippziele 40 px, ohne dass das Abzeichen größer aussieht */
   .stapel-list .lesen-item-acts :is(a, button)::after { content: ''; position: absolute; inset: -6px -2px; }
-  /* Das Menü rückt neben den Titel, damit die Metazeile Platz für Quelle und Abzeichen hat. */
-  .stapel-list .lesen-item:has(.stapel-mehr) .lesen-title { padding-right: 36px; }
-  .stapel-mehr { position: absolute; top: 2px; right: 0; }
-  .stapel-mehr .menu-button { width: 40px; height: 40px; }
 }
 
 /* --- Lesen: Eingang --- */
@@ -1207,7 +1200,6 @@ a.toast-action { display: inline-flex; align-items: center; text-decoration: non
 
 /* Abzeichen im Stapel und in der Leseansicht */
 .lesen-item-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); margin-top: var(--s-1); }
-.lesen-item-acts .lesen-ablegen { margin: 0; }
 .ingest-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 11px; border-radius: var(--r-full); border: 1px solid var(--line);
   font-size: var(--t-sm); font-weight: 600; text-decoration: none; white-space: nowrap; color: var(--text-2); background: var(--surface-2); }
 a.ingest-badge:hover { text-decoration: none; }
@@ -1530,13 +1522,12 @@ a.ingest-item-open:hover, a.ingest-item-open:focus-visible { color: var(--accent
 .wissen-form .wissen-check { display: inline-flex; align-items: center; gap: var(--s-1); min-height: 34px; font-size: var(--t-sm); }
 
 /* --- Lesen: Entscheiden nach dem Lesen und Ablegen (VCP-96) --- */
-/* Leseansicht: Fertig, weg · In den Vault (mit Volltext und Entwurf fürs Wiki) · Zurück; Eingang und Stapel: Im Vault ablegen */
+/* Leseansicht: Fertig, weg · Ingest entwerfen · Zurück; Eingang: Ingest */
 /* Über dem Text: links das Ingest-Abzeichen (Stand), rechts die Entscheidung, deutlich als Knöpfe */
 .lesen-decide { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2); }
 .lesen-decide > :is(.ingest-badge, .ingest-badge-form) { margin-right: auto; }
 .lesen-ende .lesen-decide { margin-left: auto; }
 .inbox-ablegen { margin-left: auto; }
-.lesen-ablegen { margin: 0; }
 @media (max-width: 700px) {
   /* Tippziele: Knöpfe und Abzeichen */
   .lesen-decide .btn, .lesen-decide .ingest-badge { min-height: 40px; }

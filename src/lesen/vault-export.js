@@ -280,7 +280,7 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
     const inner = renderHighlights(highlights, links);
     if (!found) return { ...create(doc, inner, { read: isRead, fullText }), doc: doc.id };
 
-    // Vorzeitig (Verknüpfen) oder ungelesen (Ablegen) angelegt: Lesestand nachtragen, nie zurücknehmen.
+    // Früher vorzeitig (Verknüpfen) oder ungelesen (Ablegen) angelegt: Lesestand nachtragen, nie zurücknehmen.
     const fm = index.getNote(found.path)?.frontmatter ?? {};
     const set = {};
     if (isRead && fm.lesestatus !== 'gelesen') set.lesestatus = 'gelesen';
@@ -366,7 +366,7 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
      * Lesestapel-Notiz schreiben (für „Verknüpfen“, VCP-73); ohne Notiz
      * `übersprungen`, anlegen darf sie nur der Ingest. `target` wie in Obsidian: Notizname oder
      * Pfad ohne `.md`, auch mit `#Abschnitt` oder `|Alias`. Liefert den Zustand
-     * wie `flush` (`geschrieben`, `aktuell`, `angelegt`, `übersprungen`) und
+     * wie `flush` (`geschrieben`, `aktuell`, `übersprungen`) und
      * `added` (stand der Link vorher noch nicht da);
      * Fehler des Editors (gleichzeitig geändert) wirft er.
      */

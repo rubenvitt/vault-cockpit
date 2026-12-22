@@ -1,5 +1,4 @@
 import { esc, assets } from '../web/layout.js';
-import { hidden } from '../web/render.js';
 import { readingPage } from './pages.js';
 import { NO_FEED } from './store.js';
 import { docJson, groupsJson, jsonReply } from './json.js';
@@ -8,9 +7,8 @@ import { ingestBadge } from './ingest-page.js';
 /**
  * Stapel nach Zeitfenster (VCP-72): `/lesen/stapel?zeit=15` füllt die Zeit
  * mit passenden Texten, ohne `zeit` steht der ganze Stapel da, sortiert nach
- * `?sort=passt|neu|kurz`. Links und je Eintrag „Ingest“ als
- * Formular (VCP-96), funktioniert ohne JavaScript. `?gruppe=` schränkt auf
- * eine Feed-Gruppe oder „ohne Feed“ ein (VCP-97), auch im Eingang.
+ * `?sort=passt|neu|kurz`. Nur Links und Formulare, funktioniert ohne
+ * JavaScript. `?gruppe=` schränkt auf eine Feed-Gruppe oder „ohne Feed“ ein (VCP-97), auch im Eingang.
  * `/api/lesen/stapel` liefert dieselbe Auswahl als JSON für die App.
  * Mit dem Ingest-Dienst trägt jeder Eintrag ein Abzeichen („Ingest bereit“,
  * „wird entworfen…“, „Ingest-Fehler“) oder den Knopf „Ingest entwerfen“
@@ -22,7 +20,7 @@ import { ingestBadge } from './ingest-page.js';
  * Aufbau der Seite: eine Werkzeugzeile (Zeitfenster links; rechts die Sortierung oder,
  * mit Zeitfenster, der Füllbalken), dann die Liste. Jeder Eintrag ist Titel
  * plus eine Metazeile, die ganze Zeile führt zur Leseansicht; das Abzeichen
- * steht rechts, „Ingest“ im Menü „⋯“ (`<details>`).
+ * steht rechts.
  */
 
 export const WINDOWS = [5, 15, 30, 60];

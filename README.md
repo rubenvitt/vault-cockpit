@@ -574,7 +574,8 @@ und dem ähnlichsten Abschnitt der Synthese im semantischen Index, mindestens
 wieder. **Als Beleg anhängen** schreibt nur in den generierten Bereich
 `aus-dem-lesestapel` unter „## Aus dem Lesestapel“ (legt die Überschrift
 notfalls am Ende an): je Beleg das Zitat, darunter `[[lesestapel-notiz#^hl-…]]`
-und die Quelle; die Lesestapel-Notiz entsteht dabei notfalls. Bestehende
+und die Quelle. Ohne Lesestapel-Notiz (der Text ist noch nicht per Ingest im
+Vault) kommt nur eine Meldung. Bestehende
 Einträge bleiben, „Rückgängig“ nimmt den Eintrag wieder heraus. Hat der Sync die
 Synthese gerade geändert, kommt eine Meldung und nichts wird geschrieben. Ohne
 Embeddings fehlt der Kasten. Auf `/wissen` zeigt **Passt zu meinem Lesen** nur
@@ -695,7 +696,7 @@ er holt nur, was fehlt oder älter als einen Tag ist, und löscht, was nicht meh
 auf der Liste steht. Wer einen gespeicherten Artikel mit Netz öffnet, frischt ihn
 auf. Eine Synthese zeigt auch Titel und Pfade verlinkter oder ähnlicher Notizen
 (wie online), deren Inhalt nicht. Ohne Netz gehen in der Leseansicht
-**Fortschritt und die Entscheidungen** (Fertig, weg · In den Vault) in denselben Puffer wie die
+**Fortschritt und die Entscheidungen** (Fertig, weg · Ingest entwerfen) in denselben Puffer wie die
 Schnelleingabe, auch im Funkloch, wenn das Gerät sich für online hält und erst
 das Senden scheitert. Auf einer
 gespeicherten Seite zeigen Stapel und Seitenleiste nur Artikel, die selbst
@@ -720,8 +721,8 @@ gelten ab dem Tag des Erfassens, nicht ab dem Nachsenden. Alle diese Aktionen
 senden einen festen Zielzustand, ein doppeltes Senden ändert nichts; ein
 zweites Ablegen derselben Notiz meldet „liegt schon in …“. Was sich inzwischen
 geändert hat (etwa schon anderswo entschieden), lehnt der Server ab, und der
-Eintrag bleibt mit Grund in der Liste. Text anhängen, Flammen und „Im Vault
-ablegen“ brauchen weiter Netz.
+Eintrag bleibt mit Grund in der Liste. Text anhängen, Flammen und „Ingest“
+im Eingang brauchen weiter Netz.
 
 Nach einem Deploy bringt `/sw.js` eine neue Cache-Version mit (Inhalts-Hash der
 App-Hülle) und räumt die alte weg. Gespeicherte Leseansichten (`/lesen/doc`)
@@ -789,8 +790,8 @@ der Leiste unten ihren Platz.
 
 **Weiter** (`/lesen/weiter`, `src/lesen/weiter.js`) zeigt, wo jeder Text im Ablauf
 steht und was als Nächstes geht. Der Ablauf: gespeichert → gelesen →
-Ingest-Entwurf → im Wiki → eingepflanzt; statt Ingest gehen nach dem Lesen auch
-„Nur in den Vault“ und „Fertig, weg“. **Gelesen** heißt: zu Ende gelesen, mit
+Ingest-Entwurf → im Wiki → eingepflanzt; statt Ingest geht nach dem Lesen auch
+„Fertig, weg“. **Gelesen** heißt: zu Ende gelesen, mit
 Lesedatum oder früher in einer Folge gehört (`heard_at`, `isRead` in
 `src/lesen/stack.js`). Solche Texte
 verlassen die Leselisten (Stapel, Offline-Cache,
@@ -804,7 +805,7 @@ den Eingang sichten, dann vom Stapel lesen. Darunter als ruhige
 Zeilen (Titel, eine Metazeile, rechts die passende Aktion) die
 Texte je Stufe, jeder in genau einer: **Prüfen** (Entwurf bereit; dieselben
 Zeilen wie in der Ingest-Übersicht, mit Link „Alle Entwürfe“), **Entscheiden** (gelesen; Knöpfe
-„Ins Wiki: entwerfen“, „Nur in den Vault“ mit Volltext, „Fertig, weg“; dazu „Alle
+„Ins Wiki: entwerfen“, „Fertig, weg“; dazu „Alle
 n entwerfen lassen“, `POST /aktion/lesen/weiter/entwerfen`, auch für verworfene
 Entwürfe), **Fehler** (Entwurf oder Einpflanzen, mit „Erneut …“), **Weiterlesen**
 (angefangen) und **Läuft** (live über das Ingest-Skript). Der Abschnitt sagt, wo
@@ -875,7 +876,7 @@ Der **Stapel** (`/lesen/stapel`) hat eine Werkzeugzeile: links das Zeitfenster
 (Alle · 5 · 15 · 30 · 60 Min.), rechts die Sortierung oder, mit Zeitfenster, der
 Füllbalken („12 von 15 Min.“). Jeder Eintrag ist Titel plus eine Metazeile, die ganze Zeile führt zum
 Text; Angefangenes zeigt den Stand als dünnen Balken mit Prozent. Rechts steht das
-Ingest-Abzeichen, „Im Vault ablegen“ im Menü „⋯“. Eingang, Stapel
+Ingest-Abzeichen. Eingang, Stapel
 und Feeds stehen am Desktop in einer ruhigen Spalte (880 px) statt
 über die volle Seitenbreite.
 
@@ -950,15 +951,15 @@ Bereite Entwürfe stehen überall ältester zuerst (nach Entwurfszeit, wie eine
 Warteschlange): in der Übersicht, auf der Prüfseite („1 von N“, J/K), unter
 „Weiter“ → Prüfen („Ersten prüfen“) und in der App-JSON.
 Darunter leise **Neu entwerfen**, **Ohne Wiki erledigen** (gelesen, weg, mit
-Rückgängig) und **Entwurf verwerfen** (der Text bleibt auf dem Stapel). Ohne
+Rückgängig) und **Entwurf verwerfen** (der Text bleibt auf dem Stapel oder kommt dorthin zurück). Ohne
 JavaScript ist alles ein Formular; mit `/static/lesen-ingest.js` gibt es
 „alle/keine“ je Gruppe, Tasten (J/K nächster/voriger Entwurf, Leertaste = Häkchen,
 Enter zweimal = übernehmen, E = ohne Wiki erledigen) und den Live-Stand über
 `/lesen/ingest/stand`. Im Stapel trägt jeder Text ein Abzeichen („Ingest
 bereit“, „wird entworfen…“, „Ingest-Fehler“) oder den Knopf **Ingest
 entwerfen**. Die Leseansicht zeigt nur das Abzeichen (**Ingest prüfen**); dort
-entwirft **Ingest entwerfen** (V) nach dem Lesen. **Ohne Wiki erledigen** lässt einen
-schon archivierten Text (etwa nach V) archiviert, statt ihn auf „Weg“ zu setzen.
+entwirft **Ingest entwerfen** (V) nach dem Lesen. **Ohne Wiki erledigen** setzt den
+Text auf „Weg“; hat er schon eine Notiz im Vault, bleibt sein Status.
 Was Claude schreibt, gilt als Fremdtext: maskiert, Markdown nur über den
 Vorschau-Renderer des Cockpits. Für die App: `/api/lesen/ingest` und
 `/api/lesen/ingest/doc?id=…` (ohne Dienst `enabled: false`), `ingest` je Eintrag
@@ -973,20 +974,18 @@ Abhängigkeiten für den Lesetext: `@mozilla/readability` und `linkedom` (reines
 feste Versionen).
 
 **Nach dem Lesen entscheiden** (VCP-96): In der Leseansicht steht
-**Fertig, weg** (Taste E) neben **Ingest entwerfen** (Taste V; ohne
-Ingest-Dienst heißt der Knopf **In den Vault**). V schickt
-`volltext=1` und `wiki=1`: Notiz mit Volltext, Text archiviert, danach reiht das
-Cockpit einen Ingest-Entwurf ein (die Notiz bekommt dann kein `ingest: offen`).
+**Fertig, weg** (Taste E) neben **Ingest entwerfen** (Taste V, nur mit
+Ingest-Dienst). In den Vault kommt Gelesenes nur per Ingest: V archiviert den Text
+und reiht einen Ingest-Entwurf ein, die Notiz entsteht erst mit „Ins Wiki
+übernehmen“. Bis dahin steht der Text unter „Weiter“ (Läuft, Prüfen oder Fehler).
 Ein schon bereiter Entwurf (etwa aus dem Nachtlauf) bleibt, außer eine gespeicherte Markierung ist
 jünger als er, dann wird neu entworfen; Übernommenes
-bleibt. Kann das Cockpit nicht entwerfen (kein Dienst, Claude nicht da), steht
-`ingest: offen` für den Skill in der Notiz und die Meldung sagt es. In der
+bleibt. Kann das Cockpit nicht entwerfen (kein Dienst, Claude nicht da), kommt eine
+Meldung und der Status bleibt, wie er ist. Die Felder `volltext` und `wiki` älterer
+App-Versionen ändern daran nichts. In der
 iOS-App macht „Ingest entwerfen“ dasselbe; danach bleibt die Leiste „Wiki“ mit dem
 Stand stehen, und ist der Entwurf fertig, öffnet sich die Prüfansicht von selbst (einmal,
-nur solange die Leseansicht zu sehen ist). „Nur in den Vault, ohne Wiki“ steht im Menü
-„Aktionen“. Ohne `wiki` (etwa **Nur in den Vault** unter „Weiter“ oder ältere
-App-Versionen) bleibt es bei der Notiz, und wer `volltext` nicht mitschickt,
-bekommt wie bisher keinen. „Fertig, weg“ setzt den Status `weg` mit
+nur solange die Leseansicht zu sehen ist). „Fertig, weg“ setzt den Status `weg` mit
 Lesedatum (`read_at`) und schreibt nichts in den Vault; eine schon vorhandene
 Notiz bleibt unangetastet. Aus der Leseansicht schließt „Fertig, weg“ den
 Artikel: Im Web geht es zurück in den Eingang (lag er dort) oder auf den
@@ -995,22 +994,17 @@ kommt mit. „Weg“ im Eingang hat kein Lesedatum, das Aufräumen
 unterscheidet beides: Stündlich löscht das Cockpit Texte, die seit mehr als
 **Verworfenes löschen nach Tagen** (Einstellungen → Lesestapel, Standard 30,
 0 = nie) ohne Lesedatum auf „Weg“ stehen; früher Gehörtes und Texte mit Markierungen
-bleiben, Feed-Einträge kommen danach nicht wieder. „In den Vault“ legt die Lesestapel-Notiz an oder
-frischt sie auf, auch ohne Markierungen, mit `lesestatus: gelesen`, `gelesen:`
-und der Kurzfassung; mit `volltext` kommt der Artikel als Markdown in einen
-eigenen generierten Bereich unter „## Text“ (vor „## Eigene Gedanken“) und,
-wenn das Cockpit nicht selbst entwirft, `ingest: offen` ins Frontmatter. Der Text ist dann archiviert (`archiv`). Im
-Eingang (Knopf, Taste A) und auf dem Stapel (je Eintrag im Menü „⋯“) gibt es
-**Im Vault ablegen**: Notiz immer mit Volltext, `lesestatus: ungelesen` und
-ohne `gelesen:`; der Text bekommt den Status `abgelegt` und verlässt Eingang
-und Stapel. Wer ihn später doch liest und „In den
-Vault“ wählt, bekommt `lesestatus: gelesen` und `gelesen:` nachgetragen, der
-Volltext bleibt, wie er ist. Notizen von vor VCP-96 ohne Kurzfassung bekommen
-sie bei „In den Vault“ und „Im Vault ablegen“ nachgetragen (VCP-98), als eigenen
-generierten Bereich `kurzfassung` vor „## Markierungen“, nie in den Text
-darüber. Liegt die Notiz inzwischen in einem vertraulichen oder importierten
+bleiben, Feed-Einträge kommen danach nicht wieder. Im Eingang gibt es
+für Ungelesenes **Ingest** (Knopf, Taste A, `POST /aktion/lesen/ablegen`): Der Text
+bekommt den Status `abgelegt`, verlässt Eingang und Stapel, und Claude entwirft.
+Das Übernehmen legt die Lesestapel-Notiz an oder frischt sie auf, auch ohne
+Markierungen, mit `lesestatus: gelesen`, `gelesen:`, der Kurzfassung und dem Artikel
+als Markdown in einem eigenen generierten Bereich unter „## Text“ (vor „## Eigene
+Gedanken“). Notizen von vor VCP-96 ohne Kurzfassung bekommen sie dabei nachgetragen
+(VCP-98), als eigenen generierten Bereich `kurzfassung` vor „## Markierungen“, nie in
+den Text darüber. Liegt die Notiz inzwischen in einem vertraulichen oder importierten
 Ordner, schreibt das Cockpit nichts, meldet das und lässt den Status, wie er
-ist (vorher stand der Text dann still im Archiv). Alle drei lassen sich rückgängig machen (Status
+ist. Alle drei lassen sich rückgängig machen (Status
 zurück, im Eingang auch mit Z); eine schon geschriebene Notiz bleibt dabei
 stehen. Ohne Netz gehen die Entscheidungen der Leseansicht in den Puffer und
 später raus. Das HTML → Markdown macht `htmlToMarkdown` in
@@ -1019,26 +1013,22 @@ später raus. Das HTML → Markdown macht `htmlToMarkdown` in
 Links, Hervorhebungen und einfache Tabellen; Zeichen, die in Markdown oder
 Obsidian etwas auslösen würden (`#`, `[[`, `$`, `==`, `%%` …), sind maskiert.
 
-**Markierungen im Vault** (VCP-75): Der Vault bleibt Quelle der Wahrheit. Wird
-ein Text mit Markierungen archiviert, legt das Cockpit über den Editor eine
-Notiz an, Standard `raw/YYYY-MM-DD_<slug>.md` (Ordner änderbar unter
-**Einstellungen → Lesestapel**, ein dort gesetzter gilt weiter). Entschieden
-mit VCP-96: Fortschritt 1 allein legt keine Notiz mehr an, das entscheidet
-„In den Vault“; Archivieren mit Markierungen legt weiterhin eine an. `raw/`
-und der Dateiname folgen den Rohquellen des Wikis: Der Skill `wiki-ingest` holt
-die Notiz von dort, statt die Adresse noch einmal abzurufen. Das Datum ist der
+**Markierungen im Vault** (VCP-75): Der Vault bleibt Quelle der Wahrheit. Die
+Notiz zu einem Text legt nur der Ingest an (beim Übernehmen, über den Editor),
+Standard `raw/YYYY-MM-DD_<slug>.md` (Ordner änderbar unter
+**Einstellungen → Lesestapel**, ein dort gesetzter gilt weiter). Archivieren oder
+Fortschritt 1 legen keine an, auch nicht mit Markierungen. `raw/`
+und der Dateiname folgen den Rohquellen des Wikis. Das Datum ist der
 Tag des Speicherns in der eingestellten Zeitzone (wie `gespeichert`), bei
 gleichem Namen kommt eine Kurz-ID dazu. Notizen von früher (etwa in
 `30-ressourcen/lesestapel/`) bleiben, wo sie sind. Ihr Frontmatter hat
 `type: lesestapel`, `lesestapel_id`, `quelle`, `url`, `gespeichert`,
 `lesestatus` (`gelesen`/`ungelesen`), `gelesen` und `themen`, dazu:
 
-- `ingest: offen`, sobald die Notiz den Volltext bekommt (beim Anlegen oder
-  nachgetragen), aber nur, wenn das Feld fehlt. Der Skill setzt danach ein
-  Datum; das Cockpit überschreibt es nie und setzt es nie zurück. Ein
-  ingestierter Text gilt als gelesen. Der Ingest des Cockpits setzt `offen`
-  nicht (sonst holte der Skill den Text nach einem Abbruch ein zweites Mal),
-  sondern am Ende gleich das Datum.
+- `ingest: YYYY-MM-DD`, der Tag des Ingests, gesetzt am Ende des Übernehmens.
+  Ältere Notizen können noch `ingest: offen` tragen (für den Skill
+  `wiki-ingest`); neue bekommen es nicht. Entwirft das Cockpit zu so einer Notiz,
+  nimmt es `offen` zurück und setzt es beim Verwerfen wieder.
 - `gehoert: YYYY-MM-DD`, der Tag, an dem der Text zuletzt gehört wurde
   (`heard_at` im Lesestapel): beim Anlegen, wenn er schon gehört war.
 
@@ -1350,10 +1340,10 @@ Lesestapel-Notiz des Textes fehlt, vertrauliche und ausgeschlossene Notizen auch
 `[[Ziel#Abschnitt]]` in die Zeile „Verknüpft:“ unter der Markierung in ihrer
 Lesestapel-Notiz, nie in die Zielnotiz; zu einer Auswahl gibt es nur die Treffer. Ist
 das Ziel eine Markierung, verweist der Link auf deren Block
-(`[[anderer-text#^hl-…]]`) und das Cockpit legt die Notiz zum anderen Text an,
-falls es sie noch nicht gibt. Schon Verknüpftes steht als „Schon verknüpft“ da.
+(`[[anderer-text#^hl-…]]`). Beide Texte brauchen dafür ihre Lesestapel-Notiz; fehlt
+eine (noch kein Ingest), meldet das Cockpit das und schreibt nichts. Schon Verknüpftes steht als „Schon verknüpft“ da.
 Rückgängig in der Meldung nimmt den Link wieder heraus
-(`POST /aktion/lesen/verbinden/loesen`); eine dafür angelegte Notiz bleibt.
+(`POST /aktion/lesen/verbinden/loesen`).
 Ohne Embedder oder wenn Ollama nicht antwortet, sucht es mit Hinweis nur im
 Volltext (dann auch in den Lesestapel-Notizen). Als JSON:
 `GET /api/lesen/verbindungen?markierung=<id>` oder `?doc=<id>&text=<Auswahl>`
@@ -1369,7 +1359,7 @@ pausieren, „direkt auf den Stapel“ statt in den Eingang, **Nur lesen**, ein 
 (Standard 30 Minuten, 5 bis 1440). **Nur lesen** (auch für eine ganze Gruppe
 oder per Auswahl für viele Feeds) ist für Quellen, die man liest und dann
 vergisst: Ihre Einträge bekommen keinen Ingest (weder Knopf noch Nachtlauf noch
-„Alle entwerfen“), kein „In den Vault“ und kein „Im Vault ablegen“; nach dem
+„Alle entwerfen“) und kommen damit nie in den Vault; nach dem
 Lesen ist „Fertig, weg“ der Hauptknopf, unter „Wie weiter?“ der einzige. Die
 Einstellung gilt sofort auch für schon geholte Einträge, solange der Feed
 besteht. Ein Hintergrundlauf sieht jede Minute nach,
@@ -1408,7 +1398,8 @@ Host und nie von https zurück auf http.
 Texte aus dem Stapel kommen auf Wunsch ins Mycel-Wiki (`wiki/`), nach den
 Konventionen der Skills `wiki` und `wiki-ingest`. Nichts landet ohne Bestätigung
 im Wiki: Claude schreibt nur einen **Entwurf**, den man unter **Lesen → Ingest**
-prüft und abhakt. Bis dahin bleibt der Text im Stapel.
+prüft und abhakt. Bis dahin steht auch nichts vom Text im Vault: Übernehmen ist
+der einzige Weg, auf dem eine neue Lesestapel-Notiz entsteht.
 
 **Entwerfen** (`src/lesen/ingest.js`), per Knopf je Text, für den ganzen Stapel
 oder nachts: Claude bekommt den Volltext als Markdown (gekürzt auf 60 000 Zeichen),
@@ -1457,7 +1448,7 @@ die Prüfansicht nennt den Abbruch (steht die Source-Page schon, sind ihre Felde
 dann fest), und der nächste Versuch setzt dort fort, ohne etwas doppelt zu schreiben:
 
 1. **Rohquelle**: die Lesestapel-Notiz über den Exporter, mit Volltext und
-   `lesestatus: gelesen` (wie „In den Vault“ mit Volltext, aber ohne `ingest: offen`).
+   `lesestatus: gelesen` (ohne `ingest: offen`).
 2. **Source-Page** `wiki/sources/<slug>.md` (gibt es den Dateinamen schon irgendwo
    im Vault, auch vertraulich, mit angehängter Kurz-ID; liegt am gemerkten Pfad
    nach einem Abbruch inzwischen eine fremde Seite, ebenso): `type: source`, `title`, `summary`, `created`, `updated`,
@@ -1549,8 +1540,10 @@ Obsidian Sync überträgt `.claude/` nicht; das Cockpit liest den Skill deshalb 
 seinem eigenen Code.
 
 Verwerfen löscht nur den Entwurf, der Text bleibt im Stapel und wird nachts nicht
-noch einmal entworfen; „ohne Wiki erledigen“ setzt ihn dazu auf „weg“ mit
-Lesedatum. Ist Übernehmen angefangen, gehen weder Verwerfen noch ein neuer
+noch einmal entworfen. Hat er ihn für den Entwurf verlassen (V oder „Ingest“ im
+Eingang), kommt er auf den Stapel zurück; „ohne Wiki erledigen“ setzt ihn auf „weg“
+mit Lesedatum, Rückgängig legt ihn wieder auf den Stapel (oder in den Eingang, wenn
+er dort lag). Hat er schon eine Notiz im Vault, bleibt der Status. Ist Übernehmen angefangen, gehen weder Verwerfen noch ein neuer
 Entwurf (409, erst fortsetzen); Übernommenes wird nie neu entworfen.
 
 **Nachtlauf**: Alle 10 Minuten sieht der Dienst nach, ob es in der Zeitzone der

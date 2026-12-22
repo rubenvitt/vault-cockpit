@@ -121,7 +121,7 @@
   }
 
   // Entscheidungen ohne Netz (Fertig, weg · Ingest entwerfen · Zurück auf den Stapel): in den Puffer, der Server
-  // schreibt die Notiz beim Nachsenden. Die Knöpfe bleiben, wie sie sind; die Meldung sagt, dass es wartet.
+  // entwirft beim Nachsenden. Die Knöpfe bleiben, wie sie sind; die Meldung sagt, dass es wartet.
   const decision = (form) => buffer(form.getAttribute('action'), Object.fromEntries(new FormData(form)));
   document.addEventListener(
     'submit',

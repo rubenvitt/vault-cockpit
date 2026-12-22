@@ -23,8 +23,8 @@ import { NOTE_TYPE, SECTION, blockId, parseLinks } from './vault-export.js';
  *
  * „Verknüpfen“ schreibt nur einen Wikilink unter die Markierung in ihre
  * Lesestapel-Notiz (`exporter.addLink`), nie in die Zielnotiz. Ist das Ziel
- * eine Markierung, deren Text noch keine Notiz hat, legt es die an, damit der
- * Link nicht ins Leere zeigt.
+ * eine Markierung, deren Text noch keine Notiz hat, lehnt es ab: Notizen legt
+ * nur der Ingest an, und der Link zeigte ins Leere.
  *
  * - `GET /api/lesen/verbindungen?markierung=<id>` oder `?doc=<id>&text=<Auswahl>`:
  *   JSON `{ highlightId, docId, source, problem, highlights, notes, linked }`, siehe `find`.
@@ -33,7 +33,7 @@ import { NOTE_TYPE, SECTION, blockId, parseLinks } from './vault-export.js';
  *   Zu einer Auswahl ohne Markierung gibt es nur die Treffer. Ein neuer Link kommt mit Rückgängig.
  * - `POST /aktion/lesen/verbinden/loesen`: `markierung`, `ziel` (der Wikilink
  *   ohne Klammern, wie ihn `verbinden` geliefert hat); nimmt ihn wieder heraus
- *   (VCP-85). Eine dafür angelegte Notiz bleibt.
+ *   (VCP-85).
  */
 
 /** Typen nach der Vault-Konvention, am echten Vault geprüft (VCP-84): `wiki/concepts` hat `type: concept`, `wiki/synthesis` hat `type: synthesis`. */
@@ -194,7 +194,7 @@ export function createConnections({ store, index, semantic = null, policy, expor
       if (toHighlight) {
         const o = store.getHighlight(toHighlight);
         if (!o || o.id === h.id) throw new ActionError('Diese Markierung gibt es nicht', 404);
-        // Ohne Notiz zum anderen Text zeigte der Link ins Leere; also anlegen.
+        // Ohne Notiz zum anderen Text zeigte der Link ins Leere; anlegen darf sie nur der Ingest.
         const r = exporter.ensureNote(o.doc_id);
         if (!r.path || r.state === 'übersprungen' || !listed(r.path)) throw new ActionError(r.reason ?? 'Zu dieser Markierung gibt es keine Notiz im Vault, die Laterne verlinken darf', 409);
         target = `${linkName(r.path)}#^${blockId(o.id)}`;
