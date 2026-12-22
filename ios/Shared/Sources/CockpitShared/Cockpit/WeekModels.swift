@@ -38,7 +38,7 @@ public struct SectionError: Decodable, Equatable, Sendable {
 }
 
 /// Inhalt, der neben `ok` steht statt unter `data` (Big Rocks mit `partial`, Termine mit
-/// `errors`, Rückblick und Planung auf oberster Ebene).
+/// `errors`).
 public protocol SectionBody: Decodable {}
 
 extension SectionState: Decodable where Value: Decodable {
@@ -116,9 +116,9 @@ public enum PhoenixRole {
     public static let step = "feuer_schritt"
 }
 
-/// Aufgabe aus Zunder, wie Wochenansicht, Rückblick und Planung sie liefern (`make` in
+/// Aufgabe aus Zunder, wie `/api/woche` sie liefert (`make` in
 /// src/cockpit/data.js). Je nach Liste kommen Felder dazu: Flammen mit `startedAt`, `endedAt`,
-/// `minutes`, „Aufgaben“ mit `overdue`, Planung mit `planned`.
+/// `minutes`, „Aufgaben“ mit `overdue`.
 public struct ZunderTask: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
     public var ref: String?
@@ -142,10 +142,8 @@ public struct ZunderTask: Decodable, Equatable, Identifiable, Sendable {
     /// Gemessene Minuten einer beendeten Flamme.
     public var minutes: Int?
     public var overdue: Bool
-    /// Planung: warum die Aufgabe in der Woche steht (`flamme`, `feuer_schritt`, `faellig`).
-    public var planned: String?
 
-    public init(id: String, ref: String? = nil, title: String, status: TaskStatus = .open, due: String? = nil, area: String = "Ohne Bereich", project: String? = nil, phoenix: String? = nil, fire: String? = nil, running: Bool = false, url: String? = nil, startedAt: String? = nil, endedAt: String? = nil, minutes: Int? = nil, overdue: Bool = false, planned: String? = nil) {
+    public init(id: String, ref: String? = nil, title: String, status: TaskStatus = .open, due: String? = nil, area: String = "Ohne Bereich", project: String? = nil, phoenix: String? = nil, fire: String? = nil, running: Bool = false, url: String? = nil, startedAt: String? = nil, endedAt: String? = nil, minutes: Int? = nil, overdue: Bool = false) {
         self.id = id
         self.ref = ref
         self.title = title
@@ -161,11 +159,10 @@ public struct ZunderTask: Decodable, Equatable, Identifiable, Sendable {
         self.endedAt = endedAt
         self.minutes = minutes
         self.overdue = overdue
-        self.planned = planned
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, ref, title, status, due, area, project, phoenix, fire, running, url, startedAt, endedAt, minutes, overdue, planned
+        case id, ref, title, status, due, area, project, phoenix, fire, running, url, startedAt, endedAt, minutes, overdue
     }
 
     public init(from decoder: Decoder) throws {
@@ -185,7 +182,6 @@ public struct ZunderTask: Decodable, Equatable, Identifiable, Sendable {
         endedAt = try c.decodeIfPresent(String.self, forKey: .endedAt)
         minutes = try c.decodeIfPresent(Int.self, forKey: .minutes)
         overdue = try c.decodeIfPresent(Bool.self, forKey: .overdue) ?? false
-        planned = try c.decodeIfPresent(String.self, forKey: .planned)
     }
 
     public var link: URL? { url.flatMap(URL.init(string:)) }
@@ -212,12 +208,10 @@ public struct WeekInfo: Decodable, Equatable, Sendable {
     public let prev: String
     public let next: String
     public let current: Bool
-    /// Woche ist vorbei (Rückblick liefert das nicht, dann false).
+    /// Woche ist vorbei.
     public let past: Bool
-    /// Nur Planung: die sieben Tage mit `today`.
-    public let days: [WeekDay]
 
-    enum CodingKeys: String, CodingKey { case id, year, week, monday, sunday, prev, next, current, past, days }
+    enum CodingKeys: String, CodingKey { case id, year, week, monday, sunday, prev, next, current, past }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -230,19 +224,10 @@ public struct WeekInfo: Decodable, Equatable, Sendable {
         next = try c.decode(String.self, forKey: .next)
         current = try c.decodeIfPresent(Bool.self, forKey: .current) ?? false
         past = try c.decodeIfPresent(Bool.self, forKey: .past) ?? false
-        days = try c.decodeIfPresent([WeekDay].self, forKey: .days) ?? []
     }
 
     /// „KW 42“
     public var label: String { "KW \(week)" }
-}
-
-public struct WeekDay: Decodable, Equatable, Identifiable, Sendable {
-    public let date: String
-    /// „Mo 12.10.“
-    public let label: String
-    public let today: Bool
-    public var id: String { date }
 }
 
 /// Feuer-Notiz der Woche (src/cockpit/feuer.js).
@@ -267,32 +252,6 @@ public struct RockGroup: Decodable, Equatable, Identifiable, Sendable {
     public var allDone: Bool { !tasks.isEmpty && done == tasks.count }
     /// Zählt neu, wie `recount` in cockpit.js nach dem Abhaken.
     public mutating func recount() { done = tasks.filter(\.isDone).count }
-
-    /// Aufgaben mit den Phönix-Schritten der Woche `week` zuerst, sonst in der Reihenfolge des
-    /// Servers (`rockGroup` in render.js, VCP-145).
-    public func stepsFirst(week: String) -> [ZunderTask] {
-        let steps = tasks.filter { $0.isStep(of: week) }
-        return steps + tasks.filter { !$0.isStep(of: week) }
-    }
-}
-
-extension ZunderTask {
-    /// Bewusst gewählter Phönix-Schritt der Woche `week` (nicht bloß fällig).
-    public func isStep(of week: String) -> Bool {
-        !week.isEmpty && stepWeek == week
-    }
-}
-
-/// Lange Listen der Woche (Aufgaben, Inbox) zeigen die ersten Einträge sofort, der Rest steckt
-/// hinter „N weitere“ (`capped` in render.js). Ein einzelner Überhang bleibt sichtbar: „1 weitere“
-/// wäre so hoch wie der Eintrag selbst.
-public enum ShortList {
-    public static let shown = 5
-
-    public static func split<T>(_ items: [T], shown: Int = ShortList.shown) -> (head: [T], rest: [T]) {
-        let cut = items.count > shown + 1 ? shown : items.count
-        return (Array(items.prefix(cut)), Array(items.dropFirst(cut)))
-    }
 }
 
 /// Big Rocks: `partial`, wenn nur eine der beiden Zunder-Abfragen geantwortet hat.
@@ -352,19 +311,6 @@ public struct WeekCalendar: SectionBody, Equatable, Sendable {
 
     /// Stelle von heute; Tage davor sind vorbei (nur in der laufenden Woche).
     public var todayIndex: Int? { days.firstIndex(where: \.today) }
-
-    /// Tag vor heute: tritt zurück und zeigt nur die Zahl seiner Termine.
-    public func isPast(_ day: CalendarDay) -> Bool {
-        guard let today = todayIndex, let index = days.firstIndex(where: { $0.date == day.date }) else { return false }
-        return index < today
-    }
-
-    /// Hinweis neben „Termine“: „heute 2 Termine“, „heute frei“; nil, wenn heute nicht in der Woche liegt.
-    public var todayHint: String? {
-        guard let today = todayIndex else { return nil }
-        let count = days[today].events.count
-        return count > 0 ? "heute \(CockpitFormat.events(count))" : "heute frei"
-    }
 }
 
 /// Notiz im Inbox-Ordner des Vaults.
@@ -469,16 +415,18 @@ public struct WeekModel: Decodable, Equatable, Sendable {
         return WeekCapabilities(actions: can.actions, notes: can.actions && can.notes, plan: can.actions && can.plan)
     }
 
-    /// „Heute“ (VCP-54, `heuteSection` in render.js): Big Rocks, die heute fällig sind (auch
-    /// schon erledigte) oder seit Wochenbeginn überfällig und noch offen; leer außerhalb der
-    /// laufenden Woche.
+    /// Was heute zählt, für „Heute“ ohne Tagesbogen: Flammen und Big Rocks, die heute fällig (auch
+    /// schon erledigt) oder seit Wochenbeginn überfällig und noch offen sind, danach, was in Arbeit
+    /// oder länger überfällig ist; leer außerhalb der laufenden Woche.
     public var todayTasks: [ZunderTask] {
-        guard week.current, let groups = rocks.value?.groups else { return [] }
+        guard week.current else { return [] }
         let tz = timeZone
-        return groups.flatMap(\.tasks).filter { task in
+        let due = ((flames.value ?? []) + (rocks.value?.groups.flatMap(\.tasks) ?? [])).filter { task in
             guard task.status != .dropped, let due = task.due, let day = CockpitFormat.localDay(due, timeZone: tz) else { return false }
             return day == today || (day >= week.monday && day < today && !task.isDone)
         }
+        var seen: Set<String> = []
+        return (due + (tasks.value ?? [])).filter { seen.insert($0.id).inserted }
     }
 
     /// Termine von heute; nil, wenn heute nicht in der Woche liegt oder der Kalender fehlt.

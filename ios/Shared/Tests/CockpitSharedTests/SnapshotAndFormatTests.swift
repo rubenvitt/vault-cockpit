@@ -54,40 +54,12 @@ final class CockpitFormatTests: XCTestCase {
         XCTAssertEqual(CockpitFormat.dueLabel("kaputt", timeZone: berlin), "")
     }
 
-    func testDueTag() {
-        func tag(_ due: String?, _ status: TaskStatus = .open, overdue: Bool = false, today: String? = "2026-10-14") -> DueTag? {
-            CockpitFormat.dueTag(ZunderTask(id: "x", title: "X", status: status, due: due, overdue: overdue), today: today, timeZone: berlin)
-        }
-        XCTAssertNil(tag(nil))
-        XCTAssertEqual(tag("2026-10-14"), DueTag(text: "Heute", label: "Mi 14.10.", tone: .today))
-        XCTAssertEqual(tag("2026-10-15T07:30:00Z"), DueTag(text: "Morgen 09:30", label: "Do 15.10. 09:30", tone: .plain))
-        XCTAssertEqual(tag("2026-10-16")?.text, "Fr 16.10.")
-        XCTAssertEqual(tag("2026-10-12")?.tone, .overdue)
-        XCTAssertEqual(tag("2026-10-12")?.accessibilityText, "Überfällig seit Mo 12.10.")
-        XCTAssertEqual(tag("2026-10-12", .done)?.tone, .plain)
-        // Ohne heutiges Datum zählt `overdue` vom Server.
-        XCTAssertEqual(tag("2026-07-05", overdue: true, today: nil)?.tone, .overdue)
+    func testLocalDay() {
         XCTAssertEqual(CockpitFormat.localDay("2026-10-14T23:30:00Z", timeZone: berlin), "2026-10-15")
     }
 
-    func testDurations() {
-        XCTAssertEqual(CockpitFormat.hours(45), "45 min")
-        XCTAssertEqual(CockpitFormat.hours(60), "1 h")
-        XCTAssertEqual(CockpitFormat.hours(90), "1 h 30 min")
-        let start = Date(timeIntervalSince1970: 0)
-        XCTAssertEqual(CockpitFormat.elapsed(since: start, now: start.addingTimeInterval(245)), "04:05")
-        XCTAssertEqual(CockpitFormat.elapsed(since: start, now: start.addingTimeInterval(3845)), "1:04:05")
-        XCTAssertEqual(CockpitFormat.elapsed(since: start, now: start.addingTimeInterval(-5)), "00:00")
-    }
-
-    func testWeekRangeAndDays() throws {
-        let week = try JSONDecoder().decode(WeekModel.self, from: try fixture("woche")).week
-        XCTAssertEqual(CockpitFormat.weekRange(week), "12.–18. Oktober 2026")
-        XCTAssertEqual(week.label, "KW 42")
-        XCTAssertEqual(CockpitFormat.weekLabel("2027-W01"), "KW 1")
+    func testDays() throws {
         XCTAssertEqual(CockpitFormat.shortDay("2026-10-12"), "12.10.")
-        XCTAssertEqual(CockpitFormat.reviewRange(week), "12.10.2026 – 18.10.2026")
-        XCTAssertEqual(CockpitFormat.planRange(week), "12.10.–18.10.")
         let day = try XCTUnwrap(CockpitFormat.day(from: "2026-10-25", in: berlin))
         XCTAssertEqual(CockpitFormat.dayString(day, in: berlin), "2026-10-25")
         XCTAssertEqual(CockpitFormat.time(try XCTUnwrap(CockpitFormat.date(from: "2026-10-14T12:00:00.000Z")), timeZone: berlin), "14:00")

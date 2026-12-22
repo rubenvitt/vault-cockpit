@@ -247,7 +247,7 @@ struct StapelScreen: View {
         .contextMenu {
             Button {
                 toasts.signal(.selection)
-                model.readingPath.append(.reader(id: item.id, highlight: nil, resume: item.started))
+                model.libraryPath.append(.reader(id: item.id, highlight: nil, resume: item.started))
             } label: {
                 Label(item.started ? "Weiterlesen" : "Lesen", systemImage: "book")
             }
@@ -299,7 +299,7 @@ struct StapelScreen: View {
     }
 
     private func openReader(_ item: StackItem) {
-        model.readingPath.append(.reader(id: item.id, highlight: nil, resume: item.started))
+        model.libraryPath.append(.reader(id: item.id, highlight: nil, resume: item.started))
     }
 
     // MARK: Ingest
@@ -360,7 +360,7 @@ struct StapelScreen: View {
 
     private func openReview(_ item: StackItem) {
         toasts.signal(.selection)
-        model.readingPath.append(.ingestReview(id: item.id))
+        model.libraryPath.append(.ingestReview(id: item.id))
     }
 
     private func draft(_ item: StackItem) {

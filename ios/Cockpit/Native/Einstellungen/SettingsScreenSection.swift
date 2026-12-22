@@ -163,7 +163,7 @@ struct SettingsFormView: View {
                 Task { await store.removeCalendar(entry) }
             }
         } message: { _ in
-            Text("Seine Termine erscheinen danach nicht mehr in der Woche.")
+            Text("Seine Termine erscheinen danach nicht mehr auf Heute.")
         }
     }
 

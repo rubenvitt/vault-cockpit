@@ -44,43 +44,10 @@ public enum CockpitFormat {
         return date(from: due).map { dayString($0, in: timeZone) }
     }
 
-    /// Fälligkeit als Schild wie `dueTag` in render.js (VCP-54): „Heute“ und „Morgen“ als
-    /// Wort, sonst wie `dueLabel`; überfällig nur, solange die Aufgabe offen ist. nil ohne Fälligkeit.
-    public static func dueTag(_ task: ZunderTask, today: String?, timeZone: TimeZone) -> DueTag? {
-        let label = dueLabel(task.due, timeZone: timeZone)
-        guard !label.isEmpty, let due = task.due else { return nil }
-        let closed = task.status == .done || task.status == .dropped
-        let time = label.contains(":") ? String(label.suffix(5)) : nil
-        guard let today, let day = localDay(due, timeZone: timeZone) else {
-            return DueTag(text: label, label: label, tone: task.overdue && !closed ? .overdue : .plain)
-        }
-        let tomorrow = Self.day(from: today, in: timeZone)
-            .flatMap { calendar(timeZone).date(byAdding: .day, value: 1, to: $0) }
-            .map { dayString($0, in: timeZone) }
-        var text = label
-        var tone = DueTag.Tone.plain
-        if day == today {
-            text = time.map { "Heute \($0)" } ?? "Heute"
-            tone = .today
-        } else if day == tomorrow {
-            text = time.map { "Morgen \($0)" } ?? "Morgen"
-        }
-        if day < today && !closed { tone = .overdue }
-        return DueTag(text: text, label: label, tone: tone)
-    }
-
     /// Uhrzeit `HH:MM` in `timeZone` (Termine, „seit 09:40“).
     public static func time(_ date: Date, timeZone: TimeZone) -> String {
         let c = calendar(timeZone).dateComponents([.hour, .minute], from: date)
         return "\(two(c.hour ?? 0)):\(two(c.minute ?? 0))"
-    }
-
-    /// Zeitraum der Woche wie `weekTitle`: „12.–18. Oktober 2026“, über Monats- und Jahresgrenzen ausgeschrieben.
-    public static func weekRange(_ week: WeekInfo) -> String {
-        guard let (y1, m1, d1) = parts(of: week.monday), let (y2, m2, d2) = parts(of: week.sunday) else { return "" }
-        if m1 == m2 { return "\(d1).–\(d2). \(months[m2 - 1]) \(y2)" }
-        if y1 == y2 { return "\(d1). \(months[m1 - 1]) – \(d2). \(months[m2 - 1]) \(y2)" }
-        return "\(d1). \(months[m1 - 1]) \(y1) – \(d2). \(months[m2 - 1]) \(y2)"
     }
 
     /// Kurz `dd.mm.` eines Tages (`2026-10-12` → „12.10.“).
@@ -99,38 +66,9 @@ public enum CockpitFormat {
         self.day(from: text, in: .current).map { $0.formatted(style.locale(Locale(identifier: "de_DE"))) } ?? text
     }
 
-    /// Tag ausgeschrieben wie im Kopf des Rückblicks: `2026-10-12` → „12.10.2026“.
+    /// Tag ausgeschrieben: `2026-10-12` → „12.10.2026“.
     public static func fullDay(_ day: String) -> String {
         day.split(separator: "-").reversed().joined(separator: ".")
-    }
-
-    /// Zeitraum im Rückblick (`review-render.js`): „12.10.2026 – 18.10.2026“.
-    public static func reviewRange(_ week: WeekInfo) -> String {
-        "\(fullDay(week.monday)) – \(fullDay(week.sunday))"
-    }
-
-    /// Zeitraum der Planung (`plan-page.js`): „12.10.–18.10.“
-    public static func planRange(_ week: WeekInfo) -> String {
-        "\(shortDay(week.monday))–\(shortDay(week.sunday))"
-    }
-
-    /// Flammen-Zeit wie im Rückblick: „45 min“, „1 h“, „1 h 30 min“.
-    public static func hours(_ minutes: Int) -> String {
-        guard minutes >= 60 else { return "\(minutes) min" }
-        let rest = minutes % 60
-        return rest > 0 ? "\(minutes / 60) h \(rest) min" : "\(minutes / 60) h"
-    }
-
-    /// Laufende Flamme wie der Zähler in cockpit.js: „04:05“, ab einer Stunde „1:04:05“.
-    public static func elapsed(since start: Date, now: Date) -> String {
-        let s = max(0, Int(now.timeIntervalSince(start)))
-        let h = s / 3600
-        return "\(h > 0 ? "\(h):" : "")\(two(s / 60 % 60)):\(two(s % 60))"
-    }
-
-    /// „KW 42“ aus `2026-W42`.
-    public static func weekLabel(_ id: String) -> String {
-        "KW \(Int(id.suffix(2)) ?? 0)"
     }
 
     /// Zeitpunkt eines gespeicherten Stands wie das Offline-Banner im Web: „Sa 24.10. 14:27“.
@@ -172,11 +110,6 @@ public enum CockpitFormat {
         "/notiz?pfad=\(CockpitAPI.formEncode(path))"
     }
 
-    /// „1 Termin“, „3 Termine“
-    public static func events(_ count: Int) -> String {
-        "\(count) \(count == 1 ? "Termin" : "Termine")"
-    }
-
     private static func parts(of day: String) -> (Int, Int, Int)? {
         let p = day.prefix(10).split(separator: "-").compactMap { Int($0) }
         guard p.count == 3 else { return nil }
@@ -190,30 +123,4 @@ public enum CockpitFormat {
     }
 
     private static func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
-}
-
-/// Schild für die Fälligkeit einer Aufgabe (`CockpitFormat.dueTag`).
-public struct DueTag: Equatable, Sendable {
-    public enum Tone: Equatable, Sendable {
-        case plain
-        /// Heute fällig.
-        case today
-        /// Überfällig und noch offen.
-        case overdue
-    }
-
-    /// Kurz: „Heute“, „Morgen 09:30“, „Fr 16.10.“
-    public let text: String
-    /// Immer mit Datum, für VoiceOver: „Fr 16.10.“
-    public let label: String
-    public let tone: Tone
-
-    public init(text: String, label: String, tone: Tone) {
-        self.text = text
-        self.label = label
-        self.tone = tone
-    }
-
-    /// „Überfällig seit Mo 12.10.“ bzw. „Fällig Fr 16.10.“
-    public var accessibilityText: String { tone == .overdue ? "Überfällig seit \(label)" : "Fällig \(label)" }
 }

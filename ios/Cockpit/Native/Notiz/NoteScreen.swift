@@ -331,7 +331,7 @@ struct NoteScreen: View {
             Button {
                 session.context.openPath("/")
             } label: {
-                Label("Zur Woche", systemImage: "calendar")
+                Label("Zu Heute", systemImage: "square.and.pencil")
             }
         } label: {
             Image(systemName: "ellipsis.circle")

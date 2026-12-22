@@ -270,7 +270,7 @@ struct SettingsCalendarEditor: View {
                     }
                 }
             } message: {
-                Text("Seine Termine erscheinen danach nicht mehr in der Woche.")
+                Text("Seine Termine erscheinen danach nicht mehr auf Heute.")
             }
             .onAppear { if draft.isNew { focused = true } }
         }

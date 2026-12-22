@@ -108,8 +108,7 @@ public struct ActionResponse: ActionReply, Equatable, Sendable {
     }
 }
 
-/// Client für die JSON-Wege des Cockpits (`/api/woche`, `/api/rueckblick`, `/api/planen`,
-/// `/api/erfassen/vorschau`) und alle Aktionen unter `/aktion/…`, angemeldet mit dem
+/// Client für die JSON-Wege des Cockpits (`/api/woche`, `/api/erfassen/vorschau`) und alle Aktionen unter `/aktion/…`, angemeldet mit dem
 /// Geräte-Token. Aktionen brauchen damit kein CSRF-Feld (src/web/http.js, `appSessionOf`).
 ///
 /// ```swift
@@ -133,16 +132,6 @@ public struct CockpitAPI: Sendable {
     /// Wochenmodell (`cockpit.week`); `nil` = laufende Woche.
     public func week(_ id: String? = nil) async throws -> WeekModel {
         try await get("api/woche", query: Self.weekQuery(id))
-    }
-
-    /// Wochenrückblick (`cockpit.review`); `nil` = laufende Woche.
-    public func review(_ id: String? = nil) async throws -> ReviewModel {
-        try await get("api/rueckblick", query: Self.weekQuery(id))
-    }
-
-    /// Planungsseite (`plan.view`): `q` sucht, `area` (Bereichs-ID) filtert, `from` füllt „Flamme einplanen“ vor.
-    public func plan(_ id: String? = nil, query: PlanQuery = PlanQuery()) async throws -> PlanModel {
-        try await get("api/planen", query: Self.planQuery(id, query))
     }
 
     /// Vorschau der Schnelleingabe; der Server sieht nur die ersten 500 Zeichen.
@@ -321,14 +310,6 @@ public struct CockpitAPI: Sendable {
     static func weekQuery(_ id: String?) -> [URLQueryItem] {
         guard let id, !id.isEmpty else { return [] }
         return [URLQueryItem(name: "woche", value: id)]
-    }
-
-    static func planQuery(_ id: String?, _ query: PlanQuery) -> [URLQueryItem] {
-        var items = weekQuery(id)
-        if !query.q.isEmpty { items.append(URLQueryItem(name: "q", value: query.q)) }
-        if !query.area.isEmpty { items.append(URLQueryItem(name: "bereich", value: query.area)) }
-        if !query.from.isEmpty { items.append(URLQueryItem(name: "aus", value: query.from)) }
-        return items
     }
 
     private func perform(_ request: URLRequest, action: Bool) async throws -> Data {

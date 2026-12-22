@@ -1,10 +1,9 @@
 import CockpitShared
 import SwiftUI
 
-/// Rahmen nach dem Login: Reiter Heute, Sichten, Lesen und Weiter, dazu die Suche als
-/// eigener Reiter rechts in der Tableiste. Die Tableiste ist Liquid Glass und zieht sich beim
+/// Rahmen nach dem Login: die Reiter Heute und Lesen. Die Tableiste ist Liquid Glass und zieht sich beim
 /// Scrollen zusammen; läuft etwas, steht der Player als Zubehör darüber (`NowPlayingAccessory`).
-/// Notiz, Graph, Zustand und die Einstellungen kommen als Blatt mit eigenem Stapel
+/// Notiz, Graph, Suche, Zustand und die Einstellungen kommen als Blatt mit eigenem Stapel
 /// (`AppModel.pageSheet`), „Hinzufügen“ als Blatt über allen Reitern. App und Sitzung stehen im
 /// Environment (`@Environment(AppModel.self)`, `@Environment(CockpitSession.self)`).
 @MainActor
@@ -17,19 +16,8 @@ struct MainView: View {
             Tab("Heute", systemImage: "square.and.pencil", value: AppTab.today) {
                 TodayTab(model: model, session: session)
             }
-            Tab("Sichten", systemImage: "tray.full", value: AppTab.inbox) {
-                InboxTab(model: model, session: session)
-            }
-            .badge(session.inbox.model?.left ?? 0)
             Tab("Lesen", systemImage: "book", value: AppTab.reading) {
                 LibraryTab(model: model, session: session)
-            }
-            Tab("Weiter", systemImage: "arrow.forward.circle", value: AppTab.weiter) {
-                WeiterTab(model: model, session: session)
-            }
-            .badge(session.ingest.readyCount ?? 0)
-            Tab(value: AppTab.search, role: .search) {
-                SearchTab()
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -61,7 +49,7 @@ struct MainView: View {
         .environment(session)
         // Kontext und Puffer für Leseansichten, auch aus Blättern heraus.
         .readerServices(ReaderServices(context: session.context, buffer: session.reading, ingest: session.ingest))
-        // Zahl bereiter Entwürfe am Reiter „Weiter“ (und ob es den Ingest gibt).
+        // Ob es den Ingest gibt und die Zahl bereiter Entwürfe an seinem Chip.
         .task {
             if session.ingest.model == nil { await session.ingest.load() }
         }
@@ -70,29 +58,7 @@ struct MainView: View {
 
 // MARK: Reiter
 
-/// Reiter „Sichten“: der Eingang, eine Karte nach der anderen.
-@MainActor
-struct InboxTab: View {
-    @Bindable var model: AppModel
-    let session: CockpitSession
-
-    var body: some View {
-        NavigationStack(path: $model.inboxPath) {
-            EingangScreen(model: model, store: session.inbox, toasts: session.toasts)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    LesenPufferBanner(buffer: session.reading, toasts: session.toasts)
-                        .animation(.snappy, value: session.reading.entries.isEmpty)
-                }
-                .navigationTitle("Sichten")
-                .toolbarTitleDisplayMode(.inlineLarge)
-                .toolbar { RootToolbar(model: model, toasts: session.toasts) }
-                .readingDestinations(model: model, session: session)
-        }
-    }
-}
-
-/// Reiter „Lesen“: der Stapel und, über die Chips darüber, Folgen, Markiert, Wiedersehen,
-/// Ingest, Wissen und Feeds (`AppModel.readingSection`).
+/// Reiter „Lesen“ mit seinen Bereichen (`AppModel.readingSection`).
 @MainActor
 struct LibraryTab: View {
     @Bindable var model: AppModel
@@ -107,28 +73,7 @@ struct LibraryTab: View {
     }
 }
 
-/// Reiter „Weiter“: was nach dem Lesen ansteht (Prüfen, Anhören, Entscheiden, Weiterlesen).
-@MainActor
-struct WeiterTab: View {
-    @Bindable var model: AppModel
-    let session: CockpitSession
-
-    var body: some View {
-        NavigationStack(path: $model.weiterPath) {
-            WeiterScreen(model: model, store: session.weiter, toasts: session.toasts)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    LesenPufferBanner(buffer: session.reading, toasts: session.toasts)
-                        .animation(.snappy, value: session.reading.entries.isEmpty)
-                }
-                .navigationTitle("Weiter")
-                .toolbarTitleDisplayMode(.inlineLarge)
-                .toolbar { RootToolbar(model: model, toasts: session.toasts) }
-                .readingDestinations(model: model, session: session)
-        }
-    }
-}
-
-/// Reiter „Heute“: das Blatt; darauf liegen der Bogen, die Woche, „Woche planen“ und der Rückblick.
+/// Reiter „Heute“: das Blatt; darauf liegen die Bögen für Tag und Woche.
 @MainActor
 struct TodayTab: View {
     @Bindable var model: AppModel
@@ -141,12 +86,6 @@ struct TodayTab: View {
                     switch destination {
                     case .sheet(let kind):
                         SheetScreen(model: model, session: session, kind: kind)
-                    case .week:
-                        WeekScreen(model: model, store: session.week, toasts: session.toasts).tint(Theme.accent)
-                    case .plan(let week, let query, let flame):
-                        PlanScreen(model: model, store: session.plan, toasts: session.toasts, can: session.week.model?.capabilities ?? .all, week: week, query: query, focusFlame: flame).tint(Theme.accent)
-                    case .review:
-                        ReviewScreen(model: model, store: session.review, toasts: session.toasts).tint(Theme.accent)
                     }
                 }
         }
@@ -154,17 +93,7 @@ struct TodayTab: View {
     }
 }
 
-/// Reiter „Suche“: die Suche im Vault; Treffer öffnen sich auf demselben Stapel.
-@MainActor
-struct SearchTab: View {
-    var body: some View {
-        NavigationStack {
-            SearchScreen(query: "")
-        }
-    }
-}
-
-/// Knöpfe oben rechts auf den Wurzeln der Reiter: Hinzufügen und Einstellungen.
+/// Knöpfe oben rechts im Reiter „Lesen“: Suche, Hinzufügen und Einstellungen.
 @MainActor
 struct RootToolbar: ToolbarContent {
     let model: AppModel
@@ -172,6 +101,13 @@ struct RootToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            Button {
+                toasts.signal(.selection)
+                model.open(page: .search(""))
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .accessibilityLabel("Suche")
             Button {
                 toasts.signal(.selection)
                 model.showsAdd = true
@@ -194,7 +130,7 @@ struct RootToolbar: ToolbarContent {
 // MARK: Ziele des Lesens
 
 extension View {
-    /// Ziele auf dem Stapel eines Lese-Reiters (Leseansicht, Neue Folge, Prüfansicht und Bereiche,
+    /// Ziele auf dem Stapel des Reiters „Lesen“ (Leseansicht, Neue Folge, Prüfansicht und Bereiche,
     /// die jemand als Link auf den Stapel legt).
     @MainActor
     func readingDestinations(model: AppModel, session: CockpitSession) -> some View {
@@ -205,7 +141,7 @@ extension View {
 }
 
 /// Bildschirm zu einem Ziel des Lesens. Bereiche kommen nur hierher, wenn jemand sie als Link auf
-/// den Stapel legt; `AppModel.open(reading:)` wählt sie sonst als Reiter bzw. Bereich. Den Filter
+/// den Stapel legt; `AppModel.open(reading:)` wählt sie sonst als Bereich. Den Filter
 /// von „Markiert“ (`AppModel.highlightQuery`) und das Zeitfenster der neuen Folge
 /// (`AppModel.newEpisodeZeit`) hält die App (`@Environment(AppModel.self)`).
 @MainActor

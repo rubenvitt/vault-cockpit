@@ -362,3 +362,41 @@ struct WiedersehenExportButton: View {
         return file
     }
 }
+
+/// Eine Kennzahl (`.stat`): Wert groß, Beschriftung klein darunter.
+struct StatTile: View {
+    let label: String
+    let accessibility: String
+    let value: Text
+
+    init(label: String, accessibility: String, value: () -> Text) {
+        self.label = label
+        self.accessibility = accessibility
+        self.value = value()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            value
+                .font(.title.weight(.bold).monospacedDigit())
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(Theme.text2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
+                .strokeBorder(Theme.line)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibility)
+    }
+}

@@ -52,21 +52,21 @@ Die Bestandsaufnahme der Funktionen je Bereich (Felder, Aktionen, Meldungen) ist
 
 | Web | App |
 |---|---|
-| `/lesen/eingang` | Reiter **Sichten** (`EingangScreen`): Kartenstapel mit Vorschlag der Vorsortierung |
-| `/lesen/stapel`, `/lesen/folgen`, `/lesen/markiert`, `/lesen/wiedersehen`, `/lesen/ingest`, `/wissen`, `/lesen/feeds` | Reiter **Lesen** (`LesenScreen`), Bereiche als Glas-Chips |
-| `/lesen`, `/lesen/weiter` | Reiter **Weiter** (`WeiterScreen`) |
-| `/lesen/doc?id=`, `/lesen/ingest/doc?id=`, `/lesen/folgen/neu` | auf dem Stapel des Lese-Reiters, aus dem sie geöffnet wurden (`ReaderScreen`, `IngestReviewScreen`, `NeueFolgeScreen`) |
-| `/` Woche, `/planen`, `/rueckblick` | Reiter **Woche** (`WeekScreen`), Planen und Rückblick auf seinem Stapel; Hinweis „Störung“ im Kopf |
-| `/graph?q=` | Reiter **Suche** (`SearchScreen`); aus einem Link als Blatt |
+| `/lesen/eingang`, `/lesen/stapel`, `/lesen`, `/lesen/weiter`, `/lesen/ingest`, `/lesen/feeds` | Reiter **Lesen** (`LesenScreen`), Bereiche als Glas-Chips |
+| `/lesen/folgen`, `/lesen/markiert`, `/lesen/wiedersehen`, `/wissen` | Reiter **Lesen**, ohne Chip, nur über Links |
+| `/lesen/doc?id=`, `/lesen/ingest/doc?id=`, `/lesen/folgen/neu` | auf dem Stapel des Reiters Lesen (`ReaderScreen`, `IngestReviewScreen`, `NeueFolgeScreen`) |
+| `/`, `/planen`, `/rueckblick` der laufenden Woche | Reiter **Heute** (`TodayScreen`) mit den Bögen für Tag und Woche; Hinweis „Störung“ oben |
+| andere Wochen, `/planen` mit `q`, `bereich` oder `aus` | Web-Seite im `SFSafariViewController` |
+| `/graph?q=` | Blatt (`SearchScreen`), Lupe im Lesen, Menü auf Heute |
 | `/notiz?pfad=`, `/graph?pfad=`, `/graph/alles?pfad=` | Blatt bzw. Stapel (`NoteScreen`, `GraphScreen`, `WholeGraphScreen`) |
-| `/einstellungen#abschnitt`, `/zustand` | Blatt (`SettingsScreen`, `SettingsSectionScreen`, `HealthScreen`), Zahnrad oben rechts |
+| `/einstellungen#abschnitt`, `/zustand` | Blatt (`SettingsScreen`, `SettingsSectionScreen`, `HealthScreen`), Zahnrad im Lesen, Menü auf Heute |
 | `POST /logout` | Einstellungen → Diese App → Abmelden (widerruft den Geräte-Token) |
 
 ## Redesign (VCP-153)
 
 Seit November 2026 ist die App ums Lesen gebaut und setzt iOS 26.1 voraus: Liquid Glass für alles,
-was über dem Inhalt schwebt, der Inhalt selbst bleibt Papier. Sichten und die Leseansicht sind neu
-gebaut, die übrigen Lese-Bildschirme haben die neuen Bausteine übernommen; Woche, Planen und
-Rückblick sind unverändert, weil die Wochenebene nach Zunder wandert (ZUN-59). Einzelheiten stehen
+was über dem Inhalt schwebt, der Inhalt selbst bleibt Papier. Eingang und Leseansicht sind neu
+gebaut, die übrigen Lese-Bildschirme haben die neuen Bausteine übernommen. Die alten Ansichten für
+Woche, Planen und Rückblick sind entfallen, seit die Bögen auf Heute stehen. Einzelheiten stehen
 in `ios/README.md`. Für den Kartenstapel liefert `/api/lesen/eingang` die nächsten Karten mit
 (`next`, `vaultEnabled`).

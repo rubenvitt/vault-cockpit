@@ -23,20 +23,10 @@ final class CockpitAPITests: XCTestCase {
     }
 
     func testCurrentWeekHasNoQuery() async throws {
-        let transport = FakeTransport { _ in (200, try fixture("rueckblick")) }
-        _ = try await api(transport).review()
+        let transport = FakeTransport { _ in (200, try fixture("woche")) }
+        _ = try await api(transport).week()
         XCTAssertNil(transport.requests.first?.url?.query)
-        XCTAssertEqual(transport.requests.first.map(path(of:)), "/api/rueckblick")
-    }
-
-    func testPlanQueryUsesServerNames() async throws {
-        let transport = FakeTransport { _ in (200, try fixture("planen")) }
-        _ = try await api(transport).plan("2026-W42", query: PlanQuery(q: "steuer & co", area: "a1", from: "t1"))
-        let request = try XCTUnwrap(transport.requests.first)
-        XCTAssertEqual(path(of: request), "/api/planen")
-        XCTAssertEqual(queryValue(request, "q"), "steuer & co")
-        XCTAssertEqual(queryValue(request, "bereich"), "a1")
-        XCTAssertEqual(queryValue(request, "aus"), "t1")
+        XCTAssertEqual(transport.requests.first.map(path(of:)), "/api/woche")
     }
 
     func testPreviewSendsAtMost500Characters() async throws {

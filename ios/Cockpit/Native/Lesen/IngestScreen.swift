@@ -152,7 +152,7 @@ struct IngestScreen: View {
                             discard: { Task { await store.discard(entry.id) } },
                             read: {
                                 toasts.signal(.selection)
-                                model.readingPath.append(.reader(id: entry.id, highlight: nil, resume: false))
+                                model.libraryPath.append(.reader(id: entry.id, highlight: nil, resume: false))
                             }
                         )
                     }

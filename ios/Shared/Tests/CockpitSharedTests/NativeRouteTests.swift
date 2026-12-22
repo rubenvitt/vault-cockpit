@@ -3,30 +3,31 @@ import XCTest
 @testable import CockpitShared
 
 final class NativeRouteTests: XCTestCase {
-    func testPathsThatAreNative() {
-        XCTAssertEqual(NativeRoute(webPath: "/"), .week(nil))
-        XCTAssertEqual(NativeRoute(webPath: "/?woche=2026-W42"), .week("2026-W42"))
-        XCTAssertEqual(NativeRoute(webPath: "/?woche="), .week(nil), "leer = laufende Woche")
-        XCTAssertEqual(NativeRoute(webPath: "/?erfassen=1"), .week(nil, focusCapture: true))
-        XCTAssertEqual(NativeRoute(webPath: "/rueckblick?woche=2026-W41"), .review("2026-W41"))
-        XCTAssertEqual(NativeRoute(webPath: "/planen?woche=2026-W42#flamme"), .plan("2026-W42", PlanQuery()))
-        XCTAssertEqual(NativeRoute(webPath: "/planen?q=Steuer&bereich=a1&aus=t1"), .plan(nil, PlanQuery(q: "Steuer", area: "a1", from: "t1")))
-        XCTAssertEqual(NativeRoute(url: URL(string: "https://vault.test")!), .week(nil))
-        XCTAssertEqual(NativeRoute(url: URL(string: "https://vault.test/rueckblick")!), .review(nil))
+    /// Mittwoch, 14. Oktober 2026 (KW 42).
+    private let now = Date(timeIntervalSince1970: 1_791_979_200)
+
+    private func route(_ path: String) -> NativeRoute? { NativeRoute(webPath: path, now: now) }
+
+    func testCurrentWeekLeadsToToday() {
+        for path in ["/", "/?woche=", "/?woche=2026-W42", "/rueckblick", "/rueckblick?woche=2026-W42", "/planen", "/planen?woche=2026-W42#flamme", "/planen?q=&bereich=&aus="] {
+            XCTAssertEqual(route(path), .today(), path)
+        }
+        XCTAssertEqual(route("/?erfassen=1"), .today(focusCapture: true))
+        XCTAssertEqual(NativeRoute(url: URL(string: "https://vault.test")!), .today())
+        XCTAssertEqual(NativeRoute(url: URL(string: "https://vault.test/rueckblick")!), .today())
     }
 
-    func testOtherPathsStayWeb() {
-        for path in ["/lesen", "/notiz?pfad=inbox%2Fa.md", "/graph", "/einstellungen", "/planen/x", "//evil.test/", "rueckblick"] {
-            XCTAssertNil(NativeRoute(webPath: path), path)
+    func testOtherPagesAreNotNative() {
+        for path in ["/?woche=2026-W41", "/rueckblick?woche=2026-W41", "/planen?woche=2026-W43", "/planen?woche=2026-W42&aus=t1", "/planen?q=Steuer", "/planen?bereich=a1",
+                     "/lesen", "/notiz?pfad=inbox%2Fa.md", "/graph", "/einstellungen", "/planen/x", "//evil.test/", "rueckblick"] {
+            XCTAssertNil(route(path), path)
         }
     }
 
-    func testWebPathRoundTrip() {
-        XCTAssertEqual(NativeRoute.week(nil).webPath, "/")
-        XCTAssertEqual(NativeRoute.week("2026-W42", focusCapture: true).webPath, "/?woche=2026-W42&erfassen=1")
-        XCTAssertEqual(NativeRoute.review("2026-W41").webPath, "/rueckblick?woche=2026-W41")
-        let plan = NativeRoute.plan("2026-W42", PlanQuery(q: "a b", from: "t1"))
-        XCTAssertEqual(NativeRoute(webPath: plan.webPath), plan)
+    func testWeekIDFollowsISO8601() throws {
+        for (day, week) in [("2026-10-12", "2026-W42"), ("2026-10-18", "2026-W42"), ("2027-01-03", "2026-W53"), ("2027-01-04", "2027-W01")] {
+            XCTAssertEqual(NativeRoute.weekID(try XCTUnwrap(CockpitFormat.day(from: day, in: .current))), week, day)
+        }
     }
 }
 
@@ -57,10 +58,5 @@ final class WeekFormatTests: XCTestCase {
         let model = try JSONDecoder().decode(WeekModel.self, from: try fixture("woche"))
         let calendar = try XCTUnwrap(model.calendar.value)
         XCTAssertEqual(calendar.todayIndex, 2)
-        XCTAssertTrue(calendar.isPast(calendar.days[1]))
-        XCTAssertFalse(calendar.isPast(calendar.days[2]))
-        XCTAssertEqual(calendar.todayHint, "heute \(CockpitFormat.events(calendar.days[2].events.count))")
-        XCTAssertEqual(CockpitFormat.events(1), "1 Termin")
-        XCTAssertEqual(CockpitFormat.events(3), "3 Termine")
     }
 }
