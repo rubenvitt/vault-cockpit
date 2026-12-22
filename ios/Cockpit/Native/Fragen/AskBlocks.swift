@@ -134,7 +134,7 @@ struct AskBlockView: View {
     )
 }
 
-/// Alle Vorschläge einer Antwort: Haken davor, Vorschau zum Aufklappen, ein Knopf für die Auswahl.
+/// Alle Vorschläge einer Antwort: Haken davor, Zielpfad und Vorschau offen, ein Knopf für die Auswahl.
 @MainActor
 struct AskProposals: View {
     let answer: AskAnswer
@@ -181,7 +181,9 @@ private struct AskProposalRow: View {
     let store: AskThreadStore
     let openNote: (String) -> Void
 
-    @State private var isExpanded = false
+    /// nil = noch nicht angetippt: Offenes steht aufgeklappt da, denn es ist vorausgewählt.
+    @State private var expansion: Bool?
+    private var isExpanded: Bool { expansion ?? proposal.isOpen }
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -198,6 +200,7 @@ private struct AskProposalRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: name).fontWeight(.medium)
                 Text(verbatim: CockpitFormat.meta([proposal.label, place])).font(.footnote).foregroundStyle(Ink.muted)
+                Text(verbatim: proposal.target).font(.footnote.monospaced()).foregroundStyle(Ink.muted)
                 if let why = proposal.why, !why.isEmpty { Text(verbatim: why).font(.subheadline).foregroundStyle(Ink.ink2) }
                 if let error = proposal.error, proposal.isOpen {
                     Label { Text(verbatim: "Nicht übernommen: \(error)") } icon: { Image(systemName: "exclamationmark.triangle") }
@@ -216,12 +219,11 @@ private struct AskProposalRow: View {
 
     private var name: String { CaptureText.noteLabel(path: proposal.target) }
 
-    /// Wo in der Notiz bzw. in welchem Ordner.
+    /// Wo in der Notiz; Ordner und Name stehen im Zielpfad.
     private var place: String? {
         switch proposal.action {
         case .append: proposal.heading.map { "unter „\($0)“" } ?? "am Ende der Notiz"
-        case .create: "in \(proposal.folder ?? "")"
-        case .replace, .frontmatter: nil
+        case .create, .replace, .frontmatter: nil
         }
     }
 
@@ -229,7 +231,7 @@ private struct AskProposalRow: View {
         FlowLayout(spacing: 20).callAsFunction {
             if proposal.applied != nil { Label("Übernommen", systemImage: "checkmark").frame(minHeight: 44) }
             if proposal.dismissed == true { Text("Verworfen").frame(minHeight: 44) }
-            link(isExpanded ? "Zuklappen" : "Vorschau") { withAnimation(Ink.quick) { isExpanded.toggle() } }
+            link(isExpanded ? "Zuklappen" : "Vorschau") { withAnimation(Ink.quick) { expansion = !isExpanded } }
                 .accessibilityValue(isExpanded ? "aufgeklappt" : "zugeklappt")
             if let path = proposal.applied?.path ?? proposal.path { link("Notiz öffnen") { openNote(path) } }
             if proposal.isOpen { link("Verwerfen") { Task { await store.dismiss(turn: turn, block: block) } } }
