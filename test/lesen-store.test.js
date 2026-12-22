@@ -314,3 +314,17 @@ test('Lesestapel: Aufräumen löscht nur ungelesen Verworfenes vor dem Stichtag,
   assert.ok(store.knownEntries(feed.id).has('guid-1'), 'der Feed-Eintrag bleibt bekannt und kommt nicht wieder');
   assert.equal(store.purgeDiscarded(new Date(c.now() - 24 * 60 * 60_000).toISOString()), 0);
 });
+
+test('Ingest-Liste: Die Grenze gilt nur für Abgeschlossenes, ein alter offener Entwurf bleibt dabei', () => {
+  let t = Date.parse('2026-01-01T00:00:00Z');
+  const store = createReadingStore({ path: ':memory:', now: () => new Date((t += 1000)) });
+  const add = (n, status) => {
+    const { doc } = store.addDocument({ url: `https://a.test/${n}`, title: n });
+    store.saveIngest(doc.id, { status });
+    return doc.id;
+  };
+  const open = add('offen', 'bereit');
+  const done = ['a', 'b', 'c'].map((n) => add(n, 'uebernommen'));
+  assert.deepEqual(store.listIngests({ limit: 2 }).map((r) => r.doc_id), [done[2], done[1], open]);
+  assert.deepEqual(store.listIngests({ status: 'uebernommen', limit: 2 }).map((r) => r.doc_id), [done[2], done[1]]);
+});
