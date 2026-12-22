@@ -21,8 +21,8 @@ import { blockId } from './vault-export.js';
  * „Als Beleg anhängen“ schreibt nur in den generierten Bereich
  * „aus-dem-lesestapel“ unter „## Aus dem Lesestapel“ der Synthese
  * (src/vault/generated-section.js): je Beleg ein Zitat, dessen letzte Zeile
- * die Markierung in ihrer Lesestapel-Notiz verlinkt (`[[notiz#^hl-…]]`, die
- * Notiz legt `exporter.ensureNote` notfalls an) und die Quelle nennt.
+ * die Markierung in ihrer Lesestapel-Notiz verlinkt (`[[notiz#^hl-…]]`;
+ * ohne Notiz geht es nicht, die legt nur der Ingest an) und die Quelle nennt.
  * Bestehende Einträge bleiben, „Rückgängig“ entfernt genau diesen Eintrag.
  *
  * - `POST /aktion/synthese/beleg`: `pfad` (Synthese) und `markierung`
@@ -154,7 +154,7 @@ export function createSynthesisEvidence({ notes, index, store, exporter, embedCa
       const doc = store.get(h.doc_id);
       return guarded('angehängt', () => {
         const id = blockId(h.id);
-        // Ohne Lesestapel-Notiz zeigte der Link ins Leere; also anlegen.
+        // Ohne Lesestapel-Notiz zeigte der Link ins Leere; anlegen darf sie nur der Ingest.
         const note = exporter.ensureNote(h.doc_id);
         if (!note.path || note.state === 'übersprungen' || !notes.visible(note.path)) throw new ActionError(note.reason ?? 'Zu dieser Markierung gibt es keine Notiz im Vault, die Laterne verlinken darf', 409);
         const r = rewrite(p, (blocks) => (blocks.some((b) => refs(b).includes(id)) ? null : [...blocks, evidenceEntry(h.quote, `${linkName(note.path)}#^${id}`, doc)]));

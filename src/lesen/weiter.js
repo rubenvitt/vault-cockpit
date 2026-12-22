@@ -204,7 +204,7 @@ function stateLabel(x) {
  * Knöpfe eines Textes: die eine Aktion, die zur Stufe passt (unter „Entscheiden“
  * die zwei Wege). Zum Text selbst führt der Titel der Zeile.
  */
-function actions(x, ctx, { available, planting, vault }) {
+function actions(x, ctx, { available, planting }) {
   const id = x.doc.id;
   const sr = `<span class="sr-only">: ${esc(name(x.doc))}</span>`;
   const form = (action, fields, label, cls = 'btn quiet') => `<form method="post" action="${action}" class="act">${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id, ...fields })}<button type="submit" class="${cls}">${label}${sr}</button></form>`;
@@ -318,7 +318,7 @@ const itemJson = (x) => ({
 
 /**
  * Seite, JSON und „Alle entwerfen“. `ingest`, `planter` wie in
- * src/lesen/http.js; `vault`: Lesestapel-Notizen angebunden („Nur in den Vault“).
+ * src/lesen/http.js; `vault`: Der Weg in den Vault (per Ingest) ist angebunden, nur für die App.
  */
 export function weiterRoutes({ store, ingest = null, planter = null, vault = false }) {
   const model = () => weiterModel({ store, ingest });
@@ -326,7 +326,7 @@ export function weiterRoutes({ store, ingest = null, planter = null, vault = fal
     pages: {
       async [WEITER](ctx) {
         const m = model();
-        const opts = { available: m.available, planting: Boolean(planter?.available?.()?.ok), vault };
+        const opts = { available: m.available, planting: Boolean(planter?.available?.()?.ok) };
         // Rechts in der Überschrift: unter „Prüfen“ der Weg zur Ingest-Übersicht, unter „Entscheiden“ alle auf einmal.
         const tools = {
           pruefen: `<a href="${INGEST}" class="weiter-alle">Alle Entwürfe</a>`,

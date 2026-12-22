@@ -12,8 +12,8 @@ import { urlCarriesSecret } from './fetch.js';
  * bauen und gehört deshalb in die Sicherung (`snapshot`, `replaceWith`).
  *
  * Status eines Dokuments: `eingang` (neu, noch nicht gesichtet), `stapel`
- * (will ich lesen), `archiv` (gelesen, Notiz im Vault), `abgelegt` (ungelesen
- * mit Volltext im Vault, VCP-96), `weg` (verworfen; mit `read_at` „fertig,
+ * (will ich lesen), `archiv` (gelesen, beim Ingest oder schon im Wiki),
+ * `abgelegt` (ungelesen zum Ingest gegeben, VCP-96), `weg` (verworfen; mit `read_at` „fertig,
  * weg“ nach dem Lesen, ohne vor dem Lesen). `previous_status` hält den Stand vor
  * dem letzten Wechsel für „Rückgängig“. `heard_at` sagt, wann der Text zuletzt
  * gehört wurde (`markHeard`), unabhängig vom Status.
@@ -169,7 +169,7 @@ export const MIGRATIONS = [
   `ALTER TABLE documents ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
   UPDATE documents SET private = 1 WHERE origin LIKE 'feed:%' AND substr(origin, 6) IN (SELECT id FROM feeds WHERE auth IS NOT NULL);`,
   // Nicht ingestieren: Einträge aus diesen Feeds (oder Gruppen) liest man nur, danach „Fertig, weg“.
-  // Kein Ingest, kein „In den Vault“; gilt, solange der Feed die Markierung trägt (`no_ingest` am Dokument).
+  // Kein Ingest, also auch nichts im Vault; gilt, solange der Feed die Markierung trägt (`no_ingest` am Dokument).
   `ALTER TABLE feeds ADD COLUMN no_ingest INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE feed_groups ADD COLUMN no_ingest INTEGER NOT NULL DEFAULT 0;`,
   // Vorsortieren lernt aus Entscheidungen: Fassung der Anfrage je Urteil (`TRIAGE_PROMPT` in

@@ -277,7 +277,7 @@ const jevDecider = () => {
 };
 const feedTriage = createFeedTriage({ store: reading, decider: jevDecider });
 feedTriage.start();
-// Texte als Notiz in den Vault (VCP-75, VCP-96), Markierungen entprellt;
+// Lesestapel-Notizen im Vault (VCP-75): anlegen nur per Ingest, danach Markierungen entprellt;
 // `readingExport.addLink` schreibt Wikilinks zu einer Markierung dorthin.
 const readingExport = createReadingExport({ vaultPath: VAULT_PATH, index, editor, policy: POLICY, store: reading, settings: cockpitSettings });
 const captureHttp = createCaptureHttp({ token: LEGACY_CAPTURE_TOKEN, tokens: apiTokens, router: captureRouter, zunderEnabled: () => Boolean(zunder()) });
