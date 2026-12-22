@@ -36,6 +36,36 @@ export const USES = {
     adjust: ['text', 'choice', 'checks'],
     note: ['choice', 'checks', 'scale', 'text'],
   },
+  stormReview: {
+    results: ['compare'],
+    good: ['text', 'choice', 'checks'],
+    blocked: ['text', 'choice', 'checks'],
+    structures: ['text', 'choice', 'checks'],
+    adjust: ['text', 'choice', 'checks'],
+    verdict: ['choice'],
+    note: ['choice', 'checks', 'scale', 'text'],
+  },
+  ashes: {
+    energy: ['scale'],
+    moment: ['text', 'choice'],
+    learned: ['text', 'choice'],
+    keep: ['text', 'choice', 'checks'],
+    letGo: ['text', 'choice', 'checks'],
+    recovery: ['text', 'choice', 'checks'],
+    avoid: ['text', 'choice', 'checks'],
+    outlook: ['text', 'choice'],
+  },
+  cycleRetro: {
+    results: ['compare'],
+    achieved: ['text', 'choice', 'checks'],
+    changed: ['text', 'choice', 'checks'],
+    insights: ['text', 'choice', 'checks'],
+    vision: ['text', 'choice'],
+    values: ['text', 'choice'],
+    verdict: ['choice'],
+    correction: ['choice'],
+    note: ['choice', 'checks', 'scale', 'text'],
+  },
 };
 
 /** Die Fächer legt der Server fest: Jedes löst eine bestimmte Änderung in Zunder aus. */
@@ -45,8 +75,18 @@ export const BUCKETS = {
   deferred: [{ id: 'keep', text: 'Behalten' }, { id: 'done', text: 'Erledigt' }, { id: 'rest', text: 'Ruhen lassen' }, { id: 'drop', text: 'Streichen' }],
 };
 export const RESULTS = [{ id: 'reached', text: 'Erreicht' }, { id: 'partly', text: 'Teilweise' }, { id: 'missed', text: 'Nicht' }];
+export const VERDICTS = [{ id: 'erfolgreich', text: 'Erfolgreich' }, { id: 'teilerfolg', text: 'Teilerfolg' }, { id: 'schwach', text: 'Schwach' }];
+const YES_NO = [{ id: 'nein', text: 'Nein' }, { id: 'ja', text: 'Ja' }];
 
-const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 9, weekReview: 9 };
+/** Fragen der großen Rituale, wenn Claude sie nicht selbst stellt; bis auf `results` alle freiwillig. */
+const RITUAL_QUESTIONS = {
+  stormReview: { good: 'Was hat funktioniert?', blocked: 'Was hat nicht funktioniert?', structures: 'Welche tieferliegenden Strukturen erkennst du?', adjust: 'Was nimmst du in den nächsten Feuersturm mit?', verdict: 'Wie war der Feuersturm insgesamt?' },
+  ashes: { energy: 'Wie viel Energie hast du gerade?', moment: 'Was war der wichtigste Moment?', learned: 'Was hast du über dich gelernt?', keep: 'Was nimmst du mit?', letGo: 'Was lässt du los?', recovery: 'Was tut dir diese Woche gut?', avoid: 'Was lässt du diese Woche bewusst?', outlook: 'Was klingt schon leise an?' },
+  cycleRetro: { achieved: 'Was wurde erreicht?', changed: 'Was wurde verworfen oder geändert?', insights: 'Was heißt das für den nächsten Zyklus?', vision: 'Zahlen die Ergebnisse auf die Langzeitvision ein?', values: 'Müssen Werte oder Leitziele angepasst werden?', verdict: 'Wie war der Zyklus insgesamt?', correction: 'Ist eine Kurskorrektur nötig?' },
+};
+const FIXED = { goalStatus: RESULTS, verdict: VERDICTS, correction: YES_NO };
+
+const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 9, weekReview: 9, stormReview: 8, ashes: 8, cycleRetro: 10 };
 const MAX_FLAMES = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -119,9 +159,11 @@ function sortBlock(use, tasks, { id = use, question, reason, suggestion = [], op
   };
 }
 
-const compareBlock = (top, { id = 'results', question, reason, suggestion = [] }) => {
+const compareBlock = (top, { id = 'results', question, reason, suggestion = [], options = [] }, ritual = false) => {
+  // Bei den großen Ritualen sagt der Hinweis, woran sich das Ergebnis messen lässt.
+  const hints = new Map(ritual ? (options ?? []).map((o) => [String(o?.id), line(o?.hint, 160)]) : []);
   const items = Object.fromEntries((suggestion ?? []).map((s) => String(s).split(':')).filter(([t, r]) => top.some((x) => x.id === t) && RESULTS.some((x) => x.id === r)));
-  return { id, kind: 'compare', use: 'results', question, reason, options: top.map((t) => ({ id: t.id, text: t.title, hint: t.done ? 'in Zunder erledigt' : '' })), buckets: RESULTS, suggestion: items };
+  return { id, kind: 'compare', use: 'results', question, reason, options: top.map((t) => ({ id: t.id, text: t.title, hint: hints.get(t.id) ?? (t.done ? 'in Zunder erledigt' : '') })), buckets: RESULTS, suggestion: items };
 };
 
 /** Ein Baustein von Claude → sicherer Baustein oder null. Titel von Aufgaben kommen immer aus Zunder. */
@@ -135,9 +177,9 @@ function cleanBlock(raw, mode, ctx) {
     const tasks = ctx[use];
     return tasks.length ? sortBlock(use, tasks, { ...raw, ...base }) : null;
   }
-  if (kind === 'compare') return ctx.top.length ? compareBlock(ctx.top, { ...raw, ...base }) : null;
+  if (kind === 'compare') return ctx.top.length ? compareBlock(ctx.top, { ...raw, ...base }, Boolean(RITUAL_QUESTIONS[mode])) : null;
   // Zuordnung und Ziel-Ergebnis: Die Auswahl legt der Server fest, Claude schlägt nur vor.
-  const fixed = use === 'alignment' ? ctx.goals : use === 'goalStatus' ? RESULTS : null;
+  const fixed = use === 'alignment' ? ctx.goals : FIXED[use] ?? null;
   if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, 1) } : null;
   if (kind === 'timeslot') {
     if (mode === 'plan' && ctx.hasFlame) return null;
@@ -149,6 +191,7 @@ function cleanBlock(raw, mode, ctx) {
     const day = mode === 'weekPlan' ? { date: raw.date, question: `${dayLabel(raw.date)}: ${base.question}` } : {};
     return { ...base, ...day, kind, use, options, suggestion: { from: raw.from, to: raw.to, task: options[0].id } };
   }
+  if (use === 'energy') return { ...base, kind, use, min: 1, max: 10 };
   if (kind === 'scale') {
     const min = Number.isInteger(raw.min) ? raw.min : 1;
     const max = Number.isInteger(raw.max) ? raw.max : 5;
@@ -213,6 +256,13 @@ function required(mode, ctx) {
       text('good', 'Was lief gut?'),
       text('blocked', 'Was hat gebremst?'),
       text('adjust', 'Was änderst du nächste Woche?'),
+    ];
+  }
+  if (RITUAL_QUESTIONS[mode]) {
+    return [
+      ...(ctx.top.length ? [compareBlock(ctx.top, { question: 'Was ist aus den Zielen geworden?', reason: '' })] : []),
+      ...Object.entries(RITUAL_QUESTIONS[mode]).map(([use, question]) =>
+        use === 'energy' ? { id: use, kind: 'scale', use, question, reason: '', min: 1, max: 10 } : FIXED[use] ? { id: use, kind: 'choice', use, question, reason: '', options: FIXED[use], suggestion: [] } : text(use, question)),
     ];
   }
   if (mode === 'free') return [text('note', 'Möchtest du etwas festhalten?')];

@@ -72,6 +72,38 @@ const WEEK_REVIEW = [
   '- note: höchstens eine weitere Frage.',
 ];
 
+const RITUAL = {
+  stormReview: [
+    'Du bereitest den Rückblick auf einen Feuersturm vor (zwölf Wochen). `situation`: drei bis fünf Sätze. Zuerst, was entstanden ist, dann was sich durchzog. Fehlen Wochen (`missingWeeks`), sag es.',
+    'Höchstens 7 Bausteine. `reason` nur, wenn es etwas Konkretes aus den Notizen zu sagen gibt.',
+    '- results (compare, wenn es `goals` gibt): `options` je Ziel mit `hint` = woran es sich laut Notizen messen lässt (etwa „7 von 36 Einheiten“), sonst leer. `suggestion` nur, wo die Notizen es belegen.',
+    '- good, blocked, structures, adjust (je einmal; text, choice oder checks): was funktioniert hat, was nicht, welche Strukturen darunter liegen, was in den nächsten Feuersturm mitgeht. Biete Muster aus den Wochen als Auswahl an, wenn sie mehrmals vorkommen.',
+    '- verdict (choice): Optionen weglassen, `suggestion` = ["erfolgreich"|"teilerfolg"|"schwach"], wenn die Daten es nahelegen.',
+    '- note: höchstens eine weitere Frage.',
+  ],
+  ashes: [
+    'Du begleitest den Beginn einer Ruhewoche nach zwölf Wochen Arbeit. Ruhig, ohne Leistungssprache, ohne Zahlen. `situation`: zwei bis drei Sätze, was getragen hat und was schwer war.',
+    'Alle Antworten sind freiwillig. `reason` leer lassen. Keine Aufgaben, keine Pläne.',
+    '- energy (scale), moment, learned, keep, letGo, recovery, avoid, outlook (je einmal, meist text): Energie, wichtigster Moment, über sich gelernt, mitnehmen, loslassen, Erholung, bewusst nicht, leiser Ausblick. Knüpfe die Fragen an den Rückblick an, wo es natürlich ist.',
+  ],
+  cycleRetro: [
+    'Du bereitest den Rückblick auf ein halbes Jahr mit zwei Feuerstürmen vor. `situation`: drei bis fünf Sätze Bilanz, zuerst was entstanden ist.',
+    'Höchstens 9 Bausteine. `reason` nur, wenn es etwas Konkretes aus den Notizen zu sagen gibt.',
+    '- results (compare, wenn es `goals` gibt): `options` je Ziel mit `hint` = Endstand laut Notizen in wenigen Worten. `suggestion` nur, wo die Notizen es belegen.',
+    '- achieved, changed, insights (je einmal; text, choice oder checks): was erreicht wurde, was verworfen oder geändert wurde, was das für den nächsten Zyklus heißt.',
+    '- vision, values (je einmal; text oder choice): ob die Ergebnisse auf die Vision in `era` einzahlen, ob Werte oder Leitziele angepasst werden müssen. Nenne die Vision in der Frage in wenigen Worten.',
+    '- verdict (choice, "erfolgreich"|"teilerfolg"|"schwach") und correction (choice, "ja"|"nein"): Optionen weglassen, `suggestion` nur bei klarer Lage.',
+    '- note: höchstens eine weitere Frage, etwa zu dem, was im letzten Feuersturm-Rückblick ausdrücklich für diese Retro offen blieb.',
+  ],
+};
+
+/** Großes Ritual; `material` sind Auszüge aus den Notizen, die nicht im Bogen bleiben. */
+export const ritualRequest = (kind, { sheet, material, today }) => ({
+  system: [...COMMON, '', ...RITUAL[kind], '', ...KIND_HELP].join('\n'),
+  prompt: 'Erstelle aus den Daten auf stdin den Bogen im verlangten Format.',
+  input: JSON.stringify({ today, name: sheet.ritual.title, goals: sheet.top.map(({ id, title }) => ({ id, title })), ...sheet.ritual.facts, ...material }),
+});
+
 const task = (t) => ({ id: t.id, title: line(t.title), weight: t.weight, due: t.due, deferrals: t.deferrals, someoneWaits: t.forWhom === 'andere', goal: t.goal, flame: t.flame, recurring: t.recurring });
 
 const WEEKDAY = new Intl.DateTimeFormat('de-DE', { weekday: 'long', timeZone: 'UTC' });
@@ -129,7 +161,7 @@ export const evaluationSchema = obj(['conclusion', 'patterns', 'tasks'], {
 });
 
 const EVALUATE = [
-  'Du wertest die Antworten auf einen Tages- oder Wochenbogen aus (`kind`).',
+  'Du wertest die Antworten auf einen Bogen aus (`kind`): Tag, Woche, Feuersturm (stormReview) oder halbes Jahr (cycleRetro).',
   '- `conclusion`: zwei bis vier Sätze. Was folgt aus den Antworten? Benenne Widersprüche, etwa mehr Vorhaben als freie Zeit. Nicht nacherzählen, was gerade beantwortet wurde.',
   'Was die Antworten auslösen, ist schon eingetragen: „Ruhen lassen“ hat Datum und Aufschübe entfernt, „Streichen“ und „Erledigt“ haben die Aufgabe geschlossen, Aufgeschobenes hat seinen neuen Tag. Rate nicht dazu.',
   '- `patterns`: höchstens zwei, nur wenn `history` und Antworten zusammen etwas Wiederkehrendes zeigen, als Satz, der beim nächsten Bogen hilft. Sonst leer.',

@@ -67,7 +67,7 @@ function parseYaml(yaml) {
       continue;
     }
 
-    const pair = line.match(/^([A-Za-zÄÖÜäöüß0-9_-]+)\s*:\s*(.*)$/);
+    const pair = line.match(/^([\p{L}\p{M}\p{N}_-]+)\s*:\s*(.*)$/u);
     if (!pair) continue;
 
     const rawKey = pair[1];

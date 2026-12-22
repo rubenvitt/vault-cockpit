@@ -1347,6 +1347,11 @@ Wochen-Tracker des Feuersturms; die Planung legt Feuer-Notiz, Schritte und Flamm
 Wochennummer kommen aus der Notiz vom Typ `feuersturm`, in deren Zeitraum (`start`, `ende`) die Woche liegt.
 Ohne eine solche Notiz wird keine Woche geplant. Vorhandene Notizen werden nie überschrieben.
 
+Auch Feuersturm-Rückblick, Aschezeit und Zyklus-Retro gehen diesen Weg (`src/sheet/ritual.js`). Sie erscheinen, wenn
+ein Feuersturm (`type: feuersturm`) oder Zyklus (`type: phönix-zyklus`) laut `ende` zu Ende geht und es noch keine Notiz
+dazu gibt. Der Server legt die Notiz an, verlinkt sie und setzt den Feuersturm oder Zyklus auf `abgeschlossen`.
+Die Aschezeit wird nicht ausgewertet. Archivieren bleibt Handarbeit.
+
 Der Eingang (`src/sheet/inbox.js`) nimmt Gesprochenes und Getipptes aus der App an, sichert es und ordnet es danach
 ein: Aufgabe (Zunder), Notiz (Inbox-Ordner), Erlebtes (Tagesnotiz) oder Antwort auf eine Frage im offenen Bogen.
 Was Claude nicht sicher zuordnet, bleibt offen. Jeder Eintrag lässt sich umlenken oder zurücknehmen, solange er am
