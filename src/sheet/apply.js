@@ -1,6 +1,8 @@
 import { addDays, localDate, weekId, weekOf, zonedToUtc } from '../cockpit/week.js';
 import { answerText, line, plain, RESULTS } from './blocks.js';
 import { dayStart, dayTasks } from './collect.js';
+import { FEUER_TYPE, planFeuer } from '../cockpit/feuer.js';
+import { feuerInput, fillTracker, trackerValues, weekEntries, weekReviewText } from './week.js';
 
 /**
  * Trägt Antworten ein. Jede Änderung ist ein Eintrag im Bogen mit `state`: `pending`, `applied`,
@@ -33,12 +35,16 @@ export function planEntries(sheet) {
   const by = (use) => sheet.blocks.filter((b) => b.use === use && sheet.answers[b.id]).map((b) => ({ block: b, value: sheet.answers[b.id] }));
   const titleOf = (b, id) => b.options.find((o) => o.id === id).text;
 
-  for (const { block, value } of [...by('tasks'), ...by('leftover')]) {
+  for (const { block, value } of [...by('tasks'), ...by('leftover'), ...by('deferred')]) {
     for (const id of value.buckets.drop ?? []) add('drop', `Gestrichen: ${titleOf(block, id)}`, { task: id });
     for (const id of value.buckets.done ?? []) add('done', `Erledigt: ${titleOf(block, id)}`, { task: id });
     for (const id of value.buckets.rest ?? []) add('rest', `Ruht: ${titleOf(block, id)}`, { task: id });
     for (const id of value.buckets.tomorrow ?? []) add('defer', `Auf morgen: ${titleOf(block, id)}`, { task: id, until: addDays(sheet.date, 1) });
     for (const id of value.buckets.later ?? []) add('defer', `Auf nächste Woche: ${titleOf(block, id)}`, { task: id, until: nextMonday(sheet.date) });
+  }
+  if (sheet.kind.startsWith('week')) {
+    weekEntries(sheet, add);
+    return entries;
   }
   const [flame] = by('flame').filter((f) => !f.value.none);
   if (flame) {
@@ -146,7 +152,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
 
   function flameEvent(e, sheet) {
     const at = (hhmm) => {
-      const [year, month, day] = sheet.date.split('-').map(Number);
+      const [year, month, day] = (e.date ?? sheet.date).split('-').map(Number);
       return zonedToUtc({ year, month, day, hour: Number(hhmm.slice(0, 2)), minute: Number(hhmm.slice(3)) }, tz()).toISOString();
     };
     return { title: `🕯️ Flamme: ${e.name}`, start: at(e.from), end: at(e.to) };
@@ -196,23 +202,30 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
     flame: {
       // Stand der Termin schon vorher da, gehört er jemand anderem: nicht doppeln, nie löschen.
       async prepare(e, sheet) {
-        return { phoenix: (await taskOf(e.task)).phoenix ?? null, event: (await flameCalendar()?.find(flameEvent(e, sheet))) ?? null };
+        const t = await taskOf(e.task);
+        return { phoenix: t.phoenix ?? null, planned_on: t.planned_on ?? null, event: (await flameCalendar()?.find(flameEvent(e, sheet))) ?? null };
       },
       async run(e, sheet) {
         const calendar = flameCalendar();
         const event = calendar && !e.before.event ? await calendar.create({ ...flameEvent(e, sheet), notes: z().taskUrl(e.task) }) : null;
         // Eine vorhandene Markierung (Feuer-Schritt, Flamme einer anderen Woche) bleibt.
         const marked = !e.before.phoenix;
-        const fire = weekId(weekOf(dayStart(sheet.date, tz()), tz()));
-        if (marked) await z().updateTask(e.task, { phoenix: { role: 'flamme', fire } });
-        return { event, marked, fire, hint: calendar ? (e.before.event ? 'Stand schon im Kalender.' : null) : 'Ohne Kalendereintrag: In den Einstellungen fehlt Lichtung.' };
+        const fire = weekId(weekOf(dayStart(e.date ?? sheet.date, tz()), tz()));
+        // Aus der Wochenplanung: Die Aufgabe steht am Tag der Flamme von selbst auf der Liste.
+        const placed = Boolean(e.date) && !e.before.planned_on;
+        const fields = { ...(marked ? { phoenix: { role: 'flamme', fire } } : {}), ...(placed ? { planned_on: e.date } : {}) };
+        if (Object.keys(fields).length) await z().updateTask(e.task, fields);
+        return { event, marked, placed, fire, hint: calendar ? (e.before.event ? 'Stand schon im Kalender.' : null) : 'Ohne Kalendereintrag: In den Einstellungen fehlt Lichtung.' };
       },
       async undo(e) {
         if (e.after.event) await flameCalendar()?.remove(e.after.event);
-        if (!e.after.marked) return;
-        // Eine seitdem geänderte Markierung bleibt.
-        const { phoenix } = await taskOf(e.task);
-        if (phoenix?.role === 'flamme' && phoenix.fire === e.after.fire) await z().updateTask(e.task, { phoenix: null });
+        // Eine seitdem geänderte Markierung oder ein anderer Tag bleibt.
+        const { phoenix, planned_on } = await taskOf(e.task);
+        const fields = {
+          ...(e.after.marked && phoenix?.role === 'flamme' && phoenix.fire === e.after.fire ? { phoenix: null } : {}),
+          ...(e.after.placed && planned_on === e.date ? { planned_on: null } : {}),
+        };
+        if (Object.keys(fields).length) await z().updateTask(e.task, fields);
       },
     },
     day: {
@@ -265,11 +278,80 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
         for (const s of [...list].reverse()) writeSection(path, s.heading, s.before, s.after);
       },
     },
-    /** Fazit und Score, ans Ende des Abschnitts „Tages-Review“. */
+    /** Schritt der Woche: neue Aufgabe mit Tag und Feuer-Markierung. */
+    step: {
+      prepare: async () => ({}),
+      async run(e, sheet) {
+        const { fire, home, storm } = sheet.week;
+        const t = await z().createTask({
+          title: `${e.name} (${WEEKDAYS[new Date(`${e.date}T00:00:00Z`).getUTCDay()].slice(0, 2)})`, due: e.date, location: home, phoenix: { role: 'feuer_schritt', fire },
+          vaultLinks: [`${storm.feuerFolder}/Feuer W${storm.number} - ${storm.label}.md`], clientRef: `sheet:${sheet.id}:${sheet.revision}:${e.step}`,
+        });
+        return { task: t.id };
+      },
+      async undo(e) {
+        if (CLOSED.includes((await taskOf(e.after.task)).status)) throw new Error('Der Schritt ist in Zunder schon abgeschlossen und bleibt, wie er ist');
+        await z().setStatus(e.after.task, 'dropped');
+      },
+    },
+    /** Neue Notiz der Woche: Feuer beim Planen, Review beim Abschluss. Vorhandenes wird nie überschrieben. */
+    weekNote: {
+      async prepare(e, sheet) {
+        const { storm, monday, sunday } = sheet.week;
+        if (sheet.kind === 'weekPlan') {
+          const made = planFeuer(collector.index, { monday, sunday }, feuerInput(sheet));
+          return { path: `${made.folder}/${made.name}`, content: made.content };
+        }
+        return { path: `${storm.reviewFolder}/Feuer-Review W${storm.number} - ${storm.label}.md`, content: weekReviewText(sheet) };
+      },
+      async run(e) {
+        const { path, content } = e.before;
+        const at = path.lastIndexOf('/');
+        try {
+          editor.create({ folder: path.slice(0, at), name: path.slice(at + 1), content });
+        } catch (err) {
+          // Nach einem Abbruch steht die eigene Notiz schon da.
+          if (!editor.holds({ path, same: (text) => text === content })) throw err;
+        }
+        return { path };
+      },
+      async undo(e) {
+        editor.remove({ path: e.before.path, unchanged: (text) => bare(text) === bare(e.before.content) });
+      },
+    },
+    closeWeek: {
+      async prepare(e, sheet) {
+        needsNote(sheet);
+        return { path: sheet.day.feuer.path, status: feuerStatus(sheet.day.feuer.path) };
+      },
+      async run(e) {
+        editor.setFrontmatter({ path: e.before.path, set: { status: 'abgeschlossen' } });
+        return {};
+      },
+      async undo(e) {
+        if (feuerStatus(e.before.path) !== 'abgeschlossen') throw new Error('Der Status wurde seitdem geändert und bleibt, wie er ist');
+        editor.setFrontmatter({ path: e.before.path, set: { status: e.before.status } });
+      },
+    },
+    tracker: {
+      async prepare(e, sheet) {
+        needsNote(sheet);
+        const { path, number } = sheet.week.storm;
+        const headings = [...String(collector.index.getNote(path)?.content ?? '').matchAll(/^## (.*(?:Wochen-Tracker|1-Wochen-Feuer).*)$/gm)].map((m) => m[1].trim());
+        const sections = headings.map((heading) => {
+          const before = editor.sectionOf({ path, heading });
+          return { heading, before, after: fillTracker(before, number, trackerValues(sheet)) };
+        });
+        return { path, sections: sections.filter((s) => s.after !== null) };
+      },
+      run: async (e) => ({ ...(await KIND.note.run(e)), hint: e.before.sections.length ? null : 'In der Feuersturm-Notiz war nichts einzutragen.' }),
+      undo: (e) => KIND.note.undo(e),
+    },
+    /** Fazit und Score, ans Ende des Abschnitts „Tages-Review“; beim Wochen-Review ein eigener Abschnitt. */
     evaluation: {
       async prepare(e, sheet) {
-        const path = collector.notePath(sheet.date);
-        return { path, sections: previewSections(path, [[H.review, (before) => [before ?? '', e.text].filter(Boolean).join('\n\n')]]) };
+        const path = e.path ?? collector.notePath(sheet.date);
+        return { path, sections: previewSections(path, [[e.path ? 'Fazit' : H.review, (before) => [before ?? '', e.text].filter(Boolean).join('\n\n')]]) };
       },
       run: (e) => KIND.note.run(e),
       undo: (e) => KIND.note.undo(e),
@@ -285,6 +367,14 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       undo: (e) => z().setStatus(e.after.task, 'dropped'),
     },
   };
+
+  /** Ohne Review-Notiz gilt die Woche nicht als abgeschlossen. */
+  const needsNote = (sheet) => {
+    if (sheet.entries.find((e) => e.kind === 'weekNote')?.state !== 'applied') throw new Error('Erst muss die Review-Notiz stehen');
+  };
+  const feuerStatus = (path) => collector.index.notesOfType(FEUER_TYPE).find((n) => n.path === path)?.status ?? null;
+  /** Ohne die Flammen-Tabelle, die das Cockpit selbst nachführt, und ohne Leerzeilen. */
+  const bare = (text) => text.replace(/<!-- cockpit:flammen:start[\s\S]*?<!-- cockpit:flammen:ende[^>]*-->/g, '').replace(/\n\s*\n+/g, '\n').trim();
 
   function closing(status) {
     return {
@@ -343,7 +433,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
           e.state = 'failed';
           e.error = line(err.message, 300);
           // Beim nächsten Versuch die Notiz neu lesen, außer es steht schon etwas darin.
-          if (['note', 'evaluation'].includes(e.kind) && !e.started) delete e.before;
+          if (['note', 'evaluation', 'weekNote', 'tracker'].includes(e.kind) && !e.started) delete e.before;
         }
         save();
       }
@@ -354,7 +444,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       const e = sheet.entries.find((x) => x.id === id);
       if (!e) throw new Error('Diesen Eintrag gibt es nicht');
       if (e.state !== 'applied') return e;
-      const later = e.kind === 'note' ? sheet.entries.filter((x) => x.kind === 'evaluation' && x.state === 'applied') : [];
+      const later = ['note', 'weekNote'].includes(e.kind) ? sheet.entries.filter((x) => x.kind === 'evaluation' && x.state === 'applied') : [];
       for (const x of [...later, e]) {
         await KIND[x.kind].undo(x, sheet);
         x.state = 'undone';

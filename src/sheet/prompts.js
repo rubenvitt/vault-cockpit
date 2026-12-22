@@ -47,6 +47,31 @@ const FREE = [
   'Höchstens 2 Bausteine mit `use` note (text, choice oder scale), leicht und freiwillig. Keine Planung, keine Leistung, keine Auswertung. `reason` leer lassen.',
 ];
 
+const WEEK_PLAN = [
+  'Du bereitest die Planung einer Woche vor. `situation`: zwei bis vier Sätze, was die Woche prägt (Termine, Reisen, was aus der letzten Woche mitkommt) und wo wenig Luft ist.',
+  'Höchstens 8 Bausteine, jeder mit einem Satz Begründung in `reason`.',
+  'Zweck (`use`):',
+  '- goal (choice, immer): zwei bis drei mögliche Wochenziele als je ein ganzer Satz, erreichbar in dieser Woche und passend zu den Zielen in `stormGoals`. Eine eigene Antwort ist immer möglich.',
+  '- firstMove (choice, immer): zwei bis drei erste Züge. Ein erster Zug ist konkret und klein: eine beantwortbare Frage oder ein Mensch, den man anschreibt. Kein Ziel.',
+  '- alignment (choice, wenn es `goals` gibt): `suggestion` = [ID aus goals]. Optionen weglassen, die setzt der Server.',
+  '- steps (checks, immer): vier bis sieben Schritte, die auf das Ziel einzahlen, je Option `date` (JJJJ-MM-TT aus `days`), `text` als kurzer Schritt ohne Wochentag, `hint` höchstens ein paar Worte. Keine Termine, keine Routine. An vollen Tagen nichts. `suggestion` = die IDs, die du wirklich empfiehlst.',
+  '- flame (timeslot, bis zu 3, jede an einem anderen Tag): `date` aus `days`, 60 bis 120 Minuten in einer Lücke mit Abstand zu Terminen, nicht am Montagvormittag, `suggestion` = [Aufgaben-ID]. Nur für Aufgaben aus `tasks`. Lieber eine als drei. Ohne gelesenen Kalender keine.',
+  '- note: etwa ein Termin der nächsten 14 Tage, dessen Titel nicht sagt, was er ist, oder der Vorbereitung braucht.',
+  'Dicht gefüllte Tage überfordern. Lass Luft. Was in `lastReview` als Anpassung steht, greifst du auf. Ist etwas zum zweiten Mal liegen geblieben, frag nach der fehlenden Bedingung statt es nur neu einzuplanen.',
+];
+
+const WEEK_REVIEW = [
+  'Du bereitest den Rückblick auf eine Woche vor. `situation`: zwei bis vier Sätze, was in der Woche laut Daten geschehen ist. Zuerst das Geschaffte, keine Zahlen als Urteil.',
+  'Höchstens 9 Bausteine. `reason` nur, wenn es etwas Konkretes zu sagen gibt.',
+  'Zweck (`use`):',
+  '- goalStatus (choice, wenn es `goalOfTheWeek` gibt): `suggestion` = ["reached"|"partly"|"missed"], wenn die Daten es belegen. Optionen weglassen.',
+  '- outputs (checks, wenn etwas geschafft wurde): drei bis sechs Ergebnisse der Woche, thematisch gebündelt, je Option ein Satz. `suggestion` = alle IDs.',
+  '- results (compare, wenn es `steps` gibt): was aus den Schritten und Flammen wurde.',
+  '- deferred (sort, wenn es `deferred` gibt): Fächer keep, done, rest (ohne Datum liegen lassen), drop. Mit Vorschlag und kurzem `hint`.',
+  '- good, blocked, adjust (text, choice oder checks, je einmal): was gut lief, was gebremst hat, was sich nächste Woche ändert. Frage konkret nach dieser Woche. Bei Liegengebliebenem nicht nach Disziplin fragen, sondern welche Bedingung gefehlt hat.',
+  '- note: höchstens eine weitere Frage.',
+];
+
 const task = (t) => ({ id: t.id, title: line(t.title), weight: t.weight, due: t.due, deferrals: t.deferrals, someoneWaits: t.forWhom === 'andere', goal: t.goal, flame: t.flame, recurring: t.recurring });
 
 const WEEKDAY = new Intl.DateTimeFormat('de-DE', { weekday: 'long', timeZone: 'UTC' });
@@ -74,6 +99,22 @@ export function createRequest(mode, { sheet, recent, notes, now = null }) {
   };
 }
 
+/** Wochenbogen erstellen; `material` sind Auszüge aus Notizen und Logbuch, die nicht im Bogen bleiben. */
+export function weekRequest(kind, { sheet, material, recent, today }) {
+  const { day, week } = sheet;
+  const isPlan = kind === 'weekPlan';
+  return {
+    system: [...COMMON, '', ...(isPlan ? WEEK_PLAN : WEEK_REVIEW), '', ...KIND_HELP].join('\n'),
+    prompt: 'Erstelle aus den Daten auf stdin den Bogen im verlangten Format.',
+    input: JSON.stringify({
+      monday: week.monday, sunday: week.sunday, today, weekOfTwelve: week.storm?.number ?? null, events: day.events, sources: day.sources,
+      ...(isPlan ? { days: week.days, goals: week.goals, tasks: day.tasks.map(task), eventsAfterwards: day.upcoming } : { goalOfTheWeek: day.goal, steps: sheet.top, deferred: day.tasks.map(task) }),
+      ...material,
+      history: historyOf(recent),
+    }),
+  };
+}
+
 const str = { type: 'string' };
 const obj = (required, properties) => ({ type: 'object', additionalProperties: false, required, properties });
 const list = (items) => ({ type: 'array', items });
@@ -88,7 +129,7 @@ export const evaluationSchema = obj(['conclusion', 'patterns', 'tasks'], {
 });
 
 const EVALUATE = [
-  'Du wertest die Antworten auf einen Tagesbogen aus.',
+  'Du wertest die Antworten auf einen Tages- oder Wochenbogen aus (`kind`).',
   '- `conclusion`: zwei bis vier Sätze. Was folgt aus den Antworten? Benenne Widersprüche, etwa mehr Vorhaben als freie Zeit. Nicht nacherzählen, was gerade beantwortet wurde.',
   '- `patterns`: höchstens zwei, nur wenn `history` und Antworten zusammen etwas Wiederkehrendes zeigen, als Satz, der beim nächsten Bogen hilft. Sonst leer.',
   '- `tasks`: höchstens drei neue Aufgaben, die in den Antworten stecken und noch nicht in den Daten stehen. Sonst leer.',

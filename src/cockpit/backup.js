@@ -45,10 +45,10 @@ export const DATA_FILES = [
 
 export const MIN_PASSPHRASE = 12;
 /**
- * Größte Sicherung, die das Cockpit schreibt und wieder annimmt. 32 MB statt
+ * Größte Sicherung, die das Cockpit schreibt und wieder annimmt. 96 MB statt
  * vorher 8 wegen des Lesestapels; gepackt reicht das für einige tausend Artikel.
  */
-export const MAX_BACKUP = 32 * 1024 * 1024;
+export const MAX_BACKUP = 96 * 1024 * 1024;
 // Entpackt darf eine SQLite-Datei aus der Sicherung höchstens so groß werden.
 const MAX_SQLITE = 512 * 1024 * 1024;
 const SQLITE_MAGIC = Buffer.from('SQLite format 3\0');

@@ -55,6 +55,7 @@ export const slim = (t) => ({
   recurring: Boolean(t.recurrence),
   flame: t.phoenix?.role === 'flamme',
   running: Boolean(t.flame_running),
+  plannedOn: t.planned_on ?? null,
 });
 
 export function createCollector({ index, settings, zunder, calendars, now = () => new Date(), logger = console }) {
@@ -96,7 +97,23 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
     return findFeuer(index, week, { current: week.monday <= today && today <= week.sunday });
   }
 
+  async function rawEvents(date, days) {
+    if (!calendars?.configured()) throw new Error('Kein Kalender eingerichtet');
+    const { tz } = settings.get();
+    const r = await calendars.events(dayStart(date, tz), dayStart(addDays(date, days), tz));
+    if (r.errors?.length && !r.events.length) throw new Error('Kein Kalender war erreichbar');
+    return r.events;
+  }
+  const event = (e) => {
+    const { tz } = settings.get();
+    return { title: line(e.title, 200), date: localDate(new Date(e.start), tz), allDay: Boolean(e.allDay), from: e.allDay ? null : clock(e.start, tz), to: e.allDay ? null : clock(e.end, tz), location: line(e.location, 120) || null };
+  };
+
   return {
+    index,
+    read,
+    /** Termine ab `date` für so viele Tage. */
+    events: async (date, days) => (await rawEvents(date, days)).map(event),
     feuer: feuerOf,
     notePath,
     noteOf,
@@ -115,15 +132,9 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
           if (!z) throw new Error('Zunder ist nicht eingerichtet');
           return rawTasks(z, date);
         }, []),
-        read(sources, 'calendar', async () => {
-          if (!calendars?.configured()) throw new Error('Kein Kalender eingerichtet');
-          const r = await calendars.events(start, dayStart(addDays(date, 3), tz));
-          if (r.errors?.length && !r.events.length) throw new Error('Kein Kalender war erreichbar');
-          return r.events;
-        }, []),
+        read(sources, 'calendar', () => rawEvents(date, 3), []),
       ]);
       const feuer = free ? null : await read(sources, 'vault', () => feuerOf(date), null);
-      const event = (e) => ({ title: line(e.title, 200), date: localDate(new Date(e.start), tz), allDay: Boolean(e.allDay), from: e.allDay ? null : clock(e.start, tz), to: e.allDay ? null : clock(e.end, tz), location: line(e.location, 120) || null });
       const dayEnd = dayStart(addDays(date, 1), tz);
       const order = dayTasks(raw, date);
       return {
