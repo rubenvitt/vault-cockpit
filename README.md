@@ -1333,6 +1333,14 @@ Wikilinks. Zitat und Notiz sind entschärft wie Claudes Text im Wiki (siehe
 [Ingest](#ingest-ins-wiki)): `<…>` steht als Text da, statt als HTML zu
 verschwinden, Bilder von fremden Servern werden Links, Abfrage-Blöcke laufen nicht.
 
+### Tagesbogen
+
+Ab Werk aus (Einstellungen → Tagesbogen). Der Server (`src/sheet/`) sammelt Aufgaben aus Zunder, Termine und
+Notizen, Claude stellt daraus ohne Werkzeuge einen Bogen für Planung oder Abschluss zusammen. Nach dem Absenden
+trägt der Server die bestätigten Antworten selbst ein (Zunder, Tagesnotiz, auf Wunsch die Flamme in einen Kalender
+von Lichtung), Claude wertet danach aus. Jeder Eintrag lässt sich einzeln zurücknehmen, solange er seitdem
+unverändert ist. Bögen liegen in `/data/boegen` und sind Teil der Sicherung. Die App zeigt sie unter „Heute“.
+
 ### Traum
 
 Ein nächtlicher Lauf (VCP-156, `src/traum/`) konsolidiert das Mycel aus dem
