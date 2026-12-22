@@ -65,6 +65,8 @@ struct SheetScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SpokenStrip(dictation: session.dictation, capture: session.week.capture)
                 .padding(.horizontal, 20)
+                // Leer wäre die Leiste nur so breit wie ihr Rand und stünde als Fleck über dem Text.
+                .frame(maxWidth: .infinity)
                 .background(Ink.paper)
         }
     }
