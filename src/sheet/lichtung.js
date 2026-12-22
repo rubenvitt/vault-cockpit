@@ -26,3 +26,22 @@ export function createFlameCalendar({ url, token, calendarId, tz, fetch = global
     remove: (id) => call('delete_event', { event_id: id }),
   };
 }
+
+/** Kalender, in die Lichtung den Token schreiben lässt, nach Konto benannt; für die Auswahl in den Einstellungen. */
+export async function writableCalendars({ url, token, fetch = globalThis.fetch }) {
+  // Kürzer als sonst: Die Einstellungen warten darauf.
+  const call = createMcpCaller({ name: 'Lichtung', url, token, fetch, timeoutMs: 4000 });
+  const found = await call('list_calendars', {});
+  return (found?.calendars ?? []).filter((c) => c.mcp_writable).map((c) => ({ value: c.id, label: c.account?.name ? `${c.name} (${c.account.name})` : c.name }));
+}
+
+/**
+ * Auswahl „Kalender für Flammen“. `list` ist null ohne Zugang, `{ error }`, wenn Lichtung nicht
+ * antwortet, sonst die Kalender. Der gespeicherte Wert steht immer dabei, sonst ginge er beim Sichern verloren.
+ */
+export function calendarChoice(current, list) {
+  const known = Array.isArray(list) ? list : [];
+  const hint = !list ? 'erst Adresse und Token sichern, dann hier wählen' : list.error ? 'Lichtung antwortet gerade nicht' : 'nur dorthin wird geschrieben';
+  const extra = current && !known.some((c) => c.value === current) ? [{ value: current, label: Array.isArray(list) ? `${current} (nicht gefunden)` : 'wie gespeichert' }] : [];
+  return { hint, options: [{ value: '', label: 'keiner' }, ...extra, ...known] };
+}

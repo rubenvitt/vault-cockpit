@@ -1,5 +1,6 @@
 import { localTime, zonedParts } from '../cockpit/week.js';
 import { DEFAULT_HIDDEN_EVENTS, areaOrderRows } from '../cockpit/settings.js';
+import { calendarChoice } from '../sheet/lichtung.js';
 import { esc, head, appHeader, weekSwitch, icon } from './layout.js';
 import { backupSection, backupHint } from './backup-render.js';
 import { sessionSection, revokeForm } from './session-render.js';
@@ -736,8 +737,9 @@ function areaOrderField(order, areas) {
   <p class="meta area-order-hint">Big Rocks und Planung zeigen die Lebensbereiche in dieser Reihenfolge, das Wichtigste zuerst. Neue Bereiche aus Zunder stehen am Ende.</p>`;
 }
 
-export function renderSettings({ areas = null, stored, defaults, checks = {}, notice = null, error = null, tokens = null, created = null, shortcuts = [], captureEnabled = false, tz = 'Europe/Berlin', user = null, csrf = '', backup = null, health = false, documents = false }) {
+export function renderSettings({ areas = null, stored, defaults, checks = {}, notice = null, error = null, tokens = null, created = null, shortcuts = [], captureEnabled = false, tz = 'Europe/Berlin', user = null, csrf = '', backup = null, health = false, documents = false, flameCalendars = null }) {
   const d = defaults;
+  const calendar = calendarChoice(stored.sheet?.flameCalendar, flameCalendars);
   const token = `<input type="hidden" name="csrf" value="${esc(csrf)}">`;
   // Stand je Abschnitt (Text ohne HTML), derselbe wie in `/api/einstellungen`.
   const states = Object.fromEntries(Object.entries(sectionStates({ stored, defaults: d, checks })).map(([k, v]) => [k, v && [esc(v[0]), v[1]]]));
@@ -880,7 +882,7 @@ ${backupHint(backup)}
     <label>Ordner der Tagesnotizen<input name="sheet.notesFolder" value="${esc(stored.sheet?.notesFolder ?? '')}" placeholder="${esc(d.sheetNotesFolder ?? 'daily-notes')}"></label>
     <label><span>Lichtung-Adresse <span class="hint">für Flammen im Kalender, leer = aus</span></span><input name="sheet.lichtungUrl" type="url" value="${esc(stored.sheet?.lichtungUrl ?? '')}"></label>
     <label>Lichtung-Token<input name="sheet.lichtungToken" type="password" autocomplete="new-password" placeholder="${stored.sheet?.lichtungToken ? 'gesetzt (leer lassen = unverändert)' : ''}"></label>
-    <label><span>Kalender für Flammen <span class="hint">ID aus Lichtung; nur dorthin wird geschrieben</span></span><input name="sheet.flameCalendar" value="${esc(stored.sheet?.flameCalendar ?? '')}"></label>
+    <label><span>Kalender für Flammen <span class="hint">${esc(calendar.hint)}</span></span><select name="sheet.flameCalendar">${calendar.options.map((o) => `<option value="${esc(o.value)}"${o.value === (stored.sheet?.flameCalendar ?? '') ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>
   </div>
   ${stored.sheet?.lichtungToken ? '<label class="checkline"><input type="checkbox" name="sheet.clear" value="1"> Lichtung-Token löschen</label>' : ''}
   <h3>Eingang vorsortieren</h3>
