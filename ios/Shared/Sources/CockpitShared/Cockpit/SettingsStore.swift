@@ -343,7 +343,7 @@ public final class BackupStore {
     public private(set) var restored: BackupRestoreResult?
 
     /// Höchstgröße einer Sicherung beim Hochladen (32 MB wie der Server).
-    nonisolated public static let maxBytes = 32 * 1024 * 1024
+    nonisolated public static let maxBytes = 96 * 1024 * 1024
 
     private let remote: RemoteModel<BackupStatus>
     private let context: CockpitContext
@@ -412,7 +412,7 @@ public final class BackupStore {
     public func restore(data: Data, filename: String, passphrase: String, replace: Bool) async -> BackupRestoreResult? {
         fieldErrors = [:]
         guard !data.isEmpty else { return reject("datei", "Bitte eine Sicherung (.json) auswählen") }
-        guard data.count <= Self.maxBytes else { return reject("datei", "Die Datei ist zu groß (höchstens 32 MB).") }
+        guard data.count <= Self.maxBytes else { return reject("datei", "Die Datei ist zu groß (höchstens 96 MB).") }
         guard !passphrase.isEmpty else { return reject("passphrase", "Bitte die Passphrase der Sicherung eingeben") }
         guard !isRestoring else { return nil }
         isRestoring = true
