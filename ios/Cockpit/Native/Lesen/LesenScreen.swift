@@ -17,7 +17,7 @@ enum LesenSection: String, CaseIterable, Hashable, Identifiable {
     var label: String {
         switch self {
         case .weiter: "Weiter"
-        case .eingang: "Eingang"
+        case .eingang: "Sichten"
         case .stapel: "Stapel"
         case .folgen: "Folgen"
         case .ingest: "Ingest"
