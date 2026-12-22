@@ -8,7 +8,7 @@ COPY . .
 
 FROM node:26-alpine
 ENV NODE_ENV=production
-# Claude Code CLI für Folgen „Podcast“ und „Report“ (src/lesen/claude.js); leer = ohne.
+# Claude Code CLI für Bögen, Ingest, Traum und Fragen (src/lesen/claude.js); leer = ohne.
 ARG CLAUDE_CODE_VERSION=2.1.309
 RUN apk add --no-cache wget && mkdir -p /data && chown node:node /data
 # Unter /tmp installieren: Als root nach / hängt die Installation sonst manchmal.
