@@ -3,6 +3,8 @@ name: Cockpit
 
 options:
   bundleIdPrefix: dev.rubeen
+  # Sonst sind Systemtexte und Wochentage englisch („Search“, „Tuesday“).
+  developmentLanguage: de
   deploymentTarget:
     # 26.1 für Liquid Glass und das Zubehör der Tableiste (`tabViewBottomAccessory(isEnabled:)`),
     # VCP-153. (17.4 brauchte schon ASWebAuthenticationSession mit https-Callback.)

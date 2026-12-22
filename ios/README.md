@@ -534,3 +534,10 @@ App Group `group.dev.rubeen.cockpit` und Keychain-Gruppe
 `AppConfiguration` liefert beide Namen. Ohne Signieren (Simulator-CI) fehlt das Team-Präfix,
 und Keychain-Zugriffe mit Zugriffsgruppe scheitern. Keychain-Code daher nicht in den CI-Tests
 gegen die echte Keychain prüfen.
+
+## Widget und Aufnahmeknopf
+
+`Widgets/` (`dev.rubeen.cockpit.widgets`, nur iPhone und iPad) zeigt Wochenziel, erste Aufgabe und
+nächsten Termin auf Start- und Sperrbildschirm, ohne Netz den letzten Stand mit Uhrzeit. „Sprechen“
+gibt es im mittleren Widget und als Steuerung fürs Kontrollzentrum. Die Aufnahme startet nur über
+`SpeakIntent`, nie über einen Link: Den könnte jede Webseite aufrufen.
