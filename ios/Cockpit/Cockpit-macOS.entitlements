@@ -12,6 +12,9 @@
 	<!-- Sicherung, OPML und Kurzbefehle über das Teilen-Blatt bzw. die Dateiauswahl. -->
 	<key>com.apple.security.files.user-selected.read-write</key>
 	<true/>
+	<!-- Sprechen statt Tippen. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:$(COCKPIT_SERVER_HOST)</string>

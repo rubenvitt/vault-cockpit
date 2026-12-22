@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Cockpit</string>
+	<string>Laterne</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -18,20 +18,44 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.rubeen.cockpit</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>dev.rubeen.cockpit</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CockpitAppGroup</key>
 	<string>group.dev.rubeen.cockpit</string>
 	<key>CockpitKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)dev.rubeen.cockpit.shared</string>
+	<key>CockpitSelfUpdate</key>
+	<string>$(COCKPIT_SELF_UPDATE)</string>
 	<key>CockpitServerURL</key>
 	<string>$(COCKPIT_SERVER_URL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
+	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Damit du sprechen statt tippen kannst. Die Aufnahme bleibt auf dem Gerät und wird gelöscht, sobald der Text gesichert ist.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Macht aus der Aufnahme Text, auf dem Gerät.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
 	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
@@ -42,6 +66,13 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>

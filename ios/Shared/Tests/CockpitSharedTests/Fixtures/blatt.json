@@ -1,0 +1,692 @@
+{
+  "date": "2026-12-22",
+  "week": "2026-W52",
+  "goal": null,
+  "feuer": null,
+  "tasks": [],
+  "done": [
+    {
+      "id": "t2",
+      "ref": "DEM-2",
+      "title": "Vortrag gliedern",
+      "status": "done",
+      "done": true,
+      "due": "2026-12-23",
+      "weight": "glut",
+      "forWhom": null,
+      "deferrals": 0,
+      "goal": null,
+      "recurring": false,
+      "flame": false,
+      "running": false,
+      "url": "http://127.0.0.1:4801/#/aufgabe/t2"
+    }
+  ],
+  "events": [
+    {
+      "title": "Chorprobe planen",
+      "date": "2026-12-22",
+      "allDay": false,
+      "from": "10:00",
+      "to": "11:00",
+      "location": null
+    },
+    {
+      "title": "Training",
+      "date": "2026-12-22",
+      "allDay": false,
+      "from": "18:00",
+      "to": "19:30",
+      "location": null
+    }
+  ],
+  "upcoming": [
+    {
+      "title": "Vortrag Generalprobe",
+      "date": "2026-12-23",
+      "allDay": false,
+      "from": "09:00",
+      "to": "10:30",
+      "location": null
+    }
+  ],
+  "sources": {
+    "calendar": {
+      "ok": true
+    },
+    "zunder": {
+      "ok": true
+    },
+    "vault": {
+      "ok": true
+    }
+  },
+  "free": false,
+  "asOf": "2026-12-22T17:14:30.243Z",
+  "today": "2026-12-22",
+  "notePath": "daily-notes/2026-12-22.md",
+  "zunderUrl": "http://127.0.0.1:4801/",
+  "plan": {
+    "id": "2026-12-22-plan",
+    "date": "2026-12-22",
+    "kind": "plan",
+    "revision": 1,
+    "free": false,
+    "state": "done",
+    "createdAt": "2026-12-22T17:10:23.687Z",
+    "source": "claude",
+    "situation": "Termine sind nur 10–11 Uhr (Chorprobe planen) und 18–19:30 Uhr (Training), dazwischen ist viel Platz. Eng wird es bei der Vortragsgliederung, denn morgen um 9 Uhr ist Generalprobe.",
+    "blocks": [
+      {
+        "id": "aufgaben",
+        "kind": "sort",
+        "use": "tasks",
+        "question": "Was kommt heute dran?",
+        "reason": "Die Gliederung wird vor der Generalprobe gebraucht, beim Chor wartet jemand, und gestern hast du notiert, mit dem Regal anzufangen.",
+        "options": [
+          {
+            "id": "t2",
+            "text": "Vortrag gliedern",
+            "hint": "Vor der Generalprobe morgen 9 Uhr",
+            "barred": []
+          },
+          {
+            "id": "t1",
+            "text": "Werkstattregal bauen",
+            "hint": "Heute fällig",
+            "barred": []
+          },
+          {
+            "id": "t4",
+            "text": "Belege sortieren",
+            "hint": "Schon zweimal verschoben: heute tun, ruhen lassen oder streichen",
+            "barred": [
+              "tomorrow",
+              "later"
+            ]
+          },
+          {
+            "id": "t3",
+            "text": "Rückmeldung an den Chor",
+            "hint": "Jemand wartet",
+            "barred": []
+          },
+          {
+            "id": "t5",
+            "text": "Blumen gießen",
+            "hint": "Wiederkehrend",
+            "barred": [
+              "drop",
+              "rest"
+            ]
+          },
+          {
+            "id": "t6",
+            "text": "Altes Fahrrad inserieren",
+            "hint": "Seit 13.12. fällig",
+            "barred": []
+          }
+        ],
+        "buckets": [
+          {
+            "id": "today",
+            "text": "Heute"
+          },
+          {
+            "id": "tomorrow",
+            "text": "Morgen"
+          },
+          {
+            "id": "rest",
+            "text": "Ruhen lassen"
+          },
+          {
+            "id": "drop",
+            "text": "Streichen"
+          }
+        ],
+        "suggestion": {
+          "today": [
+            "t2",
+            "t1",
+            "t3",
+            "t5"
+          ],
+          "tomorrow": [],
+          "rest": [
+            "t4",
+            "t6"
+          ],
+          "drop": []
+        }
+      },
+      {
+        "id": "block",
+        "question": "Wann gliederst du den Vortrag?",
+        "reason": "Zwischen Chorprobe planen und Training ist Platz, und die Generalprobe ist schon morgen früh; ein Wochenziel ist nicht gesetzt.",
+        "kind": "timeslot",
+        "use": "flame",
+        "options": [
+          {
+            "id": "t2",
+            "text": "Vortrag gliedern",
+            "hint": ""
+          },
+          {
+            "id": "t1",
+            "text": "Werkstattregal bauen",
+            "hint": ""
+          }
+        ],
+        "suggestion": {
+          "from": "13:00",
+          "to": "14:30",
+          "task": "t2"
+        }
+      },
+      {
+        "id": "probe",
+        "question": "Was brauchst du für die Generalprobe morgen außer der Gliederung?",
+        "reason": "Die Generalprobe ist morgen von 9 bis 10:30 Uhr, heute ist der letzte volle Tag davor.",
+        "kind": "text",
+        "use": "note"
+      },
+      {
+        "id": "klein",
+        "question": "Wann erledigst du heute die kleinen Dinge?",
+        "reason": "Gestern haben dich zu viele kleine Dinge am Vormittag gebremst.",
+        "kind": "choice",
+        "use": "note",
+        "options": [
+          {
+            "id": "chor",
+            "text": "Gebündelt direkt nach der Chorprobenplanung",
+            "hint": ""
+          },
+          {
+            "id": "nachmittag",
+            "text": "Gebündelt am Nachmittag",
+            "hint": ""
+          }
+        ],
+        "suggestion": []
+      }
+    ],
+    "answers": {
+      "aufgaben": {
+        "buckets": {
+          "today": [
+            "t2",
+            "t1",
+            "t3",
+            "t5"
+          ],
+          "tomorrow": [],
+          "rest": [
+            "t4",
+            "t6"
+          ],
+          "drop": []
+        }
+      },
+      "block": {
+        "from": "13:00",
+        "to": "14:30",
+        "task": "t2"
+      },
+      "probe": {
+        "text": "Folien ausdrucken und Beamer testen"
+      },
+      "klein": {
+        "option": "chor"
+      }
+    },
+    "submittedAt": "2026-12-22T17:10:29.802Z",
+    "sources": {
+      "calendar": {
+        "ok": true
+      },
+      "zunder": {
+        "ok": true
+      },
+      "vault": {
+        "ok": true
+      }
+    },
+    "events": [
+      {
+        "title": "Chorprobe planen",
+        "date": "2026-12-22",
+        "allDay": false,
+        "from": "10:00",
+        "to": "11:00",
+        "location": null
+      },
+      {
+        "title": "Training",
+        "date": "2026-12-22",
+        "allDay": false,
+        "from": "18:00",
+        "to": "19:30",
+        "location": null
+      }
+    ],
+    "entries": [
+      {
+        "id": "rest-1",
+        "kind": "rest",
+        "title": "Ruht: Belege sortieren",
+        "state": "applied",
+        "message": null,
+        "path": null
+      },
+      {
+        "id": "rest-2",
+        "kind": "rest",
+        "title": "Ruht: Altes Fahrrad inserieren",
+        "state": "applied",
+        "message": null,
+        "path": null
+      },
+      {
+        "id": "flame-3",
+        "kind": "flame",
+        "title": "Flamme 13:00–14:30: Vortrag gliedern",
+        "state": "applied",
+        "message": "Ohne Kalendereintrag: In den Einstellungen fehlt Lichtung.",
+        "path": null
+      },
+      {
+        "id": "day-4",
+        "kind": "day",
+        "title": "Reihenfolge in Zunder",
+        "state": "applied",
+        "message": null,
+        "path": null
+      },
+      {
+        "id": "note-5",
+        "kind": "note",
+        "title": "Tagesnotiz",
+        "state": "applied",
+        "message": null,
+        "path": "daily-notes/2026-12-22.md"
+      }
+    ],
+    "evaluation": {
+      "conclusion": "Folien ausdrucken und Beamer testen haben noch keine Zeit, und vor der Generalprobe morgen um 9 Uhr bleibt dafür praktisch nur heute. Gedruckt werden kann erst, wenn nach der Gliederung auch die Folien stehen, plane dafür Zeit zwischen 14:30 und 18 Uhr ein. Das Werkstattregal ist ebenfalls ohne Zeitfenster und sollte erst danach kommen, auch wenn es heute fällig ist.",
+      "patterns": [],
+      "tasks": [
+        {
+          "id": "3ce0a895",
+          "title": "Folien ausdrucken",
+          "reason": "Für die Generalprobe morgen genannt, steht noch nicht in den Aufgaben.",
+          "entry": null
+        },
+        {
+          "id": "9e02c555",
+          "title": "Beamer testen",
+          "reason": "Für die Generalprobe morgen genannt, steht noch nicht in den Aufgaben.",
+          "entry": null
+        }
+      ],
+      "score": null,
+      "scoreReason": null,
+      "question": null
+    },
+    "evaluationError": null
+  },
+  "review": {
+    "id": "2026-12-22-review",
+    "date": "2026-12-22",
+    "kind": "review",
+    "revision": 1,
+    "free": false,
+    "state": "done",
+    "createdAt": "2026-12-22T17:11:08.629Z",
+    "source": "claude",
+    "situation": "Du hast „Vortrag gliedern“ erledigt, 80 Minuten sind dafür erfasst. Offen sind unter anderem das Werkstattregal und die Rückmeldung an den Chor, auf die jemand wartet. Morgen um 09:00 ist die Generalprobe zum Vortrag.",
+    "blocks": [
+      {
+        "id": "results",
+        "kind": "compare",
+        "use": "results",
+        "question": "Was wurde aus den ersten drei?",
+        "reason": "",
+        "options": [
+          {
+            "id": "t2",
+            "text": "Vortrag gliedern",
+            "hint": "in Zunder erledigt"
+          },
+          {
+            "id": "t1",
+            "text": "Werkstattregal bauen",
+            "hint": ""
+          },
+          {
+            "id": "t3",
+            "text": "Rückmeldung an den Chor",
+            "hint": ""
+          }
+        ],
+        "buckets": [
+          {
+            "id": "reached",
+            "text": "Erreicht"
+          },
+          {
+            "id": "partly",
+            "text": "Teilweise"
+          },
+          {
+            "id": "missed",
+            "text": "Nicht"
+          }
+        ],
+        "suggestion": {
+          "t2": "reached"
+        }
+      },
+      {
+        "id": "leftover",
+        "kind": "sort",
+        "use": "leftover",
+        "question": "Wohin mit dem Offenen?",
+        "reason": "Auf die Rückmeldung an den Chor wartet jemand. „Belege sortieren“ wurde schon zweimal verschoben: heute tun, ruhen lassen oder streichen.",
+        "options": [
+          {
+            "id": "t1",
+            "text": "Werkstattregal bauen",
+            "hint": "Heute fällig",
+            "barred": []
+          },
+          {
+            "id": "t4",
+            "text": "Belege sortieren",
+            "hint": "Fällig seit 20.12., 2-mal verschoben",
+            "barred": [
+              "tomorrow",
+              "later"
+            ]
+          },
+          {
+            "id": "t3",
+            "text": "Rückmeldung an den Chor",
+            "hint": "Jemand wartet",
+            "barred": []
+          },
+          {
+            "id": "t5",
+            "text": "Blumen gießen",
+            "hint": "Wiederkehrend",
+            "barred": [
+              "drop",
+              "rest"
+            ]
+          },
+          {
+            "id": "t6",
+            "text": "Altes Fahrrad inserieren",
+            "hint": "Fällig seit 13.12.",
+            "barred": []
+          }
+        ],
+        "buckets": [
+          {
+            "id": "tomorrow",
+            "text": "Morgen"
+          },
+          {
+            "id": "later",
+            "text": "Nächste Woche"
+          },
+          {
+            "id": "done",
+            "text": "Erledigt"
+          },
+          {
+            "id": "rest",
+            "text": "Ruhen lassen"
+          },
+          {
+            "id": "drop",
+            "text": "Streichen"
+          }
+        ],
+        "suggestion": {
+          "tomorrow": [
+            "t3",
+            "t5"
+          ],
+          "later": [
+            "t1"
+          ],
+          "done": [],
+          "rest": [
+            "t4",
+            "t6"
+          ],
+          "drop": []
+        }
+      },
+      {
+        "id": "good",
+        "question": "Was hat beim Gliedern des Vortrags gut funktioniert?",
+        "reason": "",
+        "kind": "text",
+        "use": "good"
+      },
+      {
+        "id": "blocked",
+        "question": "Was hat bei der Rückmeldung an den Chor und den kleinen Dingen gefehlt?",
+        "reason": "Die kleinen Dinge wolltest du gebündelt direkt nach der Chorprobenplanung erledigen.",
+        "kind": "checks",
+        "use": "blocked",
+        "options": [
+          {
+            "id": "time",
+            "text": "Ein freies Zeitfenster nach der Planung",
+            "hint": ""
+          },
+          {
+            "id": "info",
+            "text": "Eine Information oder Entscheidung von der Chorprobenplanung",
+            "hint": ""
+          },
+          {
+            "id": "energy",
+            "text": "Energie",
+            "hint": ""
+          },
+          {
+            "id": "list",
+            "text": "Klarheit, was zu den kleinen Dingen gehört",
+            "hint": ""
+          }
+        ],
+        "suggestion": []
+      },
+      {
+        "id": "tomorrow",
+        "question": "Was ist für die Generalprobe morgen um 09:00 schon bereit?",
+        "reason": "Du hattest Ausdruck und Beamertest notiert.",
+        "kind": "checks",
+        "use": "tomorrow",
+        "options": [
+          {
+            "id": "outline",
+            "text": "Gliederung",
+            "hint": ""
+          },
+          {
+            "id": "print",
+            "text": "Folien ausgedruckt",
+            "hint": ""
+          },
+          {
+            "id": "beamer",
+            "text": "Beamer getestet",
+            "hint": ""
+          }
+        ],
+        "suggestion": []
+      }
+    ],
+    "answers": {
+      "results": {
+        "items": {
+          "t2": "reached",
+          "t1": "missed"
+        }
+      },
+      "leftover": {
+        "buckets": {
+          "tomorrow": [
+            "t3",
+            "t5"
+          ],
+          "later": [
+            "t1"
+          ],
+          "done": [],
+          "rest": [
+            "t4",
+            "t6"
+          ],
+          "drop": []
+        }
+      },
+      "good": {
+        "text": "Der Nachmittag war zerrissen, das Holz lag noch im Auto."
+      },
+      "blocked": {
+        "options": [
+          "time"
+        ]
+      },
+      "tomorrow": {
+        "options": [
+          "outline"
+        ]
+      }
+    },
+    "submittedAt": "2026-12-22T17:11:14.907Z",
+    "sources": {
+      "calendar": {
+        "ok": true
+      },
+      "zunder": {
+        "ok": true
+      },
+      "vault": {
+        "ok": true
+      },
+      "log": {
+        "ok": true
+      }
+    },
+    "events": [
+      {
+        "title": "Chorprobe planen",
+        "date": "2026-12-22",
+        "allDay": false,
+        "from": "10:00",
+        "to": "11:00",
+        "location": null
+      },
+      {
+        "title": "Training",
+        "date": "2026-12-22",
+        "allDay": false,
+        "from": "18:00",
+        "to": "19:30",
+        "location": null
+      }
+    ],
+    "entries": [
+      {
+        "id": "rest-1",
+        "kind": "rest",
+        "title": "Ruht: Belege sortieren",
+        "state": "applied",
+        "message": null,
+        "path": null
+      },
+      {
+        "id": "rest-2",
+        "kind": "rest",
+        "title": "Ruht: Altes Fahrrad inserieren",
+        "state": "applied",
+        "message": null,
+        "path": null
+      },
+      {
+        "id": "defer-3",
+        "kind": "defer",
+        "title": "Auf morgen: Rückmeldung an den Chor",
+        "state": "applied",
+        "message": null,
+        "path": null
+      },
+      {
+        "id": "defer-4",
+        "kind": "defer",
+        "title": "Auf morgen: Blumen gießen",
+        "state": "applied",
+        "message": null,
+        "path": null
+      },
+      {
+        "id": "defer-5",
+        "kind": "defer",
+        "title": "Auf nächste Woche: Werkstattregal bauen",
+        "state": "applied",
+        "message": null,
+        "path": null
+      },
+      {
+        "id": "note-6",
+        "kind": "note",
+        "title": "Tages-Review in der Tagesnotiz",
+        "state": "applied",
+        "message": null,
+        "path": "daily-notes/2026-12-22.md"
+      },
+      {
+        "id": "evaluation-7",
+        "kind": "evaluation",
+        "title": "Fazit in der Tagesnotiz",
+        "state": "applied",
+        "message": null,
+        "path": "daily-notes/2026-12-22.md"
+      }
+    ],
+    "evaluation": {
+      "conclusion": "Für die Generalprobe morgen um 09:00 ist nur die Gliederung als bereit genannt; falls du mehr brauchst, muss das vorher passieren. Auf die Rückmeldung an den Chor wartet jemand, und heute fehlte dafür ein freies Fenster: Leg für morgen nach der Probe eine feste Zeit dafür fest.",
+      "patterns": [],
+      "tasks": [
+        {
+          "id": "203678d2",
+          "title": "Holz aus dem Auto ausladen",
+          "reason": "Laut deiner Antwort lag es noch im Auto; das Werkstattregal ist auf nächste Woche verschoben.",
+          "entry": null
+        }
+      ],
+      "score": 4,
+      "scoreReason": "Vortrag gegliedert (+1), Werkstattregal und Rückmeldung an den Chor nicht erreicht (je −1), bei zerrissenem Nachmittag.",
+      "question": {
+        "text": "Reicht die Gliederung für die Generalprobe morgen um 09:00?",
+        "options": [
+          "Ja, reicht",
+          "Nein, Folien fehlen",
+          "Nein, anderes fehlt"
+        ],
+        "answer": null
+      }
+    },
+    "evaluationError": null
+  },
+  "busy": [],
+  "reviewHour": 18
+}

@@ -91,7 +91,7 @@ struct PlanScreen: View {
                 }) {
                     Button("Zur Woche") {
                         toasts.signal(.selection)
-                        model.open(.week(week.current ? nil : week.id))
+                        model.showWeek(week.current ? nil : week.id)
                     }
                 }
             }
@@ -243,6 +243,6 @@ struct PlanEnv {
     func showWeek() {
         guard let week = store.model?.week else { return }
         toasts.signal(.selection)
-        model.open(.week(week.current ? nil : week.id))
+        model.showWeek(week.current ? nil : week.id)
     }
 }

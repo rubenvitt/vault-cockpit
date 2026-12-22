@@ -1,3 +1,4 @@
+import AVFAudio
 import CockpitShared
 import Foundation
 import Network
@@ -28,9 +29,13 @@ final class CockpitSession {
     let shortcuts: ShortcutsStore
     let backup: BackupStore
     let health: HealthStore
+    /// „Heute“ mit Tagesplanung und Tagesabschluss; Sprechen statt Tippen.
+    let sheets: SheetStore
+    let dictation: DictationStore
 
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private var online = true
+    @ObservationIgnored private var interruptions: NSObjectProtocol?
 
     init(serverURL: URL, token: String) {
         context = CockpitContext(
@@ -51,6 +56,13 @@ final class CockpitSession {
         shortcuts = ShortcutsStore(context: context)
         backup = BackupStore(context: context)
         health = HealthStore(context: context)
+        sheets = SheetStore(context: context, drafts: .applicationSupport())
+        dictation = DictationStore(engine: DictationEngines.current(), directory: DictationStore.defaultDirectory)
+        dictation.deliver = { [sheets, capture = week.capture] item, text in
+            // Ist der Bogen inzwischen abgeschickt, landet das Gesprochene in der Schnelleingabe statt nirgends.
+            if let draft = item.draftID, let block = item.blockID, sheets.append(text, recording: item.id, toBlock: block, draftID: draft) { return true }
+            return capture.take(text, id: item.id, created: item.created)
+        }
     }
 
     var toasts: ToastCenter { context.toasts }
@@ -67,6 +79,13 @@ final class CockpitSession {
         self.monitor = monitor
         Task { await week.capture.resume() }
         Task { await reading.resume() }
+        Task { await dictation.resume() }
+        // Anruf oder Siri beenden die Aufnahme; was gesagt wurde, bleibt.
+        interruptions = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            guard raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+            Task { @MainActor in await self?.dictation.finish() }
+        }
     }
 
     /// Abmelden oder neue Anmeldung: Netz, Vorschau und Wiederholung anhalten, Meldungen weg.
@@ -75,6 +94,10 @@ final class CockpitSession {
         monitor = nil
         week.capture.stop()
         reading.stop()
+        sheets.stop()
+        if let interruptions { NotificationCenter.default.removeObserver(interruptions) }
+        interruptions = nil
+        Task { await dictation.finish() }
         context.toasts.dismissAll()
     }
 
@@ -82,6 +105,8 @@ final class CockpitSession {
     func foreground() async {
         await week.capture.flush()
         await reading.flush()
+        await dictation.resume()
+        await sheets.refresh()
         if let updated = week.state.lastUpdated, context.now().timeIntervalSince(updated) > 60, !week.state.isRefreshing {
             await week.refresh()
         }
@@ -95,7 +120,9 @@ final class CockpitSession {
         self.online = online
         guard back else { return }
         Task {
+            await dictation.resume()
             await week.capture.flush()
+            await sheets.refresh()
             if week.state.isStale || week.state.isOffline { await week.refresh() }
             // Rückblick und Planung nur, wenn sie schon etwas zeigen.
             if review.model != nil, review.state.isStale || review.state.isOffline { await review.refresh() }

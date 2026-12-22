@@ -65,7 +65,14 @@ targets:
     info:
       path: Cockpit/Info.plist
       properties:
-        CFBundleDisplayName: Cockpit
+        # Sichtbarer Name; Bundle-ID, Keychain und App-Group bleiben, sonst wäre es eine neue App ohne ihre Daten.
+        CFBundleDisplayName: Laterne
+        NSMicrophoneUsageDescription: Damit du sprechen statt tippen kannst. Die Aufnahme bleibt auf dem Gerät und wird gelöscht, sobald der Text gesichert ist.
+        NSSpeechRecognitionUsageDescription: Macht aus der Aufnahme Text, auf dem Gerät.
+        # Link aus Zunder: dev.rubeen.cockpit://heute
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.rubeen.cockpit
+            CFBundleURLSchemes: [dev.rubeen.cockpit]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CockpitServerURL: $(COCKPIT_SERVER_URL)

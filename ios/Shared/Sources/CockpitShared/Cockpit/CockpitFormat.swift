@@ -89,6 +89,16 @@ public enum CockpitFormat {
         return "\(two(d)).\(two(m))."
     }
 
+    /// `2026-10-12` → „Montag“.
+    public static func weekday(_ day: String) -> String { german(day, .dateTime.weekday(.wide)) }
+
+    /// `2026-10-12` → „12. Oktober“.
+    public static func dayAndMonth(_ day: String) -> String { german(day, .dateTime.day().month(.wide)) }
+
+    private static func german(_ text: String, _ style: Date.FormatStyle) -> String {
+        self.day(from: text, in: .current).map { $0.formatted(style.locale(Locale(identifier: "de_DE"))) } ?? text
+    }
+
     /// Tag ausgeschrieben wie im Kopf des Rückblicks: `2026-10-12` → „12.10.2026“.
     public static func fullDay(_ day: String) -> String {
         day.split(separator: "-").reversed().joined(separator: ".")

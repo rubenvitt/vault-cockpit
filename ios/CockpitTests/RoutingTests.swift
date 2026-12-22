@@ -85,7 +85,7 @@ final class RoutingTests: XCTestCase {
     @MainActor
     func testReadingLinksSwitchToTheReadingTab() async {
         let model = app()
-        XCTAssertEqual(model.tab, .inbox, "die App beginnt beim Sichten")
+        XCTAssertEqual(model.tab, .today, "die App beginnt mit dem Blatt")
         model.open(path: "/lesen/stapel?zeit=15")
         XCTAssertEqual(model.tab, .reading)
         XCTAssertEqual(model.readingSection, .stapel)
@@ -104,7 +104,7 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(model.reviewWeek, "2026-W43")
         XCTAssertEqual(model.readingPath, [], "Bereich wechseln schließt die Leseansicht")
 
-        model.tab = .week
+        model.tab = .today
         model.open(path: "/lesen/doc?id=d3#h-m1")
         XCTAssertEqual(model.tab, .reading)
         XCTAssertEqual(model.readingPath, [.reader(id: "d3", highlight: "m1", resume: false)], "aus einem anderen Reiter frisch")
@@ -136,6 +136,7 @@ final class RoutingTests: XCTestCase {
     @MainActor
     func testInboxAndWeiterAreTabsWithTheirOwnStack() async {
         let model = app()
+        model.tab = .inbox
         model.open(path: "/lesen/doc?id=d1")
         XCTAssertEqual(model.tab, .inbox, "aus dem Sichten heraus auf dessen Stapel")
         XCTAssertEqual(model.inboxPath, [.reader(id: "d1", highlight: nil, resume: false)])
@@ -177,15 +178,15 @@ final class RoutingTests: XCTestCase {
         model.open(path: "/")
         XCTAssertNil(model.pageSheet, "ein Reiter schließt das Blatt")
         XCTAssertEqual(model.pageSheetPath, [])
-        XCTAssertEqual(model.tab, .week)
+        XCTAssertEqual(model.tab, .today)
 
         model.open(path: "/rueckblick?woche=2026-W41")
-        XCTAssertEqual(model.tab, .week)
-        XCTAssertEqual(model.weekPath, [.review], "der Rückblick liegt auf dem Stapel der Woche")
+        XCTAssertEqual(model.tab, .today)
+        XCTAssertEqual(model.todayPath, [.week, .review], "der Rückblick liegt auf dem Stapel der Woche")
         model.openReviewOfShownWeek()
-        XCTAssertEqual(model.weekPath, [.review], "nicht zweimal")
+        XCTAssertEqual(model.todayPath, [.week, .review], "nicht zweimal")
         model.open(path: "/")
-        XCTAssertEqual(model.weekPath, [])
+        XCTAssertEqual(model.todayPath, [])
 
         model.open(page: .health)
         XCTAssertEqual(model.pageSheet?.root, .health, "Störung aus der Woche: Zustand als Blatt")
@@ -194,14 +195,14 @@ final class RoutingTests: XCTestCase {
 
         model.open(page: .search(""))
         XCTAssertEqual(model.pageSheet?.root, .search(""), "Suche aus einem Link als Blatt")
-        XCTAssertEqual(model.tab, .week)
+        XCTAssertEqual(model.tab, .today)
     }
 
     @MainActor
     func testSettingsLinks() async {
         let model = app()
         model.open(path: "/einstellungen#tokens")
-        XCTAssertEqual(model.tab, .inbox, "die Einstellungen sind ein Blatt, der Reiter bleibt")
+        XCTAssertEqual(model.tab, .today, "die Einstellungen sind ein Blatt, der Reiter bleibt")
         XCTAssertEqual(model.pageSheet?.root, .settings(section: nil))
         XCTAssertEqual(model.pageSheetPath, [.settings(section: "tokens")])
         model.open(page: .health)
@@ -225,7 +226,7 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(LesenSection.library.map(\.label), ["Stapel", "Folgen", "Markiert", "Wiedersehen", "Ingest", "Wissen", "Feeds"])
         XCTAssertEqual(Set(LesenSection.library + [.eingang, .weiter]), Set(LesenSection.allCases), "jeder Bereich hat einen Platz")
         XCTAssertTrue(AppTab.inbox.isReading && AppTab.reading.isReading && AppTab.weiter.isReading)
-        XCTAssertFalse(AppTab.week.isReading || AppTab.search.isReading)
+        XCTAssertFalse(AppTab.today.isReading || AppTab.search.isReading)
     }
 
     func testInboxSwipe() {

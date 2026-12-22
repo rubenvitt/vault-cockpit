@@ -64,7 +64,7 @@ struct ReviewScreen: View {
                 }) {
                     Button("Zur Woche") {
                         toasts.signal(.selection)
-                        model.open(.week(week.current ? nil : week.id))
+                        model.showWeek(week.current ? nil : week.id)
                     }
                 }
             }

@@ -1,14 +1,16 @@
 import CockpitShared
 import SwiftUI
 
-/// Schnelleingabe unten auf der Woche (`captureBar`): wächst beim Tippen, `!` vorne macht eine
-/// Zunder-Aufgabe daraus, Return sendet. Darunter die Vorschau, darüber der Puffer ohne Netz.
+/// Schnelleingabe unten auf Heute und Woche: tippen oder sprechen, das Ziel (Notiz, Aufgabe,
+/// Erlebtes) steht davor und wechselt mit einem Tipp; `!` vorne macht eine Zunder-Aufgabe daraus,
+/// Return sendet. Darunter die Vorschau, darüber der Puffer ohne Netz.
 @MainActor
 struct CaptureBar: View {
     @Bindable var store: CaptureStore
     let model: AppModel
     var focused: FocusState<Bool>.Binding
 
+    @Environment(CockpitSession.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shake: CGFloat = 0
     @State private var showsOutbox = false
@@ -16,13 +18,19 @@ struct CaptureBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !store.entries.isEmpty {
+            SpokenStrip(dictation: session.dictation, capture: store)
+            if store.waitingCount + store.failedCount > 0 {
                 outboxRow
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             HStack(alignment: .bottom, spacing: 8) {
                 field
-                sendButton
+                // Leeres Feld: sprechen. Mit Text: senden.
+                if store.text.isEmpty, !store.isSending {
+                    MicButton(dictation: session.dictation)
+                } else {
+                    sendButton
+                }
             }
             if let preview = store.preview {
                 Text(preview.line)
@@ -34,7 +42,7 @@ struct CaptureBar: View {
                     .accessibilityLabel("Vorschau: \(preview.line)")
             } else if focused.wrappedValue && store.text.isEmpty {
                 // Der lange Platzhalter passte auf dem iPhone nicht in eine Zeile; der Hinweis steht darunter.
-                Text("Mit ! vorne wird es eine Zunder-Aufgabe")
+                Text("Mit ! vorne wird es eine Aufgabe in Zunder")
                     .font(.caption)
                     .foregroundStyle(Theme.text3)
                     .padding(.horizontal, 12)
@@ -44,8 +52,8 @@ struct CaptureBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .background(Ink.paper)
+        .overlay(alignment: .top) { InkLine() }
         .animation(.snappy, value: store.preview?.line)
         .animation(.snappy, value: focused.wrappedValue)
         .animation(.snappy, value: store.entries.count)
@@ -63,15 +71,24 @@ struct CaptureBar: View {
         // Mitte statt Grundlinie: Mit dem mitwachsenden Feld meldete die Grundlinie die falsche
         // Zeile, das Kästchen stand über dem Text.
         HStack(alignment: .center, spacing: 8) {
-            Text(store.label)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(store.isTask ? Theme.onAccent : Theme.text2)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(store.isTask ? Theme.accent : Theme.bgSunk, in: Capsule())
-                .fixedSize()
-                .contentTransition(.opacity)
-                .accessibilityHidden(true)
+            Menu {
+                Picker("Wohin", selection: $store.place) {
+                    ForEach(CapturePlace.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+            } label: {
+                Text(store.label)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(store.place == .note ? Ink.ink2 : Ink.paper)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(store.place == .note ? .clear : Ink.ink, in: RoundedRectangle(cornerRadius: 4))
+                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(store.place == .note ? Ink.lineStrong : Ink.ink) }
+                    .fixedSize()
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Ziel: \(store.label)")
             TextField("Gedanke festhalten …", text: $store.text, axis: .vertical)
                 .font(.body)
                 .lineLimit(1...6)
@@ -85,16 +102,10 @@ struct CaptureBar: View {
                 .accessibilityLabel("Schnelleingabe, \(store.label)")
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        // So hoch wie der Senden-Knopf, solange es eine Zeile ist.
-        .frame(minHeight: 44)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(store.isTask ? Theme.accent : Theme.lineStrong, lineWidth: store.isTask ? 1.5 : 1)
-        }
+        .padding(.vertical, 1)
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(focused.wrappedValue ? Ink.ink : Ink.lineStrong) }
         .modifier(ShakeEffect(animatableData: shake))
-        .animation(.snappy, value: store.isTask)
+        .animation(.snappy, value: store.place)
     }
 
     private var sendButton: some View {
@@ -102,17 +113,17 @@ struct CaptureBar: View {
             send()
         } label: {
             ZStack {
-                Circle().fill(Theme.accent)
+                RoundedRectangle(cornerRadius: 6).fill(Ink.ink)
                 if store.isSending {
-                    ProgressView().tint(Theme.onAccent)
+                    ProgressView().tint(Ink.paper)
                 } else {
                     Image(systemName: "arrow.up")
                         .font(.body.weight(.bold))
-                        .foregroundStyle(Theme.onAccent)
+                        .foregroundStyle(Ink.paper)
                 }
             }
-            .frame(width: 44, height: 44)
-            .contentShape(Circle())
+            .frame(width: 46, height: 46)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(store.isSending)
@@ -142,7 +153,7 @@ struct CaptureBar: View {
                 }
                 .font(.footnote.weight(.semibold))
                 .buttonStyle(.borderless)
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(Ink.ink)
             }
         }
     }
