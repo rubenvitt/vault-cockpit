@@ -1,5 +1,6 @@
 import CockpitShared
 import SwiftUI
+import WidgetKit
 
 @main
 struct CockpitApp: App {
@@ -29,6 +30,15 @@ struct CockpitApp: App {
                     await model.sendPendingListening()
                     await model.cockpit?.foreground()
                 }
+            }
+            // „Sprechen“ aus Widget oder Kontrollzentrum: erst vorn und angemeldet darf die App aufnehmen.
+            .task(id: SpeakRequest.shared.isPending && scenePhase == .active && model.phase == .loggedIn) {
+                guard SpeakRequest.shared.isPending, scenePhase == .active, model.phase == .loggedIn else { return }
+                SpeakRequest.shared.isPending = false
+                await model.speak()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { WidgetCenter.shared.reloadAllTimelines() }
             }
             .onOpenURL { model.open(incoming: $0) }
             // Der große Player; geschlossen spielt er weiter, als Zubehör der Tableiste (`NowPlayingAccessory`).
