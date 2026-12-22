@@ -160,7 +160,7 @@ test('Wiedersehen: Woche mit Themen-Balken, Querverbindung nur mit Embedder, Exp
   assert.match(empty.body, /Keine Markierungen/);
 });
 
-test('Wiedersehen über das Cockpit: ohne JavaScript Behalten → Rückgängig aus der Meldung, Export als Download', async () => {
+test('Wiedersehen über Laterne: ohne JavaScript Behalten → Rückgängig aus der Meldung, Export als Download', async () => {
   const SECRET = 'x'.repeat(40);
   let clock = T0;
   const store = createReadingStore({ path: ':memory:', now: () => clock });

@@ -256,7 +256,7 @@ export function createDocumentService({
                 description:
                   `Frist am ${d.date} aus dem Dokument [[${name}]] (\`${path}\`).` +
                   `${d.leadDays ? ` Vorlauf ${d.leadDays} ${d.leadDays === 1 ? 'Tag' : 'Tage'}.` : ''}\n\n` +
-                  `Original: ${String(publicUrl).replace(/\/+$/, '')}/dokumente#${id}\n\n_Angelegt im Vault Cockpit_`,
+                  `Original: ${String(publicUrl).replace(/\/+$/, '')}/dokumente#${id}\n\n_Angelegt in Laterne_`,
                 vaultLinks: [path],
                 due,
                 location,

@@ -143,7 +143,7 @@ test('Thema: Recherche mit Vault und Internet, dann Kapitel für Kapitel, Transk
     const c = note.content;
     assert.match(c, /^---\ntype: folge\nart: report\nquelle: thema\ntitel: "Rückruf mit Bruno"\n/);
     assert.match(c, /\nthema: "Rückruf mit Bruno"\nziel: "Freilauf bis Dezember.\\nIm Wald."\ninternet: true\nweb:\n {2}- "https:\/\/example\.org\/studie"\nquellen:\n {2}- "\[\[10-projekte\/Hund Training\]\]"\n {2}- "\[\[daily\/2026-10-20\]\]"\ningest: offen\n---/);
-    assert.match(c, /_Report zum Thema, 2026-10-25, 2 Kapitel, Recherche in 2 Notizen und 1 Webquelle \(Cockpit\)_/);
+    assert.match(c, /_Report zum Thema, 2026-10-25, 2 Kapitel, Recherche in 2 Notizen und 1 Webquelle \(Laterne\)_/);
     assert.match(c, /> \[!note\] Ziele und Anlass\n> Freilauf bis Dezember\.\n> Im Wald\./);
     assert.match(c, /## Überblick\n\nDrei Notizen/);
     assert.match(c, /## Kapitel 1: Ausgangslage\n\nText von Kapitel 1\.\n\n## Kapitel 2: Forschung\n\nText von Kapitel 2\./);

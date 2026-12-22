@@ -62,7 +62,7 @@ final class ShareModel {
         guard let share else { return }
         phase = .saving
         guard let token = (try? KeychainStore(accessGroup: config.keychainGroup).token()) ?? nil else {
-            phase = .failed("Bitte zuerst in der Cockpit-App anmelden. Danach wird es nachgesendet.", keep: true)
+            phase = .failed("Bitte zuerst in Laterne anmelden. Danach wird es nachgesendet.", keep: true)
             return
         }
         do {
@@ -72,9 +72,9 @@ final class ShareModel {
             try? await Task.sleep(for: .seconds(1.5))
             close()
         } catch let error as APIError where error.isUnauthorized {
-            phase = .failed("Anmeldung abgelaufen. Bitte in der Cockpit-App neu anmelden, dann wird es nachgesendet.", keep: true)
+            phase = .failed("Anmeldung abgelaufen. Bitte in Laterne neu anmelden, dann wird es nachgesendet.", keep: true)
         } catch is URLError {
-            phase = .failed("Kein Netz. Die Cockpit-App sendet es nach, sobald sie wieder online ist.", keep: true)
+            phase = .failed("Kein Netz. Laterne sendet es nach, sobald sie wieder online ist.", keep: true)
         } catch {
             phase = .failed(error.localizedDescription, keep: PendingShares.isTemporary(error))
         }

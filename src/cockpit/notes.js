@@ -40,7 +40,7 @@ export function createNoteDesk({ index, editor, policy, settings, vaultPath = nu
 
   const mustSee = (path) => {
     const row = visible(path);
-    if (!row) throw new ActionError('Diese Notiz gibt es nicht oder das Cockpit darf sie nicht bearbeiten', 404);
+    if (!row) throw new ActionError('Diese Notiz gibt es nicht oder Laterne darf sie nicht bearbeiten', 404);
     return row;
   };
 
@@ -50,7 +50,7 @@ export function createNoteDesk({ index, editor, policy, settings, vaultPath = nu
     if (!f) throw new ActionError('Bitte einen Ordner angeben');
     const probe = `${f}/_.md`;
     if (policy.isExcluded(probe) || policy.sensitivityOf(probe)) {
-      throw new ActionError(`„${f}“ ist vertraulich oder ausgeschlossen; dorthin legt das Cockpit nichts ab`, 403);
+      throw new ActionError(`„${f}“ ist vertraulich oder ausgeschlossen; dorthin legt Laterne nichts ab`, 403);
     }
     return f;
   }
@@ -217,7 +217,7 @@ export function createNoteDesk({ index, editor, policy, settings, vaultPath = nu
     link(path, target) {
       mustSee(path);
       const to = visible(target);
-      if (!to) throw new ActionError('Das Ziel gibt es nicht oder das Cockpit darf es nicht verlinken', 404);
+      if (!to) throw new ActionError('Das Ziel gibt es nicht oder Laterne darf es nicht verlinken', 404);
       if (to.path === path) throw new ActionError('Eine Notiz verlinkt sich nicht selbst');
       const title = to.title ?? to.path.split('/').pop().replace(/\.md$/i, '');
       if (index.outgoingLinks(path).some((l) => l.path === to.path)) return { path, target: to.path, title, changed: false };

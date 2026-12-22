@@ -65,7 +65,7 @@ final class WeekStoreTests: XCTestCase {
         XCTAssertEqual(store.model?.week.id, "2026-W42")
         XCTAssertTrue(store.state.isStale)
         XCTAssertTrue(store.state.isOffline)
-        XCTAssertEqual(store.state.error?.message, "Keine Verbindung zum Cockpit.")
+        XCTAssertEqual(store.state.error?.message, "Keine Verbindung zu Laterne.")
     }
 
     @MainActor
@@ -173,7 +173,7 @@ final class WeekStoreTests: XCTestCase {
         transport.respond { _ in throw URLError(.timedOut) }
         await store.toggle(try task(store, "i1"))
         XCTAssertEqual(try task(store, "i1").status, .open)
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Keine Verbindung zum Cockpit. Nichts gespeichert.")
+        XCTAssertEqual(context.toasts.toasts.last?.message, "Keine Verbindung zu Laterne. Nichts gespeichert.")
     }
 
     // MARK: Menü und Rückgängig

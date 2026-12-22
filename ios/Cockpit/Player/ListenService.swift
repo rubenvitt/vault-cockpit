@@ -23,7 +23,7 @@ struct KeychainListenService: ListenService {
 
     private func client() throws -> APIClient {
         guard let token = try keychain.token() else {
-            throw APIError(status: 401, code: "unauthorized", message: "Bitte in der Cockpit-App neu anmelden.")
+            throw APIError(status: 401, code: "unauthorized", message: "Bitte in Laterne neu anmelden.")
         }
         return APIClient(baseURL: baseURL, token: token)
     }

@@ -211,7 +211,7 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
     const folder = settings.get().readingNotes?.folder ?? DEFAULT_FOLDER;
     const probe = `${folder}/_.md`;
     if (policy.isExcluded(probe) || policy.sensitivityOf(probe) || policy.classify(probe) !== 'core') {
-      return { state: 'übersprungen', reason: `„${folder}“ ist vertraulich, ausgeschlossen oder Readwise; dort legt das Cockpit keine Lesestapel-Notiz an` };
+      return { state: 'übersprungen', reason: `„${folder}“ ist vertraulich, ausgeschlossen oder Readwise; dort legt Laterne keine Lesestapel-Notiz an` };
     }
     // Wie die Rohquellen des Wikis (`raw/YYYY-MM-DD_slug.md`), der Tag wie bei `gespeichert:`.
     const base = `${dayOf(doc.saved_at, settings.get().tz)}_${slugOf(doc.title || doc.url)}`;
@@ -426,7 +426,7 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
      */
     locked(docId) {
       const found = locate(String(docId));
-      return found && !found.writable ? `Die Notiz „${found.path}“ liegt in einem vertraulichen oder importierten Ordner; dorthin schreibt das Cockpit nicht` : null;
+      return found && !found.writable ? `Die Notiz „${found.path}“ liegt in einem vertraulichen oder importierten Ordner; dorthin schreibt Laterne nicht` : null;
     },
 
     /** Pfad der Lesestapel-Notiz zum Dokument oder null. */

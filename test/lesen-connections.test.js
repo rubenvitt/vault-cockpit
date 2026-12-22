@@ -170,7 +170,7 @@ test('Querverbindungen: ohne Embedder oder ohne Ollama Volltext mit Hinweis, ohn
   assert.ok(broken.notes.some((n) => n.path === 'wiki/obst.md'));
 });
 
-test('Querverbindungen über das Cockpit: JSON nur angemeldet (sonst 401), Leseansicht lädt das Skript', async () => {
+test('Querverbindungen über Laterne: JSON nur angemeldet (sonst 401), Leseansicht lädt das Skript', async () => {
   const SECRET = 'x'.repeat(40);
   const webHttp = createWebHttp({
     cockpit: { week: async () => null },

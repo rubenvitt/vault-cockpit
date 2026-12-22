@@ -100,7 +100,7 @@ struct SettingsTokensView: View {
         } header: {
             Text("Neuer Token")
         } footer: {
-            Text("Nur jetzt sichtbar: Das Cockpit speichert nur einen Hash. Jetzt kopieren und dort eintragen, wo er gebraucht wird.")
+            Text("Nur jetzt sichtbar: Laterne speichert nur einen Hash. Jetzt kopieren und dort eintragen, wo er gebraucht wird.")
         }
         .listRowBackground(Theme.accentSoft)
     }

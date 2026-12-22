@@ -203,7 +203,7 @@ async function saved(key) {
 
 async function offlinePage() {
   const page = await (await caches.open(SHELL)).match('/offline');
-  return page ?? new Response('Offline. Das Cockpit ist gerade nicht erreichbar.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  return page ?? new Response('Offline. Laterne ist gerade nicht erreichbar.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 }
 
 async function shellFile(req) {

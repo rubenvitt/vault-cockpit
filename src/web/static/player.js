@@ -134,7 +134,7 @@
         credentials: 'same-origin',
       });
     } catch {
-      throw new Error('Keine Verbindung zum Cockpit. Nichts gespeichert.');
+      throw new Error('Keine Verbindung zu Laterne. Nichts gespeichert.');
     }
     let data = null;
     try {
@@ -713,7 +713,7 @@
   let shownMeta = '';
   function syncSession(s) {
     if (!session) return;
-    const meta = s.folge ? [s.folge.title, `Cockpit · ${s.folge.art}`, 'Folgen aus dem Lesestapel'] : s.hoeren?.title ? [s.hoeren.title, 'Cockpit', 'Unterwegs hören'] : null;
+    const meta = s.folge ? [s.folge.title, `Laterne · ${s.folge.art}`, 'Folgen aus dem Lesestapel'] : s.hoeren?.title ? [s.hoeren.title, 'Cockpit', 'Unterwegs hören'] : null;
     const sig = meta ? meta.join('\n') : '';
     if (sig !== shownMeta) {
       shownMeta = sig;
@@ -917,7 +917,7 @@
     frame = document.createElement('iframe');
     frame.name = FRAME;
     frame.className = 'player-frame';
-    frame.title = 'Cockpit';
+    frame.title = 'Laterne';
     frame.addEventListener('load', framed);
     document.body.prepend(frame);
     root.classList.add('player-shell');

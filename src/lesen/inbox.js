@@ -65,7 +65,7 @@ export function whyHere(doc, { getFeed, tz }) {
     const month = new Date(feed.created_at).toLocaleDateString('de-DE', { month: 'long', year: 'numeric', timeZone: tz });
     return `Feed ${feed.title || feed.url}, abonniert im ${month}`;
   }
-  return 'Im Cockpit gespeichert';
+  return 'In Laterne gespeichert';
 }
 
 const pct = (v) => `${Math.round(100 * (v ?? 0))} %`;

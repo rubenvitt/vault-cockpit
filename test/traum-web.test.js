@@ -328,7 +328,7 @@ test('undo that fails asynchronously is shown as a refusal', async () => {
 const RUN_D = '2026-12-19-0330';
 const LOOPS = 'wiki/concepts/loops.md';
 const GEHEIM = 'wiki/geheim/geheim-seite.md';
-const CARD = `---\ntype: traum\nlauf: ${RUN_D}\ngesehen: null\n---\n# Traum vom 19.12.2026\n\n1 ergänzt · 1 neu\nRückstau: 4 Einträge\n\n> Zwei Seiten gepflegt.\n\n## 💭 Ideen, die wieder passen\n- [[loops]]: passt wieder\n\n## Was sich geändert hat\n- ergaenzt [[loops]] — Beleg aus dem Journal\n- neu [[geheim-seite]] — privat\n\n## Verworfen\n3 Erkenntnisse verworfen\n- zu dünn\n\n↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf ${RUN_D}\n`;
+const CARD = `---\ntype: traum\nlauf: ${RUN_D}\ngesehen: null\n---\n# Traum vom 19.12.2026\n\n1 ergänzt · 1 neu\nRückstau: 4 Einträge\n\n> Zwei Seiten gepflegt.\n\n## 💭 Ideen, die wieder passen\n- [[loops]]: passt wieder\n\n## Was sich geändert hat\n- ergaenzt [[loops]] — Beleg aus dem Journal\n- neu [[geheim-seite]] — privat\n\n## Verworfen\n3 Erkenntnisse verworfen\n- zu dünn\n\n↩️ Rückgängig: Seite „Träume“ in Laterne, Lauf ${RUN_D}\n`;
 const RUNS = [{ runId: RUN_D, startedAt: '2026-12-19T02:30:00.000Z', sealedAt: '2026-12-19T02:40:00.000Z', files: 2 }];
 /** Neuester Bericht mit Änderungen; `changeOf` liefert für jede Datei `change`. */
 const withCard = (run, { change = { before: 'a\n', now: 'b\n', created: false, changedSince: false, restored: false }, runs = RUNS, rawPolicy = { sensitive: { 'wiki/geheim': 'privat' } }, extra = {}, more = {} } = {}) => {

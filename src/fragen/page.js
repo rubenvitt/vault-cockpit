@@ -80,7 +80,7 @@ export function answerHtml(t, n, ctx, { visible, links, progress = null }) {
   const follow = (turn.followups ?? []).length && n === t.turns.length - 1
     ? `<div class="fragen-weiter">${turn.followups.map((f) => `<form method="post" action="/aktion/fragen/frage" class="inline">${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: t.id, frage: f })}<button type="submit" class="chip">${esc(f)}</button></form>`).join('')}</div>`
     : '';
-  const episode = `/lesen/folgen/thema?${new URLSearchParams({ thema: question.text.replace(/\s+/g, ' ').slice(0, 300), ziel: 'Anknüpfend an meine Frage im Cockpit; vertiefe, was die Antwort angerissen hat.' })}`;
+  const episode = `/lesen/folgen/thema?${new URLSearchParams({ thema: question.text.replace(/\s+/g, ' ').slice(0, 300), ziel: 'Anknüpfend an meine Frage in Laterne; vertiefe, was die Antwort angerissen hat.' })}`;
   const save = turn.saved
     ? `<a href="${esc(noteHref(turn.saved))}" class="btn quiet">Gespeichert</a>`
     : `<form method="post" action="/aktion/fragen/notiz" class="inline">${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: t.id, turn: n })}<button type="submit" class="btn quiet">Als Notiz speichern</button></form>`;

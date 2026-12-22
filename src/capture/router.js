@@ -16,7 +16,7 @@ export const SOURCES = {
   mail: 'Mail',
   funke: 'Funke',
   api: 'Capture-Endpunkt',
-  cockpit: 'Web-Cockpit',
+  cockpit: 'Laterne im Web',
 };
 
 const TITLE_MAX = 80;
@@ -120,7 +120,7 @@ export function createCaptureRouter({ capture, zunder = null, state, tz = 'Europ
   async function toZunder({ text, title, source, captureId }) {
     const zunder = currentZunder();
     if (!zunder) {
-      throw new CaptureError('Weiterleitung an Zunder ist nicht eingerichtet (Cockpit → Einstellungen → Zunder)', 503);
+      throw new CaptureError('Weiterleitung an Zunder ist nicht eingerichtet (Laterne → Einstellungen → Zunder)', 503);
     }
     const key = captureId ? `capture:${source}:${captureId}` : null;
     const known = key ? state.get(key) : null;
@@ -151,7 +151,7 @@ export function createCaptureRouter({ capture, zunder = null, state, tz = 'Europ
     const p = await plan(line, zunder);
     const result = (created, q = p) => ({ ...created, title: q.title, due: q.due, dueLabel: q.dueLabel, location: q.location ?? { kind: 'inbox' }, phoenix: q.phoenix, notes: q.notes });
 
-    const footer = `_Erfasst über ${SOURCES[source] ?? source} (Vault Cockpit)_`;
+    const footer = `_Erfasst über ${SOURCES[source] ?? source} (Laterne)_`;
     const created = await zunder.createTask({
       title: p.title,
       description: rest ? `${rest}\n\n${footer}` : footer,

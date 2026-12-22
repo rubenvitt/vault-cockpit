@@ -202,7 +202,7 @@ public final class CaptureStore {
         } catch {
             // Kann das Gerät nichts speichern, bleibt der Text im Feld.
             context.toasts.signal(.error)
-            context.toasts.error("Keine Verbindung zum Cockpit. Nichts gespeichert.")
+            context.toasts.error("Keine Verbindung zu Laterne. Nichts gespeichert.")
             return
         }
         reset()

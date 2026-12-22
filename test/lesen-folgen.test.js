@@ -227,7 +227,7 @@ test('Folgen: Podcast mit zwei Stimmen über Text-to-Dialogue, Texte gehen an Cl
         '',
         '# Lesen und Hören',
         '',
-        '_Podcast aus dem Lesestapel, 2026-10-23, 2 Texte (Cockpit)_',
+        '_Podcast aus dem Lesestapel, 2026-10-23, 2 Texte (Laterne)_',
         '',
         '## Gespräch',
         '',
@@ -269,7 +269,7 @@ test('Folgen: Report als Notiz im Vault mit Sprechfassung, eine Stimme liest sie
     assert.match(content, /^---\ntype: folge\nart: report\nquelle: lesestapel\ntitel: "Report Woche"\nfolge_id: "[0-9a-f-]+"\nerzeugt: 2026-10-23\nminuten: 10\nquellen:\n {2}- "\[\[30-ressourcen\/lesestapel\/vom-lesen\]\]"\ningest: offen\n---\n/);
     assert.match(
       content,
-      /\n---\n\n# Report Woche\n\n_Report aus dem Lesestapel, 2026-10-23, 1 Text \(Cockpit\)_\n\n## Überblick\n\nZwei Texte\.\n\n## Sprechfassung\n\nZwei Texte\. Beide kurz\.\n\n## Quellen\n\n- \[\[30-ressourcen\/lesestapel\/vom-lesen\|Vom Lesen\]\]\n$/,
+      /\n---\n\n# Report Woche\n\n_Report aus dem Lesestapel, 2026-10-23, 1 Text \(Laterne\)_\n\n## Überblick\n\nZwei Texte\.\n\n## Sprechfassung\n\nZwei Texte\. Beide kurz\.\n\n## Quellen\n\n- \[\[30-ressourcen\/lesestapel\/vom-lesen\|Vom Lesen\]\]\n$/,
     );
     assert.deepEqual(calls.speech.map((c) => [c.text, c.cfg.voice]), [['Zwei Texte. Beide kurz.', 'Erz']]);
     assert.deepEqual(calls.heard, [[a.id]]);
@@ -486,7 +486,7 @@ test('Folgen: erst nur Transkript mit Ton und Schwerpunkt, Audio später aus dem
     assert.match(calls.writes[0].prompt, /Schwerpunkt \(Themen: KI, Arbeit, A, B, C; Wunsch: Was heißt das für mich\?\)/);
     const { content } = calls.notes[0];
     assert.match(content, /\nminuten: 5\nstil: kritisch\nthemen:\n {2}- "KI"\n {2}- "Arbeit"\n {2}- "A"\n {2}- "B"\n {2}- "C"\nschwerpunkt: "Was heißt das für mich\?"\nquellen:/);
-    assert.match(content, /\(Cockpit\)_\n\n> Ton: Kritisch · Schwerpunkt: KI, Arbeit, A, B, C, Was heißt das für mich\?\n\n## Gespräch/);
+    assert.match(content, /\(Laterne\)_\n\n> Ton: Kritisch · Schwerpunkt: KI, Arbeit, A, B, C, Was heißt das für mich\?\n\n## Gespräch/);
     assert.equal(episodes.audioPath(ep.id), null);
 
     const ctx = { tz: 'Europe/Berlin', write: { csrf: 'c' } };

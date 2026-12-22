@@ -66,9 +66,9 @@ public enum CockpitError: Error, Equatable, LocalizedError, Sendable {
         if let error = error as? CockpitError { return error }
         if let rejection = error as? FieldRejection { return rejection.error }
         if let error = error as? URLError, error.code != .cancelled {
-            return .offline(message: action ? "Keine Verbindung zum Cockpit. Nichts gespeichert." : "Keine Verbindung zum Cockpit.")
+            return .offline(message: action ? "Keine Verbindung zu Laterne. Nichts gespeichert." : "Keine Verbindung zu Laterne.")
         }
-        if error is DecodingError { return .decoding(message: "Die Antwort des Cockpits passt nicht zur App (\(error)).") }
+        if error is DecodingError { return .decoding(message: "Die Antwort von Laterne passt nicht zur App (\(error)).") }
         return .offline(message: error.localizedDescription)
     }
 }
@@ -337,7 +337,7 @@ public struct CockpitAPI: Sendable {
         if status == 401 { throw CockpitError.unauthorized(message: CockpitError.loginExpired) }
         guard let message = body?.message ?? body?.description else {
             // Keine Meldung vom Cockpit: Proxy oder Neustart, also später noch einmal.
-            if status >= 500 { throw CockpitError.offline(message: "Das Cockpit antwortet gerade nicht (\(status)).\(action ? " Nichts gespeichert." : "")") }
+            if status >= 500 { throw CockpitError.offline(message: "Laterne antwortet gerade nicht (\(status)).\(action ? " Nichts gespeichert." : "")") }
             throw CockpitError.failed(status: status, code: body?.error, message: "Fehler \(status).\(action ? " Nichts gespeichert." : "")")
         }
         let failure = CockpitError.failed(status: status, code: body?.error, message: message)

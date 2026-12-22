@@ -55,7 +55,7 @@
   function explain(err) {
     if (err?.name === 'NotAllowedError') return 'Der Passkey-Dialog wurde abgebrochen oder ist abgelaufen. Nichts geändert.';
     if (err?.name === 'InvalidStateError') return 'Dieser Passkey ist schon eingerichtet.';
-    if (err?.name === 'SecurityError') return 'Passkeys gehen nur über die https-Adresse des Cockpits.';
+    if (err?.name === 'SecurityError') return 'Passkeys gehen nur über die https-Adresse von Laterne.';
     if (err?.name === 'NotSupportedError') return 'Dieses Gerät kann keinen passenden Passkey anlegen.';
     return err?.message || String(err);
   }
@@ -74,7 +74,7 @@
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
-      throw new Error('Keine Verbindung zum Cockpit.');
+      throw new Error('Keine Verbindung zu Laterne.');
     }
     let data = null;
     try {
@@ -94,7 +94,7 @@
 
   function requirePasskeys() {
     if (!window.PublicKeyCredential || !navigator.credentials?.create) throw new Error('Dieser Browser kann keine Passkeys.');
-    if (!window.isSecureContext) throw new Error('Passkeys gehen nur über die https-Adresse des Cockpits.');
+    if (!window.isSecureContext) throw new Error('Passkeys gehen nur über die https-Adresse von Laterne.');
   }
 
   const prfOf = (cred) => {
@@ -115,7 +115,7 @@
     const prfSalt = random(32);
     const cred = await navigator.credentials.create({
       publicKey: {
-        rp: { name: 'Vault Cockpit', id: location.hostname },
+        rp: { name: 'Laterne', id: location.hostname },
         user: { id: random(16), name: 'dokumente', displayName: `Dokumente (${label})` },
         challenge: random(32),
         pubKeyCredParams: [
@@ -222,7 +222,7 @@
     try {
       res = await fetch(`/dokumente/datei/${encodeURIComponent(id)}`, { credentials: 'same-origin' });
     } catch {
-      throw new Error('Keine Verbindung zum Cockpit.');
+      throw new Error('Keine Verbindung zu Laterne.');
     }
     if (res.status === 404) throw new Error('Das verschlüsselte Original fehlt auf dem Server.');
     if (!res.ok) throw new Error(`Fehler ${res.status} beim Laden des Dokuments.`);

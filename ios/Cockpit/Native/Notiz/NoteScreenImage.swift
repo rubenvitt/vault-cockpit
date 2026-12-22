@@ -119,7 +119,7 @@ struct NoteScreenImageViewer: View {
                     .accessibilityLabel(item.alt.isEmpty ? "Bild" : item.alt)
                     .accessibilityAction(named: scale > 1 ? "Verkleinern" : "Vergrößern") { toggleZoom() }
             } else if failed {
-                ContentUnavailableView("Bild nicht geladen", systemImage: "photo", description: Text("Das Bild ließ sich nicht vom Cockpit laden."))
+                ContentUnavailableView("Bild nicht geladen", systemImage: "photo", description: Text("Das Bild ließ sich nicht von Laterne laden."))
                     .foregroundStyle(Color.white)
             } else {
                 ProgressView()

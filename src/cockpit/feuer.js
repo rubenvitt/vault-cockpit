@@ -109,11 +109,11 @@ function placeAfterLast(index, week) {
     .filter((n) => n.start && n.start < week.monday)
     .sort((a, b) => b.start.localeCompare(a.start));
   const last = before[0];
-  if (!last) throw new Error('Es gibt noch keine Feuer-Notiz, nach deren Muster das Cockpit eine neue anlegen könnte. Die erste bitte in Obsidian planen.');
+  if (!last) throw new Error('Es gibt noch keine Feuer-Notiz, nach deren Muster Laterne eine neue anlegen könnte. Die erste bitte in Obsidian planen.');
 
   const name = last.path.split('/').pop();
   const lastNo = Number(/^W(\d+)$/i.exec(String(last.frontmatter.woche ?? ''))?.[1] ?? /\bW(\d+)\b/.exec(name)?.[1]);
-  if (!lastNo || !/\bW\d+\b/.test(name)) throw new Error(`„${name}“ hat keine Wochennummer (W1 …); danach kann das Cockpit keine neue Feuer-Notiz benennen.`);
+  if (!lastNo || !/\bW\d+\b/.test(name)) throw new Error(`„${name}“ hat keine Wochennummer (W1 …); danach kann Laterne keine neue Feuer-Notiz benennen.`);
   const number = lastNo + Math.round((Date.parse(week.monday) - Date.parse(last.start)) / (7 * DAY_MS));
   if (number > FEUERSTURM_WEEKS) {
     throw new Error(`Mit dieser Woche wäre es W${number}, der Feuersturm hat nur ${FEUERSTURM_WEEKS} Wochen. Den nächsten Feuersturm bitte in Obsidian planen.`);
@@ -159,7 +159,7 @@ export function planFeuer(index, week, { goal, firstMove = '', alignment = '', s
     `# ${title}`,
     '',
     `> ${feuersturm ? `Feuersturm: ${feuersturm} · ` : ''}Woche **${number}/${FEUERSTURM_WEEKS}** · ${dm(week.monday)} – ${dmy(week.sunday)}`,
-    '> Im Cockpit angelegt.',
+    '> In Laterne angelegt.',
     '',
     '## Feuer-Ziel',
     '',

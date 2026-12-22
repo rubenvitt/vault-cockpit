@@ -184,7 +184,7 @@ export function renderPlan(model, { user = null, write = null, back = '/planen',
   const range = `${w.days[0].label.slice(3)}–${w.days[6].label.slice(3)}`;
   let body;
   if (!model.ok) body = `<section>${problem(model)}</section>`;
-  else if (!write) body = '<section><p class="problem unconfigured">Planen braucht die Cockpit-Aktionen (Zunder-Zugang).</p></section>';
+  else if (!write) body = '<section><p class="problem unconfigured">Planen braucht einen Zugang zu Zunder.</p></section>';
   else {
     body = `${findSection(model, ctx)}
 ${suggestSection(model, ctx)}

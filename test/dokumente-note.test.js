@@ -62,7 +62,7 @@ test('Dokument-Notiz: Frontmatter und Text laut Spec', () => {
     '',
     '## Original',
     '',
-    `Verschlüsselt abgelegt. Öffnen im Cockpit: https://cockpit.example/dokumente#${ID}`,
+    `Verschlüsselt abgelegt. Öffnen in Laterne: https://cockpit.example/dokumente#${ID}`,
     '',
   ].join('\n'));
 

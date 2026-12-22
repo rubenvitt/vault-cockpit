@@ -636,7 +636,7 @@ export function episodeCard(ep, { ctx, resumable = false, at = Date.now(), inges
     const mark = `<form method="post" action="${GEHOERT}" class="inline">${hidden({ csrf: ctx.write.csrf, back: '/lesen/folgen', id: ep.id, gehoert: done ? '0' : '1' })}<button type="submit" class="btn quiet">${done ? 'Doch nicht erledigt' : 'Als erledigt markieren'}<span class="sr-only">: ${esc(ep.title)}</span></button></form>`;
     const note = ep.note
       ? `<a href="/notiz?pfad=${esc(encodeURIComponent(ep.note))}" class="btn">Transkript lesen</a>`
-      : '<span class="meta">Das Transkript ließ sich nicht im Vault anlegen; das Skript liegt im Cockpit.</span>';
+      : '<span class="meta">Das Transkript ließ sich nicht im Vault anlegen; das Skript liegt in Laterne.</span>';
     // Ohne JavaScript öffnet „Text kopieren“ das Markdown; mit kopiert es (/static/lesen-folgen.js).
     const share = `<a href="${TRANSKRIPT}?id=${esc(id)}" class="btn quiet" data-copy>Text kopieren<span class="sr-only">: ${esc(ep.title)}</span></a><form method="post" action="${TEILEN}" class="inline" data-share>${hidden({ csrf: ctx.write.csrf, back: '/lesen/folgen', id: ep.id })}<button type="submit" class="btn quiet">Einmal-Link<span class="sr-only">: ${esc(ep.title)}</span></button></form>`;
     return `<li class="folge is-transcript${done ? ' is-gehoert' : ''}" data-folge="${esc(ep.id)}" data-status="transkript" data-listen="${done ? 'gehoert' : 'neu'}">

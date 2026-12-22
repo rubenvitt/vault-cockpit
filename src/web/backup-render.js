@@ -10,7 +10,7 @@ export function backupSection(status, token) {
   const files = status.files.map((f) => `<li><code>${esc(f.name)}</code> ${esc(f.label)}${f.present ? '' : ' <span class="meta">(noch nicht da)</span>'}</li>`).join('');
   return `<section id="sicherung">
   <h2>Sicherung</h2>
-  <p class="meta">Index und Vektoren baut das Cockpit nach einem Verlust von <code>/data</code> selbst neu, diese Dateien nicht. Die Sicherung enthält sie mit einer Passphrase verschlüsselt (scrypt und AES-256-GCM); ohne die Passphrase lässt sie sich nicht öffnen, auch nicht vom Cockpit. Einfacher ist ein Backup des Volumes auf dem Host.</p>
+  <p class="meta">Index und Vektoren baut Laterne nach einem Verlust von <code>/data</code> selbst neu, diese Dateien nicht. Die Sicherung enthält sie mit einer Passphrase verschlüsselt (scrypt und AES-256-GCM); ohne die Passphrase lässt sie sich nicht öffnen, auch nicht von Laterne. Einfacher ist ein Backup des Volumes auf dem Host.</p>
   <ul>${files}</ul>
   <form method="post" action="/einstellungen/sicherung">${token}
     <div class="grid">
@@ -20,7 +20,7 @@ export function backupSection(status, token) {
     <p><button type="submit" class="primary">Sicherung herunterladen</button></p>
   </form>
   <h3>Wiederherstellen</h3>
-  <p class="meta">${status.empty ? 'Das Cockpit ist noch leer (keine Einstellungen, keine API-Tokens): Sicherung wählen, Passphrase eingeben, fertig.' : 'Ersetzt Einstellungen, API-Tokens und Merkzettel durch den Stand der Sicherung.'} Danach startet das Cockpit neu; weil das Sitzungs-Secret mit zurückkommt, meldet man sich anschließend neu an.</p>
+  <p class="meta">${status.empty ? 'Laterne ist noch leer (keine Einstellungen, keine API-Tokens): Sicherung wählen, Passphrase eingeben, fertig.' : 'Ersetzt Einstellungen, API-Tokens und Merkzettel durch den Stand der Sicherung.'} Danach startet Laterne neu; weil das Sitzungs-Secret mit zurückkommt, meldet man sich anschließend neu an.</p>
   <form method="post" action="/einstellungen/sicherung/wiederherstellen" enctype="multipart/form-data">${token}
     <div class="grid">
       <label>Sicherungsdatei<input name="datei" type="file" accept=".json,application/json" required></label>
@@ -45,7 +45,7 @@ export function restoredMessage(result, tz = 'Europe/Berlin') {
   const text =
     `${n === 1 ? 'Eine Datei' : `${n} Dateien`} aus der Sicherung${date} zurückgeschrieben: ${result.files.join(', ')}.` +
     `${result.skipped.length ? ` Unbekannt und übergangen: ${result.skipped.join(', ')}.` : ''}` +
-    ' Das Cockpit startet jetzt neu und liest sie ein.' +
+    ' Laterne startet jetzt neu und liest sie ein.' +
     (relogin ? ' Die Anmeldung gilt danach nicht mehr: in ein paar Sekunden neu anmelden.' : '');
   return { title: 'Sicherung wiederhergestellt', text, link: relogin ? { href: '/login?next=%2Feinstellungen', label: 'Neu anmelden' } : { href: '/einstellungen', label: 'Zu den Einstellungen' } };
 }
