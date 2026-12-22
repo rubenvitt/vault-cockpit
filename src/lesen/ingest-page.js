@@ -1166,8 +1166,8 @@ export function ingestRoutes({ store, ingest = null, planter = null, logger = co
         await run(() => ingest.discard(id, { done }));
         const title = docTitle(e);
         const previous = e.doc?.status;
-        // Archiviert oder abgelegt (nach V) bleibt der Status, dann gibt es nichts zurückzunehmen.
-        const undo = done && previous && !['weg', 'archiv', 'abgelegt'].includes(previous) ? { action: DOC_STATUS, fields: { id, status: previous } } : null;
+        // Liegt der Text im Vault, bleibt der Status, dann gibt es nichts zurückzunehmen.
+        const undo = done && previous && previous !== 'weg' && store.get(id)?.status === 'weg' ? { action: DOC_STATUS, fields: { id, status: previous } } : null;
         return {
           message: done ? `Erledigt, ohne Wiki: ${title}` : `Entwurf verworfen: ${title}`,
           ...(undo ? { undo } : {}),

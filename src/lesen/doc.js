@@ -12,8 +12,7 @@ import { toRead } from './stack.js';
 /**
  * Leseansicht `/lesen/doc?id=…` (VCP-71): Lesetext in Leseschrift mit den
  * gespeicherten Markierungen (nur zum Ansehen), Fortschritt und Restzeit, dazu die Entscheidung nach dem Lesen
- * (VCP-96): „Fertig, weg“ oder „In den Vault“ (Notiz mit Volltext und, mit
- * dem Ingest-Dienst, ein Entwurf fürs Wiki), über dem Text und noch einmal an
+ * (VCP-96): „Fertig, weg“ oder „Ingest entwerfen“, über dem Text und noch einmal an
  * seinem Ende.
  * Der Text ist die Hauptsache: Auf breiten Bildschirmen steht links der Stapel
  * als schmale, leise Spalte, rechts eine Seitenleiste (Querverbindungen,
@@ -30,7 +29,7 @@ import { toRead } from './stack.js';
  * darin, gerechnet wie die `<mark>` der Seite.
  */
 
-const STATUS_MESSAGE = { eingang: 'In den Eingang gelegt', stapel: 'Auf den Stapel gelegt', archiv: 'Archiviert', abgelegt: 'Im Vault abgelegt', weg: 'Verworfen' };
+const STATUS_MESSAGE = { eingang: 'In den Eingang gelegt', stapel: 'Auf den Stapel gelegt', archiv: 'Archiviert', abgelegt: 'Beim Ingest', weg: 'Verworfen' };
 const STATUS = '/aktion/lesen/doc/status';
 const name = (d) => d.title ?? d.url;
 const href = (u) => (/^https?:\/\//i.test(u ?? '') ? u : '#');
@@ -76,9 +75,7 @@ function highlightList(highlights, orphans) {
 }
 
 /**
- * Nach dem Lesen: „Fertig, weg“ (E), „Ingest entwerfen“ (V, nur mit Lesestapel-Notizen:
- * Notiz mit Volltext, dazu ein Ingest-Entwurf, `wiki=1`; ohne Ingest-Dienst heißt der Knopf
- * „In den Vault“), und nach einer
+ * Nach dem Lesen: „Fertig, weg“ (E), „Ingest entwerfen“ (V, nur mit Ingest-Dienst), und nach einer
  * Entscheidung „Zurück auf den Stapel“.
  * Mit dem Ingest-Dienst davor das Abzeichen mit dem Stand des Entwurfs (`ingest`: `{ status, available }`);
  * „Ingest entwerfen“ gibt es hier nicht, das macht V nach dem Lesen.
@@ -87,12 +84,12 @@ function highlightList(highlights, orphans) {
 function decide(doc, ctx, vault, ingest = null, { keys = true } = {}) {
   const form = (action, key, fields, body) => `<form method="post" action="${action}" class="act" data-decide="${key}">${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: doc.id, ...fields })}${body}</form>`;
   const kbd = (k) => (keys ? ` <kbd>${k}</kbd>` : '');
-  // Ohne „In den Vault“ (etwa aus einem Feed „nur lesen“) ist „Fertig, weg“ der Hauptknopf.
+  // Ohne Ingest (etwa aus einem Feed „nur lesen“) ist „Fertig, weg“ der Hauptknopf.
   // Das Abzeichen steht als Erstes und rückt per CSS nach links, die Entscheidung nach rechts.
   return `<div class="lesen-decide">
       ${ingest ? ingestBadge(doc.id, ingest.status, { ctx, available: false, ready: 'Ingest prüfen' }) : ''}
       ${decisions(doc, vault).fertig ? form('/aktion/lesen/doc/fertig', 'fertig', {}, `<button type="submit" class="btn${vault ? '' : ' primary'}">Fertig, weg${kbd('E')}</button>`) : ''}
-      ${vault ? form('/aktion/lesen/doc/vault', 'vault', { volltext: '1', wiki: '1' }, ingest ? `<button type="submit" class="btn primary" title="Notiz mit Volltext in den Vault, dazu entwirft Claude den Ingest fürs Wiki">Ingest entwerfen${kbd('V')}</button>` : `<button type="submit" class="btn primary" title="Notiz mit Volltext">In den Vault${kbd('V')}</button>`) : ''}
+      ${vault ? form('/aktion/lesen/doc/vault', 'vault', {}, `<button type="submit" class="btn primary" title="Claude entwirft den Ingest fürs Wiki; in den Vault kommt der Text erst, wenn du ihn übernimmst">Ingest entwerfen${kbd('V')}</button>`) : ''}
       ${decisions(doc, vault).zurueck ? form(STATUS, 'zurueck', { status: 'stapel' }, '<button type="submit" class="btn quiet">Zurück auf den Stapel</button>') : ''}
     </div>`;
 }
@@ -217,8 +214,7 @@ const listOf = (form, previous) => {
 /**
  * Seite und Aktionen der Leseansicht; `asAction` macht Fehler des Speichers zur
  * Meldung, `onChange(docId)` hört Statuswechsel, `exporter` schreibt die
- * Lesestapel-Notiz (src/lesen/vault-export.js; ohne gibt es „In den Vault“ und
- * „Im Vault ablegen“ nicht).
+ * Lesestapel-Notiz (src/lesen/vault-export.js), aber nur für den Ingest.
  */
 export function docRoutes({ store, asAction, onChange = () => {}, exporter = null, ingest = null }) {
   const must = (id) => {
@@ -226,29 +222,14 @@ export function docRoutes({ store, asAction, onChange = () => {}, exporter = nul
     if (!doc) throw new ActionError('Dieses Dokument gibt es nicht', 404);
     return doc;
   };
-  /** Darf die Notiz geschrieben werden? Sonst Meldung, und der Status bleibt (VCP-98). */
-  const mustWrite = (doc) => {
-    if (!exporter) throw new ActionError('Die Lesestapel-Notizen sind hier nicht angebunden', 503);
+  /** In den Vault führt nur der Ingest: Geht er für diesen Text? Sonst Meldung, und der Status bleibt. */
+  const mustIngest = (doc) => {
     if (doc.no_ingest) throw new ActionError(`${NO_INGEST_MESSAGE}, auch nicht in den Vault`, 409);
+    if (!exporter || !ingest) throw new ActionError('Ingest ist hier nicht eingerichtet; ohne kommt nichts in den Vault', 503);
     const reason = exporter.locked?.(doc.id);
-    if (reason) throw new ActionError(`Nicht in den Vault geschrieben: ${reason}`, 409);
-  };
-  /**
-   * Notiz sofort schreiben; erst danach wechselt der Status, sonst stünde ein
-   * Text ohne Notiz im Archiv. Eine gesperrte Notiz oder ein gesperrter
-   * Zielordner ist ein Fehler: Still archivieren hieße, der Text fehlt im Vault.
-   */
-  const toVault = (doc, opts) => {
-    mustWrite(doc);
-    let r;
-    try {
-      r = exporter.save(doc.id, opts);
-    } catch (err) {
-      throw new ActionError(`Nicht in den Vault geschrieben: ${err.message}`, 409);
-    }
-    // Mit Pfad ist die Notiz da und nur ein Bereich blieb stehen (von Hand bearbeitet).
-    if (r.state === 'übersprungen' && !r.path) throw new ActionError(r.reason, 409);
-    return r;
+    if (reason) throw new ActionError(`Kein Ingest: ${reason}`, 409);
+    const av = ingest.available();
+    if (!av?.ok) throw new ActionError(`Kein Ingest: ${av?.reason ?? 'Claude ist nicht erreichbar'}`, 409);
   };
 
   /** Stand des Ingests für dieses Dokument (nur mit Dienst). */
@@ -258,14 +239,8 @@ export function docRoutes({ store, asAction, onChange = () => {}, exporter = nul
     const status = (m instanceof Map ? m.get(doc.id) : m?.[doc.id]) ?? null;
     return { status, available: Boolean(ingest.available()?.ok) && ['eingang', 'stapel'].includes(doc.status) };
   };
-  /** Kann das Cockpit gerade entwerfen? `{ ok }` oder `{ ok: false, reason }`. */
-  const draftable = () => {
-    if (!ingest) return { ok: false, reason: 'kein Ingest-Dienst' };
-    const av = ingest.available();
-    return av?.ok ? { ok: true } : { ok: false, reason: av?.reason ?? 'Claude ist nicht erreichbar' };
-  };
   /**
-   * Ingest-Entwurf nach V; die Notiz steht da schon, also scheitert V hier nicht mehr.
+   * Ingest-Entwurf anstoßen; ob er geht, hat `mustIngest` schon geprüft.
    * Ein bereiter Entwurf bleibt, außer es gibt seitdem neue oder geänderte
    * Markierungen (der Nachtlauf entwirft meist vor dem Lesen). „Seitdem“ heißt
    * seit dem Auftrag (`requested_at`): Was während des Entwerfens dazukam, sah
@@ -273,22 +248,22 @@ export function docRoutes({ store, asAction, onChange = () => {}, exporter = nul
    */
   const requestDraft = (doc) => {
     const cur = ingest.get?.(doc.id) ?? null;
-    if (cur?.status === 'uebernommen') return 'schon im Wiki';
+    if (cur?.status === 'uebernommen') return 'Schon im Wiki';
     const since = cur?.requested_at ?? cur?.drafted_at ?? null;
     const newer = cur?.status === 'bereit' && store.listHighlights({ docId: doc.id }).some((h) => !since || h.updated_at > since);
     if (cur?.status === 'bereit' && !newer) return 'Entwurf fürs Wiki liegt bereit';
     try {
       ingest.request([doc.id], { force: newer });
     } catch (err) {
-      // Etwa angefangenes Übernehmen: Das gehört fortgesetzt, nicht dem Skill übergeben (kein `ingest: offen`).
-      return `ohne neuen Entwurf fürs Wiki (${err.message})`;
+      // Etwa angefangenes Übernehmen: Das gehört fortgesetzt.
+      return `Ohne neuen Entwurf fürs Wiki (${err.message})`;
     }
     const now = ingest.get?.(doc.id)?.status ?? null;
     if (now === 'bereit') return 'Entwurf fürs Wiki liegt bereit';
-    if (now === 'uebernommen') return 'schon im Wiki';
+    if (now === 'uebernommen') return 'Schon im Wiki';
     return newer ? 'Entwurf fürs Wiki kommt neu, mit den Markierungen' : 'Entwurf fürs Wiki kommt';
   };
-  const model = (doc) => ({ highlights: store.listHighlights({ docId: doc.id }), stackDocs: toRead(store.list({ status: 'stapel', limit: -1 })).slice(0, 30), counts: store.counts(), vault: Boolean(exporter) && !doc.no_ingest, ingest: ingestOf(doc) });
+  const model = (doc) => ({ highlights: store.listHighlights({ docId: doc.id }), stackDocs: toRead(store.list({ status: 'stapel', limit: -1 })).slice(0, 30), counts: store.counts(), vault: Boolean(exporter && ingest) && !doc.no_ingest, ingest: ingestOf(doc) });
 
   return {
     pages: {
@@ -309,7 +284,7 @@ export function docRoutes({ store, asAction, onChange = () => {}, exporter = nul
         const status = form.get('status');
         const r = await asAction(() => store.setStatus(form.get('id'), status));
         if (r.changed) onChange(r.doc.id);
-        const kept = r.changed && ['archiv', 'abgelegt'].includes(r.previous) ? ' (die Notiz im Vault bleibt)' : '';
+        const kept = r.changed && exporter?.notePath?.(r.doc.id) ? ' (die Notiz im Vault bleibt)' : '';
         const out = decided(STATUS_MESSAGE[status], r);
         return { ...out, message: out.message + kept };
       },
@@ -323,30 +298,22 @@ export function docRoutes({ store, asAction, onChange = () => {}, exporter = nul
         return fromReader(form) ? { ...out, redirect: listOf(form, out.undo?.fields.status) } : out;
       },
       /**
-       * „In den Vault“: Notiz mit `lesestatus: gelesen`, mit `volltext=1` samt Volltext; dann archiviert.
-       * Mit `wiki=1` (V in der Leseansicht) immer mit Volltext und danach ein Ingest-Entwurf;
-       * ohne das Feld (etwa „Nur in den Vault“ unter „Weiter“, ältere App) bleibt es bei der Notiz.
+       * „Ingest entwerfen“ (V) nach dem Lesen: gelesen, vom Tisch, Claude entwirft. Die Notiz schreibt
+       * erst „Ins Wiki übernehmen“. Felder älterer Apps (`volltext`, `wiki`) ändern daran nichts.
        */
       async '/aktion/lesen/doc/vault'(form) {
-        const wiki = form.get('wiki') === '1';
-        const fullText = wiki || form.get('volltext') === '1';
         const doc = must(form.get('id'));
-        mustWrite(doc);
-        const draft = wiki ? draftable() : null;
-        // Erst gelesen (`read_at`, Datum für `gelesen:`), dann die Notiz, dann der Status.
-        store.setStatus(doc.id, doc.status, { read: true });
-        // `ingest: offen` (für den Skill) nur, wenn das Cockpit nicht selbst entwirft; ein altes nimmt es zurück.
-        toVault(doc, { read: true, fullText, ...(draft?.ok ? { markIngest: false, claimIngest: true } : {}) });
+        mustIngest(doc);
         const r = store.setStatus(doc.id, 'archiv');
-        if (!wiki) return decided(fullText ? 'Mit Volltext im Vault' : 'Im Vault', r);
-        return decided(`Im Vault, ${draft.ok ? requestDraft(doc) : `ohne Entwurf fürs Wiki (${draft.reason})`}`, r);
+        return decided(requestDraft(doc), r);
       },
-      /** „Im Vault ablegen“ aus Eingang oder Stapel: ungelesen, immer mit Volltext; verlässt Eingang und Stapel. */
+      /** „Ingest“ aus Eingang oder Stapel, ungelesen: verlässt beide, Claude entwirft. */
       async '/aktion/lesen/ablegen'(form) {
         const doc = must(form.get('id'));
         if (!['eingang', 'stapel', 'abgelegt'].includes(doc.status)) throw new ActionError(`Liegt nicht mehr in Eingang oder Stapel: ${name(doc)}`, 409);
-        toVault(doc, { read: false, fullText: true });
-        return decided('Im Vault abgelegt', store.setStatus(doc.id, 'abgelegt'));
+        mustIngest(doc);
+        const r = store.setStatus(doc.id, 'abgelegt');
+        return decided(requestDraft(doc), r);
       },
       /** Lesefortschritt (`fortschritt` 0..1, `anker` Zeichen im Lesetext); still, ohne Meldung. */
       async '/aktion/lesen/doc/fortschritt'(form) {

@@ -9,8 +9,8 @@ import { ENTWERFEN, EINPFLANZEN, INGEST, draftRow, ingestLink, oldestDraftFirst 
 /**
  * „Weiter“ (`/lesen/weiter`): wo jeder Text im Ablauf steht und was als
  * Nächstes geht. Der Ablauf eines Textes: gespeichert → gelesen →
- * Ingest-Entwurf → im Wiki → eingepflanzt. Statt „Ingest“ gehen nach dem Lesen
- * auch „In den Vault“ (nur die Rohquelle) und „Fertig, weg“.
+ * Ingest-Entwurf → im Wiki → eingepflanzt. Statt „Ingest“ geht nach dem Lesen
+ * auch „Fertig, weg“.
  *
  * Gelesen heißt: zu Ende gelesen, mit Lesedatum oder früher in einer Folge gehört
  * (`isRead` in src/lesen/stack.js). Solche Texte verlassen die Leselisten
@@ -33,20 +33,19 @@ import { ENTWERFEN, EINPFLANZEN, INGEST, draftRow, ingestLink, oldestDraftFirst 
  * (`trackOf`) bekommt nur noch die App.
  *
  * `/api/lesen/weiter` liefert dasselbe als JSON für die App; Aktionen sind die
- * bestehenden (Ingest entwerfen, In den Vault, Fertig, weg, Einpflanzen), dazu
+ * bestehenden (Ingest entwerfen, Fertig, weg, Einpflanzen), dazu
  * `/aktion/lesen/weiter/entwerfen` für alle Texte unter „Entscheiden“ auf einmal.
  */
 
 export const WEITER = '/lesen/weiter';
 const ALLE_ENTWERFEN = '/aktion/lesen/weiter/entwerfen';
-const VAULT = '/aktion/lesen/doc/vault';
 const FERTIG = '/aktion/lesen/doc/fertig';
 
 export const STAGES = ['pruefen', 'entscheiden', 'fehler', 'weiterlesen', 'laeuft'];
 const STAGE_LABELS = { pruefen: 'Prüfen', entscheiden: 'Entscheiden', fehler: 'Fehler', weiterlesen: 'Weiterlesen', laeuft: 'Läuft' };
 const STAGE_HINTS = {
   pruefen: 'Claude hat einen Entwurf fürs Wiki geschrieben. Abhaken, was hinein soll, dauert ein, zwei Minuten.',
-  entscheiden: 'Gelesen. Ins Wiki (Claude entwirft), nur als Rohquelle in den Vault oder fertig, weg.',
+  entscheiden: 'Gelesen. Ins Wiki (Claude entwirft) oder fertig, weg.',
   fehler: 'Hier hakt es. Erneut versuchen oder ansehen.',
   weiterlesen: 'Angefangen, noch nicht zu Ende.',
   laeuft: 'Claude arbeitet daran. Die Seite aktualisiert sich von selbst.',
@@ -203,7 +202,7 @@ function stateLabel(x) {
 
 /**
  * Knöpfe eines Textes: die eine Aktion, die zur Stufe passt (unter „Entscheiden“
- * die drei Wege). Zum Text selbst führt der Titel der Zeile.
+ * die zwei Wege). Zum Text selbst führt der Titel der Zeile.
  */
 function actions(x, ctx, { available, planting, vault }) {
   const id = x.doc.id;
@@ -215,7 +214,6 @@ function actions(x, ctx, { available, planting, vault }) {
       if (x.doc.no_ingest) return [form(FERTIG, {}, 'Fertig, weg', 'btn')];
       return [
         available && x.ingest?.status !== 'uebernommen' ? form(ENTWERFEN, {}, 'Ins Wiki: entwerfen', 'btn') : '',
-        vault ? form(VAULT, { volltext: '1' }, 'Nur in den Vault') : '',
         form(FERTIG, {}, 'Fertig, weg'),
       ];
     case 'fehler':

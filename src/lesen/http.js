@@ -35,7 +35,7 @@ import { weiterRoutes } from './weiter.js';
  * Querverbindungen der Leseansicht ein (src/lesen/connections.js).
  * `onChange(docId)` meldet Statuswechsel (für die
  * Lesestapel-Notiz im Vault, src/lesen/vault-export.js). `exporter` schaltet
- * „In den Vault“ und „Im Vault ablegen“ ein (VCP-96, src/lesen/doc.js).
+ * zusammen mit `ingest` „Ingest entwerfen“ ein (VCP-96, src/lesen/doc.js).
  * `ingest` ist der Ingest-Dienst (src/lesen/ingest.js, `createIngest`); ohne
  * gibt es keine Ingest-Oberfläche (src/lesen/ingest-page.js), nur
  * `/api/lesen/ingest` mit `enabled: false`. `planter` pflanzt Übernommenes ein
@@ -61,7 +61,9 @@ export function readingRoutes({ store, fetchPage = undefined, fetchFeed = undefi
     }
   };
 
-  const inbox = inboxRoutes({ store, vault: Boolean(exporter), triage });
+  // In den Vault kommt Gelesenes nur per Ingest: Ohne Dienst gibt es den Weg nicht.
+  const viaIngest = Boolean(exporter && ingest);
+  const inbox = inboxRoutes({ store, vault: viaIngest, inVault: (id) => Boolean(exporter?.notePath(id)), triage });
 
   const add = addRoutes({ store, asAction, logger });
 
@@ -69,7 +71,7 @@ export function readingRoutes({ store, fetchPage = undefined, fetchFeed = undefi
   const ingestUi = ingestRoutes({ store, ingest, planter, logger });
   const ask = fragen ? fragenRoutes(fragen) : { pages: {}, actions: {} };
   // „Weiter“: wo jeder Text steht und was als Nächstes geht; Einstieg in den Bereich.
-  const weiter = weiterRoutes({ store, ingest, planter, vault: Boolean(exporter) });
+  const weiter = weiterRoutes({ store, ingest, planter, vault: viaIngest });
   const links = connections ? connectionRoutes({ store, embedCache, logger, ...connections }) : { pages: {}, actions: {} };
 
   return {
@@ -83,7 +85,7 @@ export function readingRoutes({ store, fetchPage = undefined, fetchFeed = undefi
       ...Object.fromEntries(['folgen', 'markiert', 'wiedersehen'].map((p) => [`/lesen/${p}`, async () => ({ redirect: '/lesen/weiter' })])),
       ...weiter.pages,
       ...inbox.pages,
-      ...stackRoutes({ store, vault: Boolean(exporter), ingest }).pages,
+      ...stackRoutes({ store, vault: viaIngest, ingest }).pages,
       ...ingestUi.pages,
       ...feeds.pages,
       ...doc.pages,

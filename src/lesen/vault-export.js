@@ -12,8 +12,8 @@ import { safeWikiMarkdown } from './wiki-markdown.js';
  * Lesestapel → Vault (VCP-75): eine Notiz je Text, damit der Vault Quelle der
  * Wahrheit bleibt (Suche, Embeddings, Links in Obsidian).
  *
- * Angelegt wird sie mit „In den Vault“ oder „Im Vault ablegen“ (`save`,
- * VCP-96), sonst beim Archivieren, sobald es Markierungen gibt, im Ordner aus
+ * Angelegt wird sie nur vom Ingest (`save`, beim „Ins Wiki übernehmen“,
+ * src/lesen/ingest.js), im Ordner aus
  * den Einstellungen (Standard `raw`, die Rohquellen des Wikis), über den Editor
  * und nie in vertraulichen, ausgeschlossenen oder Readwise-Ordnern. Der
  * Dateiname folgt den Rohquellen: `YYYY-MM-DD_<slug>.md` mit dem Tag des
@@ -24,22 +24,17 @@ import { safeWikiMarkdown } from './wiki-markdown.js';
  * darunter und alles andere bleibt unberührt.
  *
  * Notizen von vor VCP-96 haben noch keine Kurzfassung unter dem Link zum
- * Original. „In den Vault“ und „Im Vault ablegen“ tragen sie nach (VCP-98),
- * als eigenen generierten Bereich „kurzfassung“ vor „## Markierungen“, nie in
+ * Original. `save` trägt sie nach (VCP-98), als eigenen generierten Bereich „kurzfassung“ vor „## Markierungen“, nie in
  * den Text des Nutzers; steht die Kurzfassung schon in der Notiz, bleibt es dabei.
  *
- * Mit dem Volltext kommt `ingest: offen` ins Frontmatter, wenn das Feld noch
- * fehlt: Der Skill `wiki-ingest` holt die Notiz dann als Rohquelle und setzt
- * dort ein Datum, das Cockpit fasst es danach nicht mehr an. Der Ingest des
- * Cockpits (src/lesen/ingest.js) setzt es nicht (`markIngest: false`), sonst
- * holte der Skill den Text nach einem Abbruch ein zweites Mal. `gehoert:` trägt
+ * `ingest: offen` älterer Notizen (für den Skill `wiki-ingest`) bleibt; neue
+ * bekommen es nicht, der Ingest trägt am Ende das Datum ein. `gehoert:` trägt
  * den Tag, an dem der Text zuletzt gehört wurde (`heard_at`, setzt heute nichts mehr).
  *
  * Gefunden wird die Notiz über `lesestapel_id` im Frontmatter (Index), nicht
  * über einen Pfad: Umbenennen und Verschieben in Obsidian schadet nicht. Liegt
  * sie inzwischen in einem vertraulichen Ordner, schreibt das Cockpit nichts
- * und legt auch keine zweite an; `locked(docId)` nennt dann den Grund, damit
- * „In den Vault“ das meldet, statt still zu archivieren (VCP-98).
+ * und legt auch keine zweite an; `locked(docId)` nennt dann den Grund (VCP-98).
  *
  * Jede Markierung steht als Zitat mit eigener Block-ID `^hl-<kurz-id>`
  * (`[[notiz#^hl-1a2b3c4d]]`), darunter ihre Notiz und eine Zeile
@@ -70,6 +65,7 @@ const SUMMARY_LABEL = 'Kurzfassung aus dem Lesestapel, das Cockpit schreibt bis 
 const LINKS = 'Verknüpft:';
 const BLOCK_LINE = /^\^(hl-[0-9a-z]+)[ \t]*$/;
 const WIKILINK = /\[\[([^[\]\n]+)\]\]/g;
+const NOT_INGESTED = 'Der Text ist noch nicht im Vault; dorthin kommt er nur per Ingest';
 /** Längster Abstand zwischen zwei Versuchen nach Fehlern. */
 const MAX_BACKOFF_MS = 60 * 60 * 1000;
 /** Ab so vielen Fehlversuchen in Folge meldet `/zustand` einen Fehler; einer allein ist meist der Sync. */
@@ -139,12 +135,10 @@ const textBlock = (doc) => sectionBlock(TEXT_SECTION, fullTextOf(doc), { label: 
 
 /**
  * Die neue Notiz: Frontmatter, Titel, Link zum Original, Kurzfassung,
- * Markierungen, mit `fullText` der Volltext (und `ingest: offen`, außer bei
- * `markIngest: false`), Platz für
- * eigene Gedanken. `read`: gelesen (Datum aus `read_at`, sonst `readAt`) oder
+ * Markierungen, mit `fullText` der Volltext, Platz für eigene Gedanken. `read`: gelesen (Datum aus `read_at`, sonst `readAt`) oder
  * ungelesen; `gehoert:` mit `heard_at`.
  */
-export function noteContent(doc, inner, { tz, read = false, readAt = null, fullText = false, markIngest = true }) {
+export function noteContent(doc, inner, { tz, read = false, readAt = null, fullText = false }) {
   const str = (v) => JSON.stringify(String(v));
   const day = (iso) => dayOf(iso, tz);
   const title = String(doc.title || doc.url).replace(/\s+/g, ' ').trim();
@@ -164,7 +158,6 @@ export function noteContent(doc, inner, { tz, read = false, readAt = null, fullT
     `lesestatus: ${read ? 'gelesen' : 'ungelesen'}`,
     ...(gelesen ? [`gelesen: ${gelesen}`] : []),
     ...(gehoert ? [`gehoert: ${gehoert}`] : []),
-    ...(fullText && markIngest ? ['ingest: offen'] : []),
     ...(doc.topics.length ? ['themen:', ...doc.topics.map((t) => `  - ${str(t)}`)] : ['themen: []']),
     '---',
     '',
@@ -207,7 +200,7 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
     return null;
   }
 
-  function create(doc, inner, { read, fullText, markIngest }) {
+  function create(doc, inner, { read, fullText }) {
     const folder = settings.get().readingNotes?.folder ?? DEFAULT_FOLDER;
     const probe = `${folder}/_.md`;
     if (policy.isExcluded(probe) || policy.sensitivityOf(probe) || policy.classify(probe) !== 'core') {
@@ -217,7 +210,7 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
     const base = `${dayOf(doc.saved_at, settings.get().tz)}_${slugOf(doc.title || doc.url)}`;
     const name = [`${base}.md`, `${base}-${blockId(doc.id).slice(3)}.md`].find((n) => !existsSync(join(vaultPath, folder, n)));
     if (!name) throw new Error(`In „${folder}“ gibt es schon „${base}.md“`);
-    const r = editor.create({ folder, name, content: noteContent(doc, inner, { tz: settings.get().tz, read, readAt: now().toISOString(), fullText, markIngest }) });
+    const r = editor.create({ folder, name, content: noteContent(doc, inner, { tz: settings.get().tz, read, readAt: now().toISOString(), fullText }) });
     return { state: 'angelegt', path: r.path };
   }
 
@@ -258,23 +251,20 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
   }
 
   /**
-   * Eine Notiz anlegen oder ihren Bereich neu schreiben; `force` legt auch ohne
-   * Markierungen an, `link` ergänzt einen Wikilink, `unlink` nimmt einen heraus,
-   * `summary` trägt die Kurzfassung nach. `read` (Standard: archiviert) trägt
-   * `lesestatus: gelesen` und `gelesen:` nach, `fullText` schreibt den Bereich
-   * „text“ (fehlt er, kommt er vor „## Eigene Gedanken“) und `ingest: offen`,
-   * wenn `ingest` fehlt und `markIngest` gilt; `claimIngest` nimmt ein
-   * `ingest: offen` zurück (der Ingest des Cockpits übernimmt, der Skill soll
-   * den Text nicht auch holen), ein Datum bleibt. `gehoert:` folgt `heard_at`.
+   * Den Bereich der Notiz neu schreiben, mit `create` (nur der Ingest) die Notiz auch anlegen.
+   * `link` ergänzt einen Wikilink, `unlink` nimmt einen heraus, `summary` trägt
+   * die Kurzfassung nach. `read` (Standard: archiviert) trägt `lesestatus: gelesen`
+   * und `gelesen:` nach, `fullText` schreibt den Bereich „text“ (fehlt er, kommt
+   * er vor „## Eigene Gedanken“). `gehoert:` folgt `heard_at`.
    */
-  function exportDoc(docId, { force = false, link = null, unlink = null, read = undefined, fullText = false, markIngest = true, claimIngest = false, summary = false } = {}) {
+  function exportDoc(docId, { create: mayCreate = false, link = null, unlink = null, read = undefined, fullText = false, summary = false } = {}) {
     const doc = store.get(docId);
     if (!doc) return { state: 'weg' };
     const found = locate(doc.id);
     if (found && !found.writable) return { state: 'übersprungen', path: found.path, reason: `„${found.path}“ liegt in einem vertraulichen oder importierten Ordner` };
     const highlights = store.listHighlights({ docId: doc.id });
     const isRead = read ?? doc.status === 'archiv';
-    if (!found && !force && !(isRead && highlights.length)) return { state: 'wartet' };
+    if (!found && !mayCreate) return link ? { state: 'übersprungen', reason: NOT_INGESTED } : { state: 'wartet' };
 
     let links = new Map();
     let content = '';
@@ -288,7 +278,7 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
     if (link) links.set(link.id, [...(links.get(link.id) ?? []), link.target]);
     if (unlink) links.set(unlink.id, (links.get(unlink.id) ?? []).filter((t) => t !== unlink.target));
     const inner = renderHighlights(highlights, links);
-    if (!found) return { ...create(doc, inner, { read: isRead, fullText, markIngest }), doc: doc.id, ...(link ? { added } : {}) };
+    if (!found) return { ...create(doc, inner, { read: isRead, fullText }), doc: doc.id };
 
     // Vorzeitig (Verknüpfen) oder ungelesen (Ablegen) angelegt: Lesestand nachtragen, nie zurücknehmen.
     const fm = index.getNote(found.path)?.frontmatter ?? {};
@@ -296,9 +286,6 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
     if (isRead && fm.lesestatus !== 'gelesen') set.lesestatus = 'gelesen';
     if (isRead && fm.gelesen == null) set.gelesen = localDate(new Date(doc.read_at ?? now().toISOString()), settings.get().tz);
     if (!isRead && fm.lesestatus == null) set.lesestatus = 'ungelesen';
-    // `ingest` setzt danach der Skill (ein Datum): nur anlegen, nie überschreiben.
-    if (fullText && markIngest && fm.ingest == null) set.ingest = 'offen';
-    if (claimIngest && typeof fm.ingest === 'string' && fm.ingest.trim().toLowerCase() === 'offen') set.ingest = null;
     const gehoert = dayOf(doc.heard_at, settings.get().tz);
     if (laterThan(fm.gehoert, gehoert)) set.gehoert = gehoert;
     if (Object.keys(set).length) editor.setFrontmatter({ path: found.path, set });
@@ -376,8 +363,8 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
 
     /**
      * Wikilink `[[target]]` zur Markierung in den Bereich „Markierungen“ ihrer
-     * Lesestapel-Notiz schreiben (für „Verknüpfen“, VCP-73); legt die Notiz an,
-     * wenn es sie noch nicht gibt. `target` wie in Obsidian: Notizname oder
+     * Lesestapel-Notiz schreiben (für „Verknüpfen“, VCP-73); ohne Notiz
+     * `übersprungen`, anlegen darf sie nur der Ingest. `target` wie in Obsidian: Notizname oder
      * Pfad ohne `.md`, auch mit `#Abschnitt` oder `|Alias`. Liefert den Zustand
      * wie `flush` (`geschrieben`, `aktuell`, `angelegt`, `übersprungen`) und
      * `added` (stand der Link vorher noch nicht da);
@@ -388,7 +375,7 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
       if (!t || t.length > 300 || /[[\]\n\r\u0000-\u001f]/.test(t)) throw new Error('Ungültiges Ziel für einen Wikilink');
       const h = store.getHighlight(highlightId);
       if (!h) throw new Error('Diese Markierung gibt es nicht');
-      return exportDoc(h.doc_id, { force: true, link: { id: blockId(h.id), target: t } });
+      return exportDoc(h.doc_id, { link: { id: blockId(h.id), target: t } });
     },
 
     /**
@@ -405,20 +392,20 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
     },
 
     /**
-     * Notiz zum Dokument anlegen, auch ungelesen, oder ihren Bereich auffrischen
+     * Bereich der vorhandenen Notiz auffrischen
      * (Ziel eines Links aus „Verknüpfen“). Zustand wie `addLink`.
      */
-    ensureNote: (docId) => exportDoc(String(docId), { force: true }),
+    ensureNote: (docId) => {
+      const r = exportDoc(String(docId));
+      return r.state === 'wartet' ? { state: 'übersprungen', reason: NOT_INGESTED } : r;
+    },
 
     /**
-     * „In den Vault“ (`read: true`) und „Im Vault ablegen“ (`read: false`,
-     * VCP-96): Notiz sofort anlegen oder auffrischen, auch ohne Markierungen;
-     * `fullText` schreibt den Volltext dazu, ein vorhandener bleibt sonst
-     * unberührt; `markIngest: false` lässt `ingest: offen` weg (Ingest des
-     * Cockpits), `claimIngest` nimmt ein vorhandenes zurück. Zustand wie
-     * `addLink`; Fehler des Editors wirft er.
+     * Nur für den Ingest: Notiz sofort anlegen oder auffrischen, auch ohne
+     * Markierungen; `fullText` schreibt den Volltext dazu, ein vorhandener bleibt
+     * sonst unberührt. Zustand wie `addLink`; Fehler des Editors wirft er.
      */
-    save: (docId, { read, fullText = false, markIngest = true, claimIngest = false }) => exportDoc(String(docId), { force: true, read: Boolean(read), fullText, markIngest, claimIngest, summary: true }),
+    save: (docId, { read, fullText = false }) => exportDoc(String(docId), { create: true, read: Boolean(read), fullText, summary: true }),
 
     /**
      * Grund, warum das Cockpit die Notiz zum Dokument nicht schreiben darf
