@@ -4,6 +4,7 @@ import Observation
 import OSLog
 import UIKit
 import WebKit
+import WidgetKit
 
 /// Reiter nach dem Login, alle nativ. Heute ist das Blatt mit Tagesplanung und Tagesabschluss,
 /// die Woche liegt darunter; Sichten ist der Eingang des Lesens, Lesen der Stapel mit Folgen,
@@ -428,6 +429,15 @@ final class AppModel {
         if let cockpit { Task { await cockpit.sheets.load() } }
     }
 
+    /// Zeigt das Blatt und beginnt eine Aufnahme; eine laufende geht weiter.
+    func speak() async {
+        guard let cockpit else { return }
+        open(.week(nil, focusCapture: false))
+        guard cockpit.dictation.recording == nil else { return }
+        if nowPlaying?.isPlaying == true { nowPlaying?.toggle() }
+        await cockpit.dictation.toggle()
+    }
+
     /// Führt eine Entscheidung aus: Reiter, Abschnitt, Blatt oder raus aus der App.
     func follow(_ decision: NavigationDecision) {
         switch decision {
@@ -501,6 +511,8 @@ final class AppModel {
         cockpit = nil
         closePlayer()
         SnapshotStore.applicationSupport().removeAll()
+        GlanceLoader.snapshots(appGroup: config.appGroup)?.removeAll()
+        WidgetCenter.shared.reloadAllTimelines()
         tab = .today
         todayPath = []
         readingSection = .stapel

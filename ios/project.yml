@@ -39,12 +39,17 @@ targets:
     platform: iOS
     sources:
       - Cockpit
+      # Gehört zu App und Widget, sonst öffnet das Widget die App nicht.
+      - Widgets/SpeakIntent.swift
     configFiles:
       Debug: Config/Debug.xcconfig
     dependencies:
       - package: Shared
         product: CockpitShared
       - target: ShareExtension
+      # Nur iPhone und iPad; der Direktvertrieb für den Mac bräuchte sonst ein weiteres Profil.
+      - target: Widgets
+        platformFilter: iOS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rubeen.cockpit
@@ -162,6 +167,44 @@ targets:
               ).@count >= 1).@count >= 1
     entitlements:
       path: ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.dev.rubeen.cockpit
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)dev.rubeen.cockpit.shared
+
+  # Blatt auf Start- und Sperrbildschirm, Aufnahmeknopf fürs Kontrollzentrum.
+  Widgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+    configFiles:
+      Debug: Config/Debug.xcconfig
+    dependencies:
+      - package: Shared
+        product: CockpitShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rubeen.cockpit.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Laterne
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CockpitServerURL: $(COCKPIT_SERVER_URL)
+        CockpitKeychainGroup: $(AppIdentifierPrefix)dev.rubeen.cockpit.shared
+        CockpitAppGroup: group.dev.rubeen.cockpit
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/Widgets.entitlements
       properties:
         com.apple.security.application-groups:
           - group.dev.rubeen.cockpit
