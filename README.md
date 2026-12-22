@@ -79,10 +79,8 @@ Betrieb und Pfade im Container (die Compose-Datei setzt sie, sonst passen die St
 | `SYNC_ADAPTER` | nur noch Standard für **Einstellungen → Sync**: `obsidian-headless` (Standard), `cockpit` ([eigener Sync](#eigener-sync-im-aufbau)) oder `none` (keine Dateibeobachtung, kein Sync-Status) |
 | `SYNC_STATUS_FILE` | Statusdatei des Sync-Sidecars, z. B. `/sync-status/sync.json` |
 | `CAPTURE_STATE_FILE` | Merkzettel gegen doppelte Aufgaben, Standard `/data/capture-state.json` |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Abo-Token aus `claude setup-token` (ein Jahr gültig) für [Folgen](#lesen) „Podcast“ und „Report“, auch zu einem Thema mit Recherche im Vault und Internet; ohne gibt es nur „Vorlesen“. `ANTHROPIC_API_KEY` reicht das Cockpit bewusst nicht an die CLI weiter |
-| `FOLGEN_DIR` | Folgen (MP3 und Stand), Standard `/data/folgen` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Abo-Token aus `claude setup-token` (ein Jahr gültig) für [Fragen](#fragen-an-den-vault), [Ingest](#ingest-ins-wiki), Träume und die Bögen; ohne sind sie aus. `ANTHROPIC_API_KEY` reicht das Cockpit bewusst nicht an die CLI weiter |
 | `FRAGEN_DIR` | Gespräche unter [Fragen](#fragen-an-den-vault), Standard `/data/fragen` |
-| `TTS_CACHE_DIR`, `TTS_CACHE_MB` | Cache der [Stimme vom Server](#lesen) (ein MP3 je Satz), Standard `/data/tts-cache` und 500 MB; darüber fliegen die am längsten nicht gehörten Sätze |
 | `WORKTIME_URL`, `WORKTIME_TOKEN` | Adresse von r-worktime und dessen API-Token (dort unter **Einstellungen → Erfassung & API**); mit beiden schickt das Cockpit die [Journal-Tage](#journal) an r-worktime, ohne bleibt es aus |
 
 **Übergang für ältere Deployments:** `CAPTURE_TOKEN`, `ZUNDER_URL`/`ZUNDER_TOKEN`,
@@ -94,13 +92,6 @@ Einstellungen leer ist; die Einstellungsseite zeigt dann „aus der Umgebung“.
 Einstellungen eingetragen (und die Kurzbefehle mit einem neuen Capture-Token
 importiert), können die Variablen aus dem Deployment raus.
 
-**Vorlesen aus der Umgebung:** `ELEVENLABS_API_KEY` schaltet die Stimme von
-ElevenLabs ein, `ELEVENLABS_VOICE_ID` und `ELEVENLABS_MODEL` wählen Stimme und
-Modell (Standard „George“ `JBFqnCBsd6RMkjVDRZzb` und `eleven_multilingual_v2`),
-`TTS_PROVIDER=geraet` schaltet sie trotz Key ab. Wie oben gilt das, solange das
-Feld unter **Einstellungen → Vorlesen** leer ist; so kann der Key auch aus einem
-Secret-Store ins Deployment kommen, statt in `cockpit-settings.json` zu liegen.
-
 ### Sicherung von `/data`
 
 Unter `/data` liegen zwei Sorten Dateien. `index.db` und `vectors.db` baut das
@@ -109,12 +100,12 @@ Die übrigen lassen sich nicht neu bauen, ohne sie ist alles neu einzurichten:
 
 | Datei | Inhalt |
 |---|---|
-| `cockpit-settings.json` | alle Einstellungen: Kalender mit Adressen und Passwörtern, Zunder-Zugang, Brücke, Mail-Token, Embeddings, Vorlesen (ElevenLabs-Key), Anzeige |
+| `cockpit-settings.json` | alle Einstellungen: Kalender mit Adressen und Passwörtern, Zunder-Zugang, Brücke, Mail-Token, Embeddings, Anzeige (und, ungenutzt, früher eingetragene Schlüssel zum Vorlesen) |
 | `api-tokens.json` | API-Tokens für Kurzbefehle und Suche (nur Hashes; fehlen sie, müssen alle Kurzbefehle neue Tokens bekommen) |
 | `capture-state.json` | Merkzettel von Capture und Brücke (keine doppelten Aufgaben, zuletzt gesehene Checkbox-Stände) |
 | `session-secret` | Secret des Sitzungs-Cookies (bei gesetztem `SESSION_SECRET` ohne Bedeutung) |
 | `fragen/` | Gespräche unter [Fragen](#fragen-an-den-vault), je eins als JSON; ohne sind sie weg, sonst nichts |
-| `folgen/` | erzeugte [Folgen](#lesen) als MP3 mit `folgen.json` (solange eine entsteht, auch Skript und Recherche); fehlen sie, lassen sie sich neu erzeugen, das kostet aber noch einmal Zeichen bei ElevenLabs |
+| `folgen/` | früher erzeugte Folgen (MP3); das Cockpit nutzt und löscht sie nicht mehr |
 | `lesestapel.db` | [Lesestapel](#lesen): gespeicherte Artikel samt Text, Markierungen, Feeds (SQLite) |
 | `credentials-key` | Schlüssel für die Zugangsdaten privater Feeds in `lesestapel.db` und für den Eingang der [Dokumente](#dokumente) (beim ersten Start erzeugt; fehlt er, müssen die Zugangsdaten neu eingegeben werden, offene Uploads sind dann unlesbar) |
 | `dokumente-schluessel.json` | Schlüsselbund der [Dokumente](#dokumente): öffentlicher Schlüssel, privater nur verpackt (je Passkey und einmal mit dem Wiederherstellungsschlüssel); fehlt er, lassen sich die Originale nicht mehr öffnen |
@@ -704,16 +695,12 @@ er holt nur, was fehlt oder älter als einen Tag ist, und löscht, was nicht meh
 auf der Liste steht. Wer einen gespeicherten Artikel mit Netz öffnet, frischt ihn
 auf. Eine Synthese zeigt auch Titel und Pfade verlinkter oder ähnlicher Notizen
 (wie online), deren Inhalt nicht. Ohne Netz gehen in der Leseansicht
-**Markieren, Notizen, Entfernen, In Inbox, Fortschritt und die Entscheidungen** (Fertig, weg · In den Vault) in denselben Puffer wie die
+**Fortschritt und die Entscheidungen** (Fertig, weg · In den Vault) in denselben Puffer wie die
 Schnelleingabe, auch im Funkloch, wenn das Gerät sich für online hält und erst
-das Senden scheitert; wartende Markierungen sind gestrichelt unterlegt, eine
-Markierung, deren Entfernen wartet, ist durchgestrichen. Ein zweites Entfernen
-derselben Markierung meldet der Server als erledigt, nicht als Fehler. Auf einer
+das Senden scheitert. Auf einer
 gespeicherten Seite zeigen Stapel und Seitenleiste nur Artikel, die selbst
-offline vorliegen, mit dem Hinweis, wie viele fehlen. Jede neue
-Markierung bekommt auf dem Gerät eine ID, die der Server als ihre ID übernimmt
-(`cid` bei `/aktion/lesen/markierung/neu`): Dieselbe ID legt nie eine zweite an.
-Fortschritt, Status und Notiz gelten mit dem letzten Stand. Das CSRF-Token holt
+offline vorliegen, mit dem Hinweis, wie viele fehlen.
+Fortschritt und Status gelten mit dem letzten Stand. Das CSRF-Token holt
 sich das Nachsenden wie bei der Schnelleingabe frisch von `/api/sitzung`, und nur
 mit Netz. Abmelden, jeder neue Login und eine abgelaufene Sitzung löschen den
 Lesestoff zusammen mit der Woche (beide liegen im selben Cache).
@@ -790,43 +777,39 @@ steht nur auf `/zustand`.
 ### Lesen
 
 Der Lesestapel ist ein Bereich im Cockpit (VCP-77): **Lesen** in der Kopfzeile
-und in der Leiste unten, darunter vier Reiter für den Ablauf eines Textes,
-**Weiter · Eingang · Stapel · Folgen**, und das Menü **Mehr** mit Ingest, Markiert,
-Wiedersehen und Feeds (ein `<details>`, geht ohne JavaScript; steht man auf
+und in der Leiste unten, darunter drei Reiter für den Ablauf eines Textes,
+**Weiter · Eingang · Stapel**, und das Menü **Mehr** mit Ingest und Feeds (ein `<details>`, geht ohne JavaScript; steht man auf
 einer dieser Seiten, trägt der Knopf ihren Namen, auf dem iPhone bleibt es bei
 „Mehr“, hervorgehoben). Ab 1100 px Breite stehen die Einträge aus „Mehr“ als
-Reiter daneben, in Gruppen mit Trennstrich: Ingest · Markiert, Wiedersehen ·
+Reiter daneben, in Gruppen mit Trennstrich: Ingest,
 rechts Feeds (VCP-145). Die Zahl bereiter Ingest-Entwürfe steht an „Weiter“ und
 an „Ingest“, breit nur an „Ingest“. `/lesen` führt zu „Weiter“. Wissen und Fragen
 stehen unter **Suche** (Reiter Vault · Wissen · Fragen), die Suche hat auch in
 der Leiste unten ihren Platz.
 
 **Weiter** (`/lesen/weiter`, `src/lesen/weiter.js`) zeigt, wo jeder Text im Ablauf
-steht und was als Nächstes geht. Der Ablauf: gespeichert → gelesen oder gehört →
+steht und was als Nächstes geht. Der Ablauf: gespeichert → gelesen →
 Ingest-Entwurf → im Wiki → eingepflanzt; statt Ingest gehen nach dem Lesen auch
 „Nur in den Vault“ und „Fertig, weg“. **Gelesen** heißt: zu Ende gelesen, mit
-Lesedatum oder in einer fertigen Folge gehört (`heard_at`, `isRead` in
-`src/lesen/stack.js`). Was im Podcast vorkam, gilt also als gelesen. Solche Texte
-verlassen die Leselisten (Stapel, Unterwegs hören, Folge erzeugen, Offline-Cache,
+Lesedatum oder früher in einer Folge gehört (`heard_at`, `isRead` in
+`src/lesen/stack.js`). Solche Texte
+verlassen die Leselisten (Stapel, Offline-Cache,
 Stapel in der Leseansicht); der Stapel verlinkt sie oben („3 Texte sind gelesen
-oder gehört – wie weiter?“). Geschrieben wird dafür nichts, der Stand ergibt sich
+– wie weiter?“). Geschrieben wird dafür nichts, der Stand ergibt sich
 aus Status, Lesedatum, `heard_at`, Fortschritt und Ingest.
 
 Oben steht **Als Nächstes**, der eine Schritt mit dem meisten Wert: fertige
-Entwürfe prüfen, Folgen anhören, Gelesenes entscheiden, Fehler beheben, Angefangenes weiterlesen,
-den Eingang sichten, dann vom Stapel lesen oder hören. Darunter als ruhige
+Entwürfe prüfen, Gelesenes entscheiden, Fehler beheben, Angefangenes weiterlesen,
+den Eingang sichten, dann vom Stapel lesen. Darunter als ruhige
 Zeilen (Titel, eine Metazeile, rechts die passende Aktion) die
 Texte je Stufe, jeder in genau einer: **Prüfen** (Entwurf bereit; dieselben
-Zeilen wie in der Ingest-Übersicht, mit Link „Alle Entwürfe“), **Anhören**
-(fertige Folgen, noch nicht gehört, mit ihren Texten, „Anhören“ bzw. „Weiterhören“ und
-„Als gehört markieren“; Texte, die nur über so eine Folge als gehört gelten, warten
-hier statt unter „Entscheiden“), **Entscheiden** (gelesen oder gehört, mit „gehört am … in ‹Folge›“; Knöpfe
+Zeilen wie in der Ingest-Übersicht, mit Link „Alle Entwürfe“), **Entscheiden** (gelesen; Knöpfe
 „Ins Wiki: entwerfen“, „Nur in den Vault“ mit Volltext, „Fertig, weg“; dazu „Alle
 n entwerfen lassen“, `POST /aktion/lesen/weiter/entwerfen`, auch für verworfene
 Entwürfe), **Fehler** (Entwurf oder Einpflanzen, mit „Erneut …“), **Weiterlesen**
 (angefangen) und **Läuft** (live über das Ingest-Skript). Der Abschnitt sagt, wo
 ein Text steht; nur was davon abweicht, steht als Wort in der Metazeile („noch
-nicht zu Ende gelesen“, „Entwurf verworfen“). Die Spur Gelesen/Gehört · Entwurf ·
+nicht zu Ende gelesen“, „Entwurf verworfen“). Die Spur Gelesen · Entwurf ·
 Im Wiki · Eingepflanzt bekommt nur noch die App (`track`). Ungelesenes in Eingang und
 Stapel steht nur als Zahl mit Link da. Für die App: `/api/lesen/weiter` (`next`,
 `counts`, `stages` mit `items`, je Eintrag `stage`, `read`, `ingest`, `track`);
@@ -839,7 +822,7 @@ Quelle, Autor, Auszug und Lesezeit (220 Wörter pro Minute) ab. Dieselbe Adresse
 oder ein doppelt abgeschicktes Formular legt nichts Neues an. Gespeichert wird in
 `/data/lesestapel.db` (SQLite wie der Index, aber nicht neu baubar, deshalb in der
 [Sicherung](#sicherung-von-data)). Das Schema enthält schon Status, Fortschritt,
-Markierungen mit Textanker, Feeds und Rückgängig-Spur für die folgenden Ausbaustufen.
+Markierungen mit Textanker, Feeds und Rückgängig-Spur.
 
 **Vorsortieren mit Jev** (Pilot, VCP-136): Steht unter Einstellungen → Lesestapel ein
 Jev-API-Key (TypeSafe AI), fragt das Cockpit für jeden neuen Feed-Eintrag im Eingang
@@ -890,298 +873,48 @@ von fremden Servern.
 
 Der **Stapel** (`/lesen/stapel`) hat eine Werkzeugzeile: links das Zeitfenster
 (Alle · 5 · 15 · 30 · 60 Min.), rechts die Sortierung oder, mit Zeitfenster, der
-Füllbalken („12 von 15 Min.“); „Unterwegs hören“ und „Folge erzeugen“ stehen im
-Seitenkopf. Jeder Eintrag ist Titel plus eine Metazeile, die ganze Zeile führt zum
+Füllbalken („12 von 15 Min.“). Jeder Eintrag ist Titel plus eine Metazeile, die ganze Zeile führt zum
 Text; Angefangenes zeigt den Stand als dünnen Balken mit Prozent. Rechts steht das
-Ingest-Abzeichen, „Im Vault ablegen“ im Menü „⋯“. Eingang, Stapel, Markiert,
-Wiedersehen und Feeds stehen am Desktop in einer ruhigen Spalte (880 px) statt
+Ingest-Abzeichen, „Im Vault ablegen“ im Menü „⋯“. Eingang, Stapel
+und Feeds stehen am Desktop in einer ruhigen Spalte (880 px) statt
 über die volle Seitenbreite.
 
 Die **Leseansicht** (`/lesen/doc?id=…`, VCP-71) zeigt den Text in Leseschrift mit
 Fortschritt, Restzeit und der Entscheidung nach dem Lesen (ohne JavaScript als Formular),
 über dem Text und noch einmal an seinem Ende. Am Desktop steht links der Stapel als
-schmale Spalte, rechts Querverbindungen, Markierungen und zugeklappt die
+schmale Spalte, rechts Querverbindungen, vorhandene Markierungen und zugeklappt die
 Tastenkürzel. Die Schrift stellt man im Menü „Aa“ neben der Quelle ein; „Fokus“
 (Taste F, wird gemerkt) blendet Unternavigation und Seitenspalten aus, „Verbinden“
 zeigt seine Treffer dann als Blatt unten rechts. Mit
 JavaScript (`/static/lesen-doc.js`) speichert sie die Lesestelle beim Scrollen;
 `#weiter` springt dorthin. Ein Strich am Rand zeigt den aktiven Absatz; J/K oder
 die Pfeiltasten ↓/↑ springen von Absatz zu Absatz (ein Absatz, der länger als der
-Bildschirm ist, scrollt mit den Pfeilen erst zu Ende), H, N und L wirken ohne
-Auswahl auf ihn. Markiert wird per Textauswahl über eine Leiste unten
-(Markieren · Notiz · Verbinden · In Inbox), am iPhone also nicht im Weg des
-Systemmenüs. Eine Markierung merkt sich Zitat, etwas Text davor und danach und die
-ungefähre Stelle (`src/lesen/anchor.js`). So sitzt sie auch nach erneutem Holen
-oder Umformatieren wieder richtig. Eingesetzt werden die Markierungen beim
-Ausliefern als `<mark>` nur um Textstücke. „In Inbox“ legt das Zitat mit Quelle
-über die Schnelleingabe als Notiz „Zitat aus <Titel>“ in der Vault-Inbox an.
-Rückgängig nach „Entfernen“ legt die Markierung mit derselben ID und ihrem Stand
-im Wiedersehen neu an. Unter **Markiert** stehen
-alle Markierungen, filterbar nach Quelle und Thema (Werkzeugzeile über der Liste).
+Bildschirm ist, scrollt mit den Pfeilen erst zu Ende), L („Verbinden“) wirkt ohne
+Auswahl auf ihn; mit Textauswahl steht der Knopf in einer Leiste unten, am iPhone
+also nicht im Weg des Systemmenüs.
 
-**Unterwegs hören** (`/lesen/hoeren?zeit=15`, VCP-79, Knopf im Kopf des Stapels): Die
-Texte des Zeitfensters werden zur Wiedergabeliste. Vorgelesen wird auf dem Gerät
-mit der Web Speech API (`speechSynthesis`, deutsche Stimme bevorzugt), ohne
-Serverkosten, oder mit ElevenLabs (unten, „Stimme vom Server“). Bedienung: Abspielen/Pause, Nächster Text, Tempo (0,8× bis 1,8×,
-im Browser gemerkt) und **Das hier merken**, das den gerade gesprochenen Satz
-markiert. Vorgelesen wird im [Player des Cockpits](#player-beim-seitenwechsel), der
-beim Wechsel auf andere Seiten weiterläuft. Den Text liefert der Server (`/lesen/hoeren/text?id=…`): Lesetext und
-Sätze mit Zeichenpositionen wie in `src/lesen/anchor.js`. Nach jedem Satz
-speichert die Seite den Anfang des nächsten als Lesestelle; die Leseansicht
-springt mit `#weiter` genau dorthin, und das nächste Hören setzt dort fort. Ohne
-JavaScript listet die Seite nur die Texte. Das Zeitfenster rechnet mit der
-Hördauer, 150 Wörtern pro Minute bei Tempo 1× (Lesen: 220). In der iOS-App (erkannt an
-`window.webkit.messageHandlers.cockpit`) zeigt die Seite nur **Abspielen**, und
-das schickt `{type: 'hoeren', zeit}` an den nativen Player der App (VCP-94)
-statt die Sprachausgabe zu nutzen.
+**Gespeicherte Markierungen:** Neue legt das Cockpit nicht mehr an, vorhandene
+bleiben und lassen sich nur noch ansehen. Eine Markierung merkt sich Zitat, etwas
+Text davor und danach und die ungefähre Stelle (`src/lesen/anchor.js`), sitzt also
+auch nach erneutem Holen oder Umformatieren richtig. Die Leseansicht setzt sie beim
+Ausliefern als `<mark>` nur um Textstücke. Export in den Vault, Ingest, Belege und
+Querverbindungen lesen sie weiter. `/lesen/markiert`, `/lesen/wiedersehen` und
+`/lesen/folgen` führen zu „Weiter“.
 
-Was über iOS bekannt ist, und was nicht:
-
-- Bekannt aus Berichten, nicht selbst geprüft: Web-Audio und Sprachausgabe einer
-  Home-Screen-App hören auf, sobald sie nicht mehr im Vordergrund ist oder der
-  Bildschirm sperrt ([WebKit-Bug 198277](https://bugs.webkit.org/show_bug.cgi?id=198277),
-  Stand 2019/2020). Selbst nativ pausiert `AVSpeechSynthesizer` laut einem Bericht
-  beim Sperren und spricht erst nach dem Entsperren weiter
-  ([Apple-Forum](https://developer.apple.com/forums/thread/849627)).
-  `speechSynthesis` unterbricht außerdem andere Medien wie Musik oder Podcasts
-  ([WebKit-Bug 218815](https://bugs.webkit.org/show_bug.cgi?id=218815)).
-- Deshalb hält die Seite beim Abspielen den Bildschirm wach (Screen Wake Lock,
-  falls der Browser ihn kennt). Das hilft nur, solange das Gerät nicht gesperrt
-  und die App vorn ist. Ob Wake Lock in der Home-Screen-App greift, ist **ungeprüft**.
-- Wird die Seite wieder sichtbar und spricht nichts mehr, liest sie den aktuellen
-  Satz neu. Weil jeder Satz erst nach dem vorigen angestoßen wird, hört die
-  Wiedergabe spätestens nach dem laufenden Satz auf, wenn iOS das Script anhält.
-- **Ungeprüft** ist das Verhalten auf aktuellem iOS insgesamt, als Safari-Tab wie
-  als Home-Screen-App. Auf dem iPhone prüfen: Bildschirm mitten im Satz sperren
-  (spricht es weiter, und geht es nach dem Satz weiter?), App wechseln,
-  mit AirPods, Tempo, ob eine deutsche Stimme da ist (Einstellungen →
-  Bedienungshilfen → Gesprochene Inhalte → Stimmen) und ob die Leseansicht danach
-  an der richtigen Stelle steht.
-
-**Stimme vom Server (ElevenLabs):** Steht unter **Einstellungen → Vorlesen** ein
-ElevenLabs-API-Key (oder `ELEVENLABS_API_KEY`, siehe [Betrieb](#betrieb)), liest
-ElevenLabs statt des Geräts vor, im Browser und in der iOS-App. Der Server holt
-jeden Satz einzeln (`POST /v1/text-to-speech/{voice}`, MP3 44,1 kHz/128 kbit/s,
-Satz davor und danach als `previous_text`/`next_text` für den Tonfall) und
-liefert ihn über `/lesen/hoeren/audio?id=…&von=…&bis=…` bzw. `/api/app/audio`
-aus. `von`/`bis` sind Zeichen im Lesetext wie die Sätze: Vorgelesen wird nur Text
-aus dem Stapel, kein beliebiger, und der Key verlässt den Server nie. Jede Antwort
-liegt im Cache (`TTS_CACHE_DIR`), ein zweites Hören kostet kein Kontingent. Die
-Seite spielt über ein `<audio>`-Element mit Media Session (Sperrbildschirm,
-Kopfhörer), lädt den nächsten Satz schon vorab und den ersten beim Öffnen, damit
-„Abspielen“ ihn noch im Tipp startet (sonst bleibt iOS stumm). Tempo über
-`playbackRate`. Lehnt ElevenLabs ab (Kontingent, Key, Stimme) oder fehlt das Netz,
-meldet die Seite das einmal und liest mit der Gerätestimme weiter.
-
-**Folgen** (`/lesen/folgen`, im Stapel „Folge erzeugen“): eine MP3 aus Texten des
-Stapels, im Hintergrund erzeugt. Auf `/lesen/folgen/neu?zeit=30` stehen die Texte
-des Zeitfensters zum Abhaken, die Art und die geschätzten Zeichen bei ElevenLabs.
-Neben den Fenstern des Stapels gibt es 120 und 240 Minuten: Podcast und Report
-verdichten, also passen mehr Texte hinein, als die Folge Minuten hat (höchstens
-40 Texte; Claude bekommt bis zu 300.000 Zeichen, gerecht auf die Texte verteilt).
-
-- **Vorlesen**: die ganzen Texte nacheinander mit der Stimme vom Vorlesen, je Text
-  Titel und Quelle vorweg. Ohne Claude. Satz für Satz mit denselben Anfragen wie
-  beim Streamen, also über denselben Cache: Was schon gehört oder in der App
-  offline geladen wurde, kostet nichts mehr (die Schätzung rechnet es heraus),
-  und was die Folge erzeugt, ist danach beim Streamen gratis.
-- **Podcast** (5, 10, 20 oder 30 Minuten): Claude schreibt ein Gespräch, A moderiert,
-  B ordnet ein; ElevenLabs spricht es mit Text-to-Dialogue (`eleven_v3`, höchstens
-  1800 Zeichen je Anfrage, die Abschnitte hängen in einer MP3 hintereinander).
-  Stimmen unter **Einstellungen → Vorlesen → Folgen** (Standard: Moderation = Stimme
-  vom Vorlesen, Gast „Sarah“ `EXAVITQu4vr4xnSDxMaL`).
-- **Report** (5, 10, 20 oder 30 Minuten): Claude schreibt einen Bericht mit Überblick,
-  Kernaussagen je Text, Querverbindungen und offenen Fragen, dazu eine
-  Sprechfassung; eine Stimme liest sie.
-
-Podcast und Report schreibt Claude in der **Sprache** unter **Einstellungen →
-Vorlesen → Folgen** (Standard Deutsch; außerdem Englisch, Französisch, Spanisch,
-Italienisch, Niederländisch), auch wenn die Texte in einer anderen Sprache sind.
-ElevenLabs erkennt die Sprache am Text. Jede Folge merkt sich die Sprache beim
-Anlegen; im Transkript steht sie als `sprache` (nur, wenn nicht Deutsch), die
-Abschnittsüberschriften bleiben deutsch.
-
-Podcast und Report lassen sich weiter einstellen:
-
-- **Ton**: Ausgewogen (Standard), Locker, Kritisch (Argumente prüfen, Lücken und
-  Widersprüche benennen) oder Tiefgang (weniger Punkte, gründlich erklärt).
-- **Schwerpunkt** (optional): bis zu fünf Themen der gewählten Texte (häufigste
-  zuerst) und/oder ein eigener Wunsch in einer Zeile (höchstens 200 Zeichen).
-  Claude legt das Gewicht darauf und sagt, wenn die Texte dazu wenig hergeben.
-- **Gleich mit Audio?** Mit „Erst nur Transkript“ schreibt Claude nur das Skript
-  und legt das Transkript im Vault an; bei ElevenLabs kostet das nichts (es geht
-  sogar ohne ElevenLabs-Key). Die Karte zeigt dann „Transkript lesen“ und
-  **Audio erzeugen**: Das spricht dasselbe gesicherte Skript, Claude schreibt nicht
-  noch einmal.
-
-Ton und Schwerpunkt stehen im Transkript als `stil`, `themen` und `schwerpunkt`
-im Frontmatter und als Zitatzeile unter dem Titel (nur, wenn gewählt).
-
-**Folge zu einem Thema** (`/lesen/folgen/thema`, auf der Folgen-Seite „Zu einem
-Thema“): Podcast oder Report nicht aus dem Stapel, sondern über den ganzen Vault,
-wie die Audio-Reports für Autofahrten. Eingaben: das Thema, optional Ziele, Anlass
-oder Schwerpunkte, ob auch im Internet recherchiert wird (Standard ja) und die
-Länge, frei zwischen 5 und 240 Minuten (Vorschläge 15 Min. bis 2 Std.). Dann:
-
-1. **Claude recherchiert** als Agent. Den Vault liest es über einen eigenen
-   MCP-Server, den das Cockpit nur für diesen Lauf auf `127.0.0.1` mit zufälligem
-   Port und Token startet (`src/lesen/research-mcp.js`): `vault_search`,
-   `vault_read`, `vault_links`, `vault_similar`, `vault_list`, nur lesend und ohne
-   Schalter für Vertrauliches; vertrauliche Ordner bleiben zu, Ausgeschlossenes
-   steht ohnehin nicht im Index. Mit Internet dazu `WebSearch` und `WebFetch`;
-   Suchanfragen sollen keine persönlichen Details aus dem Vault enthalten. Weitere
-   Werkzeuge gibt es nicht (kein Bash, kein Schreiben). Ergebnis: Titel,
-   Überblick, ein Dossier mit Quellenkürzeln (`[V3]` Vault, `[W2]` Web), ein
-   Kapitelplan (ab etwa 15 Minuten ein Kapitel je rund 12 Minuten, keins länger
-   als 20, höchstens 30) und die Quellen. Als Vault-Quelle zählt nur, was Claude
-   auch gelesen hat; ohne Internet fallen Webquellen weg.
-2. **Claude schreibt Kapitel für Kapitel**, wie die übrigen Folgen ohne
-   Werkzeuge, nur aus dem Dossier, mit dem Kapitelplan und dem Ende des vorigen
-   Kapitels für den Anschluss. So gehen auch Folgen von Stunden.
-3. **Transkript** im Vault wie oben, mit `quelle: thema`, `thema`, `ziel`,
-   `internet`, `web` (Adressen) und `quellen` (Wikilinks auf die gelesenen
-   Notizen) im Frontmatter; darunter Ziele als Callout, Überblick, die Kapitel
-   (`## Kapitel 1: …`), `## Recherche` mit dem Dossier und die Quellen.
-4. **Stimmen sprechen**: beim Report sagt die Stimme jedes Kapitel an.
-
-Die Recherche dauert meist 5 bis 20 Minuten (Abbruch nach 45), jedes Kapitel ein
-bis zwei. Die Karte zeigt „Claude recherchiert“ und dann „Claude schreibt Kapitel 3
-von 8, aus 14 Notizen und 5 Webquellen“. Das Dossier liegt als
-`<id>.recherche.json`, jedes fertige Kapitel sofort im Skript: Nach einem Fehler
-(etwa dem Abo-Limit) oder einem Neustart schreibt **Fortsetzen** nur die fehlenden
-Kapitel, ohne neue Recherche. Kosten wie bei Podcast und Report: 900 Zeichen je
-Minute bei ElevenLabs (zwei Stunden also rund 108 000), dazu das Claude-Abo.
-`/api/lesen/folgen/thema` liefert die Vorgaben als JSON, angelegt wird mit
-`POST /aktion/lesen/folge/thema` (`art`, `thema`, `ziel`, `minuten`, `internet=1`,
-`audio=0` für erst nur das Transkript). Sprache und „Erst nur Transkript“ gelten
-wie unten; Ton und Schwerpunkt der Texte gibt es hier nicht, dafür das Feld für
-Ziele.
-In der iOS-App erscheinen Themen-Folgen in der Liste und spielen im Player; ein
-eigenes Formular dort fehlt noch.
-
-Podcast und Report landen als Transkript im Vault, unter
-`30-ressourcen/audio-reports/` neben den übrigen Audio-Reports, als
-`JJJJ-MM-TT-<art>-<titel>.md` (gibt es den Namen schon, mit Kurz-ID dahinter).
-Angelegt wird die Notiz, sobald Claudes Skript da ist, also schon vor dem
-Sprechen, und je Folge nur einmal, auch beim Fortsetzen. Im Frontmatter stehen
-`type: folge`, `art` (`podcast` oder `report`), `titel`, `erzeugt`, `minuten`,
-`quellen` (Wikilinks auf die Lesestapel-Notizen der Texte, soweit es sie gibt) und
-`ingest: offen`, damit ein Claude-Skill sie später ins Wiki holt. Darunter beim
-Report der Bericht und `## Sprechfassung`, beim Podcast `## Gespräch` (je
-Wortbeitrag ein Absatz, **Moderation** oder **Gast**), zuletzt `## Quellen`
-(Wikilink auf die Lesestapel-Notiz, sonst die URL). Claudes Text ist entschärft
-wie beim [Ingest](#ingest-ins-wiki). Lässt sich die Notiz nicht anlegen (Vault nur
-lesbar, Ordner vertraulich, ausgeschlossen oder Readwise), steht das im Log und
-die Folge entsteht ohne Transkript. Vorlesen bekommt keine Notiz,
-das sind die Texte selbst. Ist eine Folge fertig, gleich welcher Art, bekommen ihre
-Texte den Vermerk „gehört“ und gelten als gelesen: Sie verlassen den Stapel und
-warten unter [Weiter](#lesen) → Anhören, bis die Folge selbst gehört ist, dann unter
-Entscheiden. Scheitert der Vermerk, bleibt die Folge trotzdem fertig.
-
-**Gehört je Folge:** Der Player meldet die Stelle (`POST /aktion/lesen/folge/stelle`
-mit `stelle` und `dauer` in Sekunden, höchstens alle 30 Sekunden, beim Anhalten und
-am Ende); kurz vor Schluss (letzte 15 Sekunden oder 95 %) ist die Folge gehört
-(`heard_at` in `folgen.json`). Von Hand geht es mit „Als gehört markieren“ bzw.
-„Doch nicht gehört“ (`POST /aktion/lesen/folge/gehoert`, `gehoert=1|0`, mit
-Rückgängig); „Doch nicht gehört“ nimmt nur den Vermerk an der Folge zurück, die
-Texte bleiben gehört. Die Liste ordnet nach Gruppen: **Zum Hören** (angefangene
-zuerst, mit „angefangen, bei 3:05“), **Entsteht** (auch fehlgeschlagene), **Nur
-Transkript** und eingeklappt **Gehört** (kleinere, leisere Karten). Im JSON trägt
-jede Folge `listen` (`neu`, `angefangen`, `gehoert`), `heardAt` und `position`.
-Ein reines Transkript (ohne Audio) lässt sich ebenso „Als erledigt markieren“
-(gleiche Aktion, `listen` dann `neu` oder `gehoert`); es rückt unter **Gehört**, die
-Texte bekommen den Vermerk. Wird später doch Audio erzeugt, steht die Folge wieder
-unter **Zum Hören**.
-Folgen, die vor dieser Unterscheidung fertig wurden, gelten beim ersten Start als
-gehört. Die iOS-App meldet das Hören noch nicht; dort bis dahin „Als gehört markieren“.
-
-Claude läuft über die Claude Code CLI im Container (`claude -p`, im Image
+**Claude im Hintergrund** läuft über die Claude Code CLI im Container (`claude -p`, im Image
 installiert, Version per Build-Arg `CLAUDE_CODE_VERSION`, leer = ohne) mit dem
 Abo-Token `CLAUDE_CODE_OAUTH_TOKEN`: keine Werkzeuge (`--tools ""`), `--safe-mode`
 (kein CLAUDE.md, keine Hooks, Skills, Plugins oder MCP-Server), leeres
 Arbeitsverzeichnis, die Texte über stdin, das Ergebnis als JSON nach
-`--json-schema`. Nur die Recherche zu einem Thema bekommt Werkzeuge (siehe oben);
-weil `--safe-mode` auch MCP-Server abschaltet, läuft sie stattdessen mit
+`--json-schema`. Nur [Fragen](#fragen-an-den-vault) bekommt Werkzeuge zum Suchen;
+weil `--safe-mode` auch MCP-Server abschaltet, läuft es stattdessen mit
 `--setting-sources ""` (keine Einstellungsdateien, Hooks oder Plugins), einem
 frischen `CLAUDE_CONFIG_DIR` wie beim Einpflanzen, `--disable-slash-commands`,
-`--strict-mcp-config` und den erlaubten Werkzeugen als Liste. Modell unter **Einstellungen → Vorlesen → Folgen**, Standard
-`sonnet`, das schont das Abo-Limit. Es entsteht immer nur eine Folge zugleich.
-
-Bezahltes geht nicht verloren: Claudes Skript liegt als `<id>.skript.json`, sobald
-es da ist, die schon gesprochenen Abschnitte bleiben in `<id>.mp3.part`. Nach einem
-Fehler setzt **Fortsetzen** dort an und bezahlt nur, was fehlt; nach einem Neustart
-(Deploy) läuft eine Folge mit Skript von selbst weiter. Nur wenn Claude noch nicht
-fertig war, muss Claude noch einmal schreiben, das entscheidet man selbst
-(„Erneut versuchen“).
-
-Die Liste zeigt jede Folge als Karte: entstehende mit Schritten (Eingereiht →
-Claude schreibt → Stimmen sprechen → Fertig, bei „erst nur Transkript“ Eingereiht →
-Claude schreibt → Transkript fertig), Fortschrittsbalken und geschätzter
-Restzeit, live über `/lesen/folgen/stand`; reine Transkripte mit „Transkript
-lesen“ und „Audio erzeugen“ (`POST /aktion/lesen/folge/sprechen`). Fertige
-Folgen und Transkripte bieten **Texte ingesten** (`POST /aktion/lesen/folge/ingest`):
-Ingest-Entwürfe für die Texte der Folge, auch wenn sie nach dem Hören schon
-„Fertig, weg“ sind. Bei mehreren Texten klappt erst eine Auswahl auf (in der App
-ein Blatt): die noch offenen Texte zum Abhaken, keiner vorgewählt, die übrigen
-mit ihrem Stand; angestoßen werden nur die gewählten (`doc`, mehrfach, oder
-`docs` mit Kommas; ohne Auswahl wie früher alle). Darunter steht der Stand („Ingest: 1 bereit zum Prüfen · 1 im
-Wiki“), geprüft wird wie sonst unter Lesen → Ingest; fertige mit großem Abspiel-Knopf
-(`/static/lesen-folgen.js`): Stelle, ±15/30 Sekunden, Tempo, gemerkte Stelle je
-Folge, Titel und Knöpfe auf dem Sperrbildschirm über die Media Session, bei
-Podcast und Report mit „Im Vault“ aufs Transkript. Abgespielt wird im
-[Player des Cockpits](#player-beim-seitenwechsel), die Folge läuft also auf
-anderen Seiten weiter. In der
-iOS-App öffnet der Knopf den nativen Player (`/api/app/folge`, siehe
-[ios/README.md](ios/README.md)). Die MP3 kommt mit `Range`
-(`/lesen/folgen/audio?id=…`), damit Safari sie spielt und Vorspulen geht; die
-Content-Security-Policy der Seiten erlaubt Audio dafür mit `media-src 'self' blob:`.
-Beim Zusammensetzen bleiben nur die Audio-Frames: ohne ID3 und ohne den Info-Frame,
-den ElevenLabs an den Anfang jedes Stücks schreibt. Der nennt nur die Länge seines
-Stücks, und iOS/Safari hielten die ganze Folge sonst für so lang wie das erste.
-Ältere Folgen bereinigt der Dienst beim Start einmal; die App lädt sie dann neu.
-
-Kosten: ElevenLabs rechnet nach Zeichen. Ein Text mit 15 Minuten Lesezeit hat
-rund 20 000 Zeichen; mit `eleven_multilingual_v2` kostet das 20 000 Credits, mit
-`eleven_flash_v2_5` die Hälfte bei etwas weniger natürlicher Betonung. Das Modell
-steht unter **Einstellungen → Vorlesen → Stimme und Modell**. Beim Öffnen von
-`/lesen/hoeren` holt die Seite schon den ersten Satz, auch ohne Abspielen.
-
-#### Player beim Seitenwechsel
-
-Folgen und „Unterwegs hören“ spielen im Player des Cockpits (`/static/player.js`,
-auf jeder Seite vor den Seitenskripten, `window.cockpitPlayer`). Er hält Audio,
-Sprachausgabe, Media Session und eine Leiste unten (über der Tableiste, am
-Desktop als Karte): Abspielen/Pause, Titel mit Link zurück zur Seite, bei Folgen
-Stelle und ±15/30 Sekunden, beim Hören „Das hier merken“ und „Nächster Text“,
-dazu Meldungen (etwa „Die Gerätestimme liest weiter“, mit Rückgängig beim
-Merken) und Schließen. Die Seiten `/lesen/folgen` und `/lesen/hoeren` zeigen nur
-seinen Stand und geben ihre Knöpfe weiter. Es spielt immer nur eins: Eine Folge
-löst das Hören ab und umgekehrt, die Stelle der Folge bleibt gemerkt.
-
-Weiter läuft es so: Solange etwas geladen ist, fängt der Player Links,
-Formulare und Wechsel aus Scripten (`cockpitWechsel`) im Cockpit ab und macht
-die Seite zur Hülle. Die Seiten laden dann in einem Rahmen
-(`<iframe name="cockpit-seite">`), Formulare schickt der Browser selbst dorthin
-(`target`), Leiste und Ton bleiben im obersten Dokument und spielen ohne Pause.
-Die Seitenskripte bleiben, wie sie sind; im Rahmen nehmen sie den Player der
-Hülle (gleiche Herkunft). Adresse und Titel folgen dem Rahmen (`replaceState`),
-Neuladen öffnet also die Seite, auf der man ist (ohne Ton). Zurück geht durch
-die Seiten im Rahmen bis zur Ausgangsseite. Anmelden und Abmelden laufen im
-ganzen Fenster (`target="_top"`): Ist die Sitzung abgelaufen, zeigt `/login` im
-Rahmen (`Sec-Fetch-Dest: iframe`) statt Pocket ID einen Link zur Anmeldung,
-denn Pocket ID lässt sich nicht einrahmen. Externe Links öffnen wie bisher in
-einem neuen Tab.
-
-Im Browser geprüft (Chromium): Ton läuft über Navigation, Links und Formulare im
-Rahmen, Weiterleitung nach dem Absenden und Zurück. **Ungeprüft** ist das
-Verhalten in Safari auf dem iPhone, als Tab wie als Home-Screen-App: ob ein
-Tipp im Rahmen das Abspielen in der Hülle freigibt, Sperrbildschirm und ob die
-sicheren Ränder (Notch, Home-Indikator) im Rahmen stimmen. Für Hintergrund auf
-dem iPhone ist die [iOS-App](ios/README.md) der verlässliche Weg.
+`--strict-mcp-config` und den erlaubten Werkzeugen als Liste.
 
 **Ingest-Oberfläche** (`src/lesen/ingest-page.js`, nur mit Ingest-Dienst, siehe
-[Ingest](#ingest)): In der Unternavigation steht **Ingest** zwischen Stapel und
-Folgen, mit der Zahl der bereiten Entwürfe. Die Übersicht `/lesen/ingest` zeigt
+[Ingest](#ingest)): In der Unternavigation steht **Ingest** unter
+„Mehr“, mit der Zahl der bereiten Entwürfe. Die Übersicht `/lesen/ingest` zeigt
 bereite Entwürfe als flache Zeilen (Titel, Quelle und Lesezeit, eine Zeile Inhalt
 aus der TL;DR, rechts „9 Vorschläge · 4 zu entscheiden“ und „Prüfen“; die ganze
 Zeile ist der Link, was genau angeboten wird, steht im Tooltip), darunter **In Arbeit** und
@@ -1235,25 +968,7 @@ Kennzeichen und `open` nur für bestehende Seiten, `halted` beim Abbruch), dazu
 `error` (roh, auch der Abbruch), `available` und `links`; für einen Text ohne
 Entwurf ist `ingest.status` null.
 
-**Wiedersehen** (`/lesen/wiedersehen`, VCP-74) holt Markierungen nach einem
-einfachen Leitner-Schema zurück: Box 1 bis 5 mit 1, 3, 7, 21 und 60 Tagen
-Abstand, eine neue Markierung ist nach einem Tag dran. Je Karte: **Behalten**
-rückt eine Box weiter, **In eigenen Worten** legt Zitat, eigene Worte und Quelle
-als Notiz in der Vault-Inbox an und rückt ebenfalls weiter, **Loslassen** nimmt
-die Markierung nur aus der Wiederholung (gelöscht wird nichts). Wie im Eingang
-gehen Wischen (← Loslassen, → Behalten) und Tasten (L, B oder Enter, W für eigene
-Worte). Rückgängig steht in der Meldung und, für die letzte Entscheidung von
-heute, dauerhaft auf der Seite (Taste Z); nach „In eigenen Worten“ bleibt die
-Notiz in der Inbox liegen, und die Meldung sagt das. Alles geht auch ohne
-JavaScript. Höchstens 20 Karten am Tag, der
-Rest kommt morgen. Darunter die Woche (`?woche=2026-W43`, aus dem
-Wochenrückblick verlinkt): Zahlen, Balken je Thema (ohne Thema je Quelle) und
-Export als Markdown. Ist ein Embedding-Server eingestellt, bettet das Cockpit die
-Markierungen der Woche ein (nur im Speicher) und zeigt ähnliche aus
-verschiedenen Texten als „Querverbindung entdeckt“, mit „Als eigene Notiz
-anlegen“. Ohne Embedder oder wenn Ollama nicht antwortet, fehlt der Kasten.
-
-Abhängigkeiten dafür: `@mozilla/readability` und `linkedom` (reines JavaScript,
+Abhängigkeiten für den Lesetext: `@mozilla/readability` und `linkedom` (reines JavaScript,
 feste Versionen).
 
 **Nach dem Lesen entscheiden** (VCP-96): In der Leseansicht steht
@@ -1261,8 +976,8 @@ feste Versionen).
 Ingest-Dienst heißt der Knopf **In den Vault**). V schickt
 `volltext=1` und `wiki=1`: Notiz mit Volltext, Text archiviert, danach reiht das
 Cockpit einen Ingest-Entwurf ein (die Notiz bekommt dann kein `ingest: offen`).
-Ein schon bereiter Entwurf (etwa aus dem Nachtlauf) bleibt, außer es gibt seit
-ihm neue oder geänderte Markierungen, dann wird neu entworfen; Übernommenes
+Ein schon bereiter Entwurf (etwa aus dem Nachtlauf) bleibt, außer eine gespeicherte Markierung ist
+jünger als er, dann wird neu entworfen; Übernommenes
 bleibt. Kann das Cockpit nicht entwerfen (kein Dienst, Claude nicht da), steht
 `ingest: offen` für den Skill in der Notiz und die Meldung sagt es. In der
 iOS-App macht „Ingest entwerfen“ dasselbe; danach bleibt die Leiste „Wiki“ mit dem
@@ -1278,7 +993,7 @@ Stapel, in der App zurück zur vorigen Ansicht; die Meldung mit **Rückgängig**
 kommt mit. „Weg“ im Eingang hat kein Lesedatum, das Aufräumen
 unterscheidet beides: Stündlich löscht das Cockpit Texte, die seit mehr als
 **Verworfenes löschen nach Tagen** (Einstellungen → Lesestapel, Standard 30,
-0 = nie) ohne Lesedatum auf „Weg“ stehen; Gehörtes und Texte mit Markierungen
+0 = nie) ohne Lesedatum auf „Weg“ stehen; früher Gehörtes und Texte mit Markierungen
 bleiben, Feed-Einträge kommen danach nicht wieder. „In den Vault“ legt die Lesestapel-Notiz an oder
 frischt sie auf, auch ohne Markierungen, mit `lesestatus: gelesen`, `gelesen:`
 und der Kurzfassung; mit `volltext` kommt der Artikel als Markdown in einen
@@ -1324,10 +1039,7 @@ gleichem Namen kommt eine Kurz-ID dazu. Notizen von früher (etwa in
   nicht (sonst holte der Skill den Text nach einem Abbruch ein zweites Mal),
   sondern am Ende gleich das Datum.
 - `gehoert: YYYY-MM-DD`, der Tag, an dem der Text zuletzt gehört wurde
-  (`heard_at` im Lesestapel, gesetzt über `heard` aus
-  `src/lesen/vault-export.js`): beim Anlegen, wenn er schon gehört war, und in
-  vorhandenen Notizen sofort nachgetragen; ein früherer Tag weicht dem
-  neueren.
+  (`heard_at` im Lesestapel): beim Anlegen, wenn er schon gehört war.
 
 Jede Markierung steht als Zitat mit eigener Block-ID
 (`[[2026-10-20_vom-lesen#^hl-1a2b3c4d]]`), darunter Notiz und Verknüpfungen als
@@ -1445,7 +1157,7 @@ löscht nur diese Markierung, Vorher-Stände und Rückgängig bleiben.
 mit den Schritten je Lauf). Nur `runs/` wird nach 90 Tagen bereinigt; danach geht
 Rückgängig für diese Läufe nicht mehr.
 
-**Voraussetzung**: `CLAUDE_CODE_OAUTH_TOKEN` (Abo-Token wie bei den Folgen). Ohne
+**Voraussetzung**: `CLAUDE_CODE_OAUTH_TOKEN` (Abo-Token wie bei [Fragen](#fragen-an-den-vault)). Ohne
 Token läuft die Uhr weiter und der Lauf sammelt. Er schreibt einen Bericht „Traum
 braucht Claude-Zugang (CLAUDE_CODE_OAUTH_TOKEN) – N Einträge warten“, markiert
 per Policy verworfene Arbeits-Einträge als erledigt und ergänzt den Altbestand.
@@ -1461,8 +1173,8 @@ kopieren und das Image neu bauen.
 ### Fragen an den Vault
 
 **Fragen** (`/fragen`, unter „Suche“ neben Vault und Wissen): ein Gespräch
-mit Claude über den ganzen Vault. Claude sucht wie bei den
-[Folgen zu einem Thema](#lesen) über den nur lesenden Vault-Zugang
+mit Claude über den ganzen Vault. Claude sucht
+über den nur lesenden Vault-Zugang
 (`src/lesen/research-mcp.js`, vertrauliche Ordner bleiben zu), auf Wunsch je
 Frage auch im Internet, und antwortet mit **Bausteinen** statt Fließtext
 (`src/fragen/ui.js`): Text, Notizen als Karten mit einem Satz, warum sie passen,
@@ -1489,13 +1201,12 @@ zeigen darf.
 - **Weiterverwenden**: **Als Notiz speichern** legt Frage, Antwort (als Markdown)
   und Quellen in der Inbox ab; eine Checkliste wird mit **Als Zunder-Aufgaben
   anlegen** zu Aufgaben (über die `!`-Schnelleingabe, jede Zeile höchstens
-  einmal); **Als Folge vertonen** öffnet die [Folge zu einem Thema](#lesen) mit der
-  Frage als Thema.
+  einmal).
 
 Während Claude antwortet, zeigt die Seite, wie viele Notizen gelesen sind
 (`/fragen/stand`), und lädt neu, sobald die Antwort da ist. Unter jeder Antwort
-stehen die gelesenen Notizen und Webseiten. Modell wie bei den Folgen
-(**Einstellungen → Vorlesen → Folgen**), Abbruch nach 20 Minuten. JSON für die
+stehen die gelesenen Notizen und Webseiten. Modell unter
+**Einstellungen → Lesestapel → Fragen** (Standard `sonnet`), Abbruch nach 20 Minuten. JSON für die
 App: `/api/fragen` (Gespräche) und `/api/fragen?id=…` (ein Gespräch mit
 Bausteinen); gefragt wird mit `POST /aktion/fragen/frage` (`frage`, `id` für eine
 Nachfrage, `internet=1`).
@@ -1607,7 +1318,7 @@ Verknüpft: [[Synthese Lesen]]
 ## Eigene Gedanken
 ```
 
-Danach schreibt das Cockpit bei jeder Änderung an Markierungen nur diesen
+Danach schreibt das Cockpit bei jedem neuen Stand des Textes nur diesen
 generierten Bereich neu (wie die Flammen in der Feuer-Notiz, mit Prüfsumme),
 gebündelt nach 30 Sekunden Ruhe und beim Herunterfahren. Alles andere, vor
 allem „Eigene Gedanken“, bleibt unberührt. Gefunden wird die Notiz über
@@ -1623,8 +1334,8 @@ nicht mehr an. Wikilinks zu einer Markierung schreibt `addLink` aus
 `src/lesen/vault-export.js` (für „Verknüpfen“). Sie stehen in der Zeile
 „Verknüpft:“ und bleiben beim Neuschreiben erhalten.
 
-**Querverbindungen** (VCP-73): „Verbinden“ (Taste L) zu einer Markierung oder
-einer noch nicht gespeicherten Auswahl zeigt in der Seitenleiste der
+**Querverbindungen** (VCP-73): „Verbinden“ (Taste L) zu einer gespeicherten Markierung,
+einer Auswahl oder dem aktiven Absatz zeigt in der Seitenleiste der
 Leseansicht, auf dem iPhone als Blatt von unten, passende Stellen aus anderen
 Quellen: Markierungen anderer Texte aus dem Lesestapel und Synthesen und
 Konzepte (`type: synthesis` oder `concept`) mit ihrem ähnlichsten Abschnitt,
@@ -1632,11 +1343,11 @@ je höchstens sechs und nur ab einem Kosinus von 0,55 (bge-m3, am echten Vault
 gemessen: Passendes liegt darüber, der beste Treffer zu Unpassendem um 0,5).
 Die Auswahl wird dafür sofort eingebettet, nicht erst beim nächsten Indexlauf;
 die Embeddings der Markierungen liegen nur im Speicher und teilen sich
-Wiedersehen und Querverbindungen (`src/lesen/embed-cache.js`). Die eigene
+Belege und Querverbindungen (`src/lesen/embed-cache.js`). Die eigene
 Lesestapel-Notiz des Textes fehlt, vertrauliche und ausgeschlossene Notizen auch
 (wie „Ähnlich“ in `/notiz`). **Verknüpfen** schreibt `[[Ziel]]` bzw.
 `[[Ziel#Abschnitt]]` in die Zeile „Verknüpft:“ unter der Markierung in ihrer
-Lesestapel-Notiz, nie in die Zielnotiz; eine Auswahl wird vorher markiert. Ist
+Lesestapel-Notiz, nie in die Zielnotiz; zu einer Auswahl gibt es nur die Treffer. Ist
 das Ziel eine Markierung, verweist der Link auf deren Block
 (`[[anderer-text#^hl-…]]`) und das Cockpit legt die Notiz zum anderen Text an,
 falls es sie noch nicht gibt. Schon Verknüpftes steht als „Schon verknüpft“ da.
@@ -1851,7 +1562,7 @@ der Stunde danach. Dann reiht er Stapel-Texte ohne Entwurf ein,
 **Einstellungen → Lesestapel → Ingest ins Wiki**: nachts entwerfen (Standard an),
 Uhrzeit (Standard 3), Claude-Modell (Standard `sonnet`, schont das Abo, gilt auch
 fürs Einpflanzen), höchstens so viele Texte je Nacht (Standard 20) und danach
-einpflanzen (Standard an). Claude läuft wie bei den Folgen
+einpflanzen (Standard an). Claude läuft
 über die CLI mit `CLAUDE_CODE_OAUTH_TOKEN`; ohne Token ist Ingest aus.
 
 Grenzen: Supersession und Widersprüche löst das Cockpit nicht auf; sie stehen als
@@ -1897,8 +1608,8 @@ SwiftUI (docs/ios-nativ.md). Sie meldet sich über das Login-Blatt des Systems a
 (`ASWebAuthenticationSession`, damit Passkeys gehen; Callback über den Universal
 Link `<PUBLIC_URL>/app/angemeldet`) und bekommt danach einen **Geräte-Token**, mit
 dem sie alle JSON-Endpunkte unter `/api/…`, die Aktionen unter `/aktion/…`,
-Einstellungen, API-Tokens und Sicherung nutzt, dazu Share Extension und
-Vorlese-Player (VCP-91, Code in `src/web/app-access.js`). Dafür muss das Web-Cockpit eingerichtet sein
+Einstellungen, API-Tokens und Sicherung nutzt, dazu die Share Extension
+(VCP-91, Code in `src/web/app-access.js`). Dafür muss das Web-Cockpit eingerichtet sein
 (`WEB_CLIENT_ID`); in Pocket ID ändert sich nichts, der Callback bleibt
 `<PUBLIC_URL>/auth/callback`.
 
@@ -1975,19 +1686,13 @@ früherer Versionen und den Keychain-Eintrag.
 | Route | Antwort |
 |---|---|
 | `GET /api/app/ich` | `{"ok", "name", "scopes": ["app","lesestapel"], "version": "0.1.0"}` — Token prüfen |
-| `GET /api/app/stapel?zeit=15` | `{"ok", "zeit", "stimme", "items": [{"id","title","url","site","kind","minutes","remaining","progress"}]}` — Wiedergabeliste wie `/lesen/hoeren` (`zeit` 5, 15, 30 oder 60, sonst 15); `stimme` ist der Anbieter der Stimme vom Server (`"ElevenLabs"`) oder `null` |
-| `GET /api/app/audio?id=…&von=…&bis=…` | MP3 (`audio/mpeg`) des Stücks `von`–`bis` (Zeichen wie `sentences`) von der Stimme auf dem Server; `404` ohne Stimme oder Artikel, `400` bei falscher Stelle, `502` mit `message`, wenn der Anbieter ablehnt |
-| `GET /api/app/text?id=…` | `{"ok", "id", "title", "text", "sentences": [[start, end], …], "progress", "anchor"}` wie `/lesen/hoeren/text`; `404` ohne Artikel |
 | `POST /api/app/fortschritt` | Body `{"id", "fortschritt": 0.42, "anker": 1234}` (Anker = Zeichen im Text, optional) → `{"ok", "progress"}` |
 | `POST /api/app/abmelden` | Body `{}` → `{"ok": true}`; widerruft genau diesen Geräte-Token (Abmelden in der App), danach `401` |
-| `POST /api/app/markierung` | Body `{"id", "quote", "prefix"?, "suffix"?, "start"?, "cid"?}` → `201 {"ok", "id", "duplicate": false, "message"}`; dieselbe `cid` noch einmal → `200` mit `"duplicate": true` |
 
 Fehler: `{"error", "status", "message"}` mit `400` (fehlendes oder falsches
 Feld, kein JSON), `401` (kein, unbekannter oder widerrufener Token), `403`
-(gültiger Token ohne Recht **App**), `404`, `405` (falsche Methode), `409`
-(`cid` gehört zu einem anderen Artikel), `413` (Body über 16 KB).
-Fortschritt und Markierungen laufen durch dieselben Aktionen wie im Browser,
-samt Lesestapel-Notiz im Vault.
+(gültiger Token ohne Recht **App**), `404`, `405` (falsche Methode), `413`
+(Body über 16 KB). Der Fortschritt läuft durch dieselbe Aktion wie im Browser.
 
 ### Semantische Suche und Graph
 
@@ -2060,7 +1765,7 @@ npm ci && npm test
 - `src/search/` — lesender Such-Endpunkt `/api/search` mit eigenem Token
 - `src/graph/` — Graph um eine Notiz mit Aufgaben- und Termin-Knoten, Graph über den ganzen Vault mit vorberechnetem Layout (`whole.js`)
 - `src/health/` — Zustand der Hintergrunddienste für `/zustand` und `/health`, Maskieren von Fehlertexten
-- `src/lesen/` — Lesestapel: SQLite-Speicher (`store.js`), SSRF-sicheres Holen (`fetch.js`), Readability und Säubern (`extract.js`), Seiten und Routen (`pages.js`, `http.js`), Leseansicht und Markierungen (`doc.js`, `highlights.js`, Textanker in `anchor.js`), Wiedersehen (Planung und Clustering in `review.js`, Seite in `review-page.js`), Querverbindungen (`connections.js`, Embeddings der Markierungen in `embed-cache.js`)
+- `src/lesen/` — Lesestapel: SQLite-Speicher (`store.js`), SSRF-sicheres Holen (`fetch.js`), Readability und Säubern (`extract.js`), Seiten und Routen (`pages.js`, `http.js`), Leseansicht mit gespeicherten Markierungen (`doc.js`, Textanker in `anchor.js`), Querverbindungen (`connections.js`, Embeddings der Markierungen in `embed-cache.js`)
 - `src/fragen/` — Fragen an den Vault: Gespräche und Claudes Lauf (`chat.js`), Bausteine der Antworten mit Schema, Prüfung und HTML (`ui.js`), Seiten und Aktionen (`page.js`)
 - `src/web/` — Web-Cockpit: OIDC-Login mit PKCE, signiertes Sitzungs-Cookie, HTML der Wochenansicht, Einstellungen, Suche und Graph
 - `sync/` — Image des Sidecars `vault-sync` (Obsidian Headless mit Status-Wrapper)
@@ -2092,10 +1797,8 @@ npm ci && npm test
   Subject). Das Sitzungs-Cookie ist `HttpOnly`, `Secure`, `SameSite=Lax` und gilt
   nicht für `/mcp`; das Subject wird bei jedem Request erneut gegen
   `ALLOWED_SUBJECTS` geprüft, „Überall abmelden“ widerruft alle Sitzungen. Die Content-Security-Policy erlaubt nur eigene Dateien
-  (Stylesheet und `/static/cockpit.js`, kein Inline-Script). Einrahmen dürfen die Seiten nur
-  sich selbst (`frame-src 'self'`, `frame-ancestors 'self'`), für den
-  [Player beim Seitenwechsel](#player-beim-seitenwechsel); fremde Seiten können das Cockpit
-  weiterhin nicht einrahmen (Clickjacking). Schreibende Aktionen
+  (Stylesheet und `/static/cockpit.js`, kein Inline-Script), und niemand
+  darf die Seiten einrahmen (`frame-ancestors 'none'`, Clickjacking). Schreibende Aktionen
   (`/aktion/…`) brauchen Sitzung, gleiche Herkunft und ein CSRF-Token, das an das
   Sitzungs-Cookie gebunden ist; die Schnelleingabe schreibt nie in einen
   vertraulichen oder ausgeschlossenen Ordner der Policy.
