@@ -619,7 +619,20 @@ test('week plan: follows a review finished on Tuesday, never one still being wri
   s.store.save({ ...review, state: 'working', submittedAt: 'x' });
   await s.sheets.tick();
   assert.equal(s.store.get('2026-02-16-weekPlan'), null);
-  s.store.save({ ...review, state: 'done', submittedAt: 'x' });
+  // Fertig, aber ohne Notiz: Die Planung wüsste nichts vom Rückblick.
+  s.store.save({ ...review, state: 'done', submittedAt: 'x', entries: [{ id: 'weekNote-1', kind: 'weekNote', state: 'failed' }] });
+  await s.sheets.tick();
+  assert.equal(s.store.get('2026-02-16-weekPlan'), null);
+  s.store.save({ ...review, state: 'done', submittedAt: 'x', entries: [{ id: 'weekNote-1', kind: 'weekNote', state: 'applied' }] });
+  s.clock.now = new Date('2026-02-17T07:00:00Z');
+  await s.sheets.tick();
+  assert.ok(s.store.get('2026-02-16-weekPlan'));
+});
+
+test('week: after a free Monday the first working day prepares the week, a Sunday never', async () => {
+  const s = setup({ notes: WEEK, now: new Date('2026-02-15T07:00:00Z') });
+  await s.sheets.tick();
+  assert.equal(s.store.get('2026-02-16-weekPlan'), null);
   s.clock.now = new Date('2026-02-17T07:00:00Z');
   await s.sheets.tick();
   assert.ok(s.store.get('2026-02-16-weekPlan'));
