@@ -1,8 +1,8 @@
 import CockpitShared
 import SwiftUI
 
-/// Schnelleingabe unten auf Heute und Woche: tippen oder sprechen, das Ziel (Notiz, Aufgabe,
-/// Erlebtes) steht davor und wechselt mit einem Tipp; `!` vorne macht eine Zunder-Aufgabe daraus,
+/// Schnelleingabe unten auf Heute und Woche: tippen oder sprechen, das Ziel (von selbst, Notiz,
+/// Aufgabe, Erlebtes) steht davor und wechselt mit einem Tipp; `!` vorne macht eine Zunder-Aufgabe daraus,
 /// Return sendet. Darunter die Vorschau, darüber der Puffer ohne Netz.
 @MainActor
 struct CaptureBar: View {
@@ -78,11 +78,11 @@ struct CaptureBar: View {
             } label: {
                 Text(store.label)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(store.place == .note ? Ink.ink2 : Ink.paper)
+                    .foregroundStyle(isPlain ? Ink.ink2 : Ink.paper)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(store.place == .note ? .clear : Ink.ink, in: RoundedRectangle(cornerRadius: 4))
-                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(store.place == .note ? Ink.lineStrong : Ink.ink) }
+                    .background(isPlain ? .clear : Ink.ink, in: RoundedRectangle(cornerRadius: 4))
+                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(isPlain ? Ink.lineStrong : Ink.ink) }
                     .fixedSize()
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -107,6 +107,9 @@ struct CaptureBar: View {
         .modifier(ShakeEffect(animatableData: shake))
         .animation(.snappy, value: store.place)
     }
+
+    /// Aufgabe und Erlebtes heben sich ab, damit nichts versehentlich dort landet.
+    private var isPlain: Bool { store.place == .auto || store.place == .note }
 
     private var sendButton: some View {
         Button {
