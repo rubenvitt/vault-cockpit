@@ -932,7 +932,9 @@ zum Aufklappen der Text der Source-Page, der Worklog und die Tastenkürzel. Rech
 was der Entwurf nicht vorausgewählt hat, meist Synthesen, Fragen und neue Seiten,
 als kompakte Karten mit Kennzeichen, Summary, „Warum“ und Text zum Aufklappen;
 dazu „Synthese ergänzen“ mit dem Titel der bestehenden Synthese, Öffnen-Symbol und
-„Was ergänzt wird“), **Wird übernommen** (das Vorausgewählte, zugeklappt mit
+„Was ergänzt wird“). Jede Karte hat **Weglassen** und **Aufnehmen** ohne Vorauswahl und
+Claudes Rat mit einem Satz Begründung; solange eine offen ist, lässt sich der Entwurf
+nicht übernehmen (das prüft auch der Server). Dann **Wird übernommen** (das Vorausgewählte, zugeklappt mit
 Zählung „5 vorausgewählt: 2 Verknüpfungen · 1 Bestätigung …“, aufgeklappt
 gruppiert zum Abwählen: Verknüpfen, Bestätigungen, neue Seiten, Relationen) und die
 **Source-Page** als Zeile (Titel, Pfad, Konfidenz); „Bearbeiten“ klappt Titel,
@@ -953,7 +955,7 @@ Warteschlange): in der Übersicht, auf der Prüfseite („1 von N“, J/K), unte
 Darunter leise **Neu entwerfen**, **Ohne Wiki erledigen** (gelesen, weg, mit
 Rückgängig) und **Entwurf verwerfen** (der Text bleibt auf dem Stapel oder kommt dorthin zurück). Ohne
 JavaScript ist alles ein Formular; mit `/static/lesen-ingest.js` gibt es
-„alle/keine“ je Gruppe, Tasten (J/K nächster/voriger Entwurf, Leertaste = Häkchen,
+„alle/keine“ je Gruppe, Tasten (J/K nächster/voriger Entwurf, Leertaste = auswählen,
 Enter zweimal = übernehmen, E = ohne Wiki erledigen) und den Live-Stand über
 `/lesen/ingest/stand`. Im Stapel trägt jeder Text ein Abzeichen („Ingest
 bereit“, „wird entworfen…“, „Ingest-Fehler“) oder den Knopf **Ingest
@@ -1446,7 +1448,9 @@ Skill war schneller), entsteht kein Entwurf: Der Text gilt als verworfen, mit de
 Grund als Meldung, und Claude wird nicht gefragt. Jeder Vorschlag hat eine
 feste ID: `v` verknüpfen, `n` neue Entity oder neues Konzept, `s` Synthese, `q`
 Frage, `e` bestehende Synthese ergänzen, `b` Bestätigung, `r` Relation. Verknüpfen, Bestätigen und Relationen sind
-vorausgewählt, alles Neue ist abgewählt. Der Entwurf liegt in der Tabelle `ingests`
+vorausgewählt, über alles Neue entscheidet der Leser einzeln; `empfehlung` und
+`empfehlung_grund` sind Claudes Rat dazu. Entwürfen von früher trägt der Dienst ihn nach
+dem Start nach (`adviseMissing`). Der Entwurf liegt in der Tabelle `ingests`
 von `lesestapel.db` (also in der Sicherung). Es entsteht immer nur ein Entwurf
 zugleich; nach einem Neustart werden angefangene wieder eingereiht.
 

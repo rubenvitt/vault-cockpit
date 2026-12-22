@@ -133,8 +133,9 @@
 
   function update() {
     const n = boxes().filter((b) => b.checked).length;
-    count.textContent = String(n + 1);
     const left = open().length;
+    // Schmal steht nur der Knopf da: Er sagt selbst, was fehlt.
+    count.textContent = left ? `noch ${left} offen` : String(n + 1);
     sum.textContent = left ? `Noch ${left} zu entscheiden` : n ? `Source-Page und ${n} ${n === 1 ? 'Vorschlag' : 'Vorschläge'}` : 'Nur die Source-Page';
     apply.disabled = left > 0;
     if (picked) {

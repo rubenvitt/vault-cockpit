@@ -109,7 +109,7 @@ make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die 
   („1 von 4“), Titel und Pillen, „Neu für dich“ als nummerierte Karten (ohne Neues die ersten drei
   Kernaussagen), „Berührt dein Wiki“ (Widerspricht, Bestätigt, Dockt an, die Seite als Link),
   „Du entscheidest“ (die nicht vorausgewählten Vorschläge als Karten mit „Weglassen“/„Aufnehmen“,
-  „noch n offen“; `kind`/`action` sind Text, unbekannte Werte brechen nichts) und „Läuft
+  mit Claudes Rat; erst wenn über alle entschieden ist, geht „Übernehmen“; `kind`/`action` sind Text, unbekannte Werte brechen nichts) und „Läuft
   automatisch mit“ (das Vorausgewählte zum Abwählen, die Source-Page mit Titel, Summary, Slug und
   Tags, alle Kernaussagen, der Text der Source-Page; zugeklappt). Unten fest „Ohne Wiki“ und
   „Übernehmen & weiter“, danach der nächste Entwurf; die Meldung nennt auch ergänzte Synthesen
