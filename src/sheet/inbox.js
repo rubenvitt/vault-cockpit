@@ -57,7 +57,8 @@ export function createInbox({ state, sheets, claude, capture, editor, zunder, se
 
   /** Nimmt die Ablage zurück; was seitdem geändert wurde, bleibt stehen. */
   async function unfile(item) {
-    if (item.state !== 'filed') return;
+    // Eine Antwort steht nur im Entwurf auf dem Gerät und lässt sich dort ändern.
+    if (item.state !== 'filed' || item.target === 'answer') return;
     if (item.target === 'moment') return void sheets.unjot(item.ref);
     if (item.target === 'note') {
       if (!editor.holds({ path: item.path, same: (t) => t === item.content })) throw new ActionError('Die Notiz wurde seitdem geändert oder verschoben und bleibt, wo sie ist', 409);
