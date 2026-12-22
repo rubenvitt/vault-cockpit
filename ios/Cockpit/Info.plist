@@ -35,14 +35,10 @@
 	<string>group.dev.rubeen.cockpit</string>
 	<key>CockpitKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)dev.rubeen.cockpit.shared</string>
-	<key>CockpitSelfUpdate</key>
-	<string>$(COCKPIT_SELF_UPDATE)</string>
 	<key>CockpitServerURL</key>
 	<string>$(COCKPIT_SERVER_URL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<key>LSApplicationCategoryType</key>
-	<string>public.app-category.productivity</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

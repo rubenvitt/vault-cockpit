@@ -43,31 +43,9 @@ struct CockpitApp: App {
             .onOpenURL { model.open(incoming: $0) }
             // Der große Player; geschlossen spielt er weiter, als Zubehör der Tableiste (`NowPlayingAccessory`).
             .sheet(isPresented: $model.showsPlayer) { NowPlayingSheet(model: model) }
-            #if targetEnvironment(macCatalyst)
-            .onAppear { MacWindow.configure() }
-            // Direktvertrieb: sucht neue Versionen auf GitHub (aus in TestFlight/App Store).
-            .macUpdates(MacUpdater.shared)
-            #endif
-        }
-        #if targetEnvironment(macCatalyst)
-        .commands { MacUpdateCommands(updater: MacUpdater.shared) }
-        #endif
-    }
-}
-
-#if targetEnvironment(macCatalyst)
-/// Fenster der Mac-App (Mac Catalyst): Die Oberfläche ist fürs iPhone gebaut, darunter wird sie eng.
-enum MacWindow {
-    static let minimumSize = CGSize(width: 420, height: 640)
-
-    @MainActor
-    static func configure() {
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            scene.sizeRestrictions?.minimumSize = minimumSize
         }
     }
 }
-#endif
 
 struct LoginView: View {
     let model: AppModel
