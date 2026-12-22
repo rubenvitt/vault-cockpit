@@ -7,7 +7,7 @@ import { sectionText } from './collect.js';
  * Große Rituale: Feuersturm-Rückblick, Aschezeit und Zyklus-Retro. Derselbe Weg wie bei Tag und
  * Woche. Ein Bogen liegt unter dem letzten Tag des Feuersturms oder Zyklus, um den es geht.
  *
- * shortcut: Archivieren, die Positionsangabe im MOC und offene Aufgaben in Zunder bleiben bei den
+ * shortcut: Archivieren, das MOC, offene Aufgaben in Zunder und die Ideen-Inventur bleiben bei den
  * Skills; hierher holen, wenn das am Telefon wirklich fehlt.
  */
 export const RITUAL_KINDS = ['stormReview', 'ashes', 'cycleRetro'];
@@ -59,13 +59,15 @@ export function createRitualCollector({ index }) {
   }
 
   const weeksOf = (storm) => about('feuer-review', 'feuersturm', storm.title)
-    .map((n) => ({ path: n.path, title: baseName(n.path), week: Number(/\d+/.exec(String(n.frontmatter.woche ?? ''))?.[0] ?? 0), score: number(n.frontmatter.score) }))
+    .map((n) => ({ path: n.path, title: baseName(n.path), week: Number(/\d+/.exec(String(n.frontmatter.woche ?? ''))?.[0] ?? 0), score: number(n.frontmatter.score ?? n.frontmatter.execution_score) }))
     .filter((w) => w.week >= 1 && w.week <= 12)
     .sort((a, b) => a.week - b.week);
 
   function collect({ kind, title, parent }, today) {
     const text = bodyOf(parent.path);
-    const base = { title, path: parent.path, folder: folderOf(parent.path), today, end: parent.end };
+    const cycle = kind === 'cycleRetro' ? null : linked(parent.frontmatter.zyklus);
+    const cycleNote = cycle && notes('phönix-zyklus').find((n) => baseName(n.path) === cycle);
+    const base = { table: cycleNote?.path ?? null, cycle: cycle || null, title, path: parent.path, folder: folderOf(parent.path), today, end: parent.end };
     if (kind === 'stormReview') {
       const weeks = weeksOf(parent);
       const scores = weeks.filter((w) => w.score !== null);
@@ -102,11 +104,11 @@ export function createRitualCollector({ index }) {
     const era = linked(parent.frontmatter['ära']);
     const eraNote = [...notes('phönix-ära'), ...notes('ära')].find((n) => baseName(n.path) === era);
     return {
-      ritual: { ...base, era: era || null, facts: { storms: storms.map(({ name, score, verdict }) => ({ name, score, verdict })) } },
+      ritual: { ...base, table: eraNote?.path ?? null, era: era || null, facts: { storms: storms.map(({ name, score, verdict }) => ({ name, score, verdict })) } },
       top: goalsOf(text, 'Zyklus-Ziele'),
       material: {
         cycle: text.slice(0, 10_000),
-        reviews: storms.map((s) => ({ storm: s.name, text: bodyOf(s.path).slice(0, 9000) })),
+        reviews: storms.map((s) => ({ storm: s.name, text: bodyOf(s.path).slice(0, 14_000) })),
         between: about('zwischenbilanz', 'zyklus', title).map((n) => bodyOf(n.path).slice(0, 4000)),
         ashes: about(NOTE_TYPE.ashes, 'zyklus', title).map((n) => bodyOf(n.path).slice(0, 3000)),
         era: bodyOf(eraNote?.path).slice(0, 5000),
@@ -129,7 +131,43 @@ export function ritualEntries(sheet, add) {
   const { closes } = PARENT[sheet.kind];
   add('ritualNote', { stormReview: 'Review-Notiz des Feuersturms', ashes: 'Notiz zur Aschezeit', cycleRetro: 'Retro-Notiz des Zyklus' }[sheet.kind]);
   add('ritualLink', `Link in „${sheet.ritual.title}“`);
+  if (sheet.ritual.table) add('ritualTable', `Status in „${baseName(sheet.ritual.table)}“`);
   if (closes) add('ritualClose', closes);
+}
+
+/** Abschnitt mit neuem Stand in der Tabellenzeile dieses Rituals; `null`: keine passende Zeile. */
+export function markRow(section, { kind, ritual, answers, blocks }, note) {
+  const start = dmy(addDays(ritual.end, 1));
+  const mine = (cells) => (kind === 'ashes' ? cells.some((c) => c.trim() === start) : cells.some((c) => c.includes(`[[${ritual.title}]]`) || (kind === 'stormReview' && c.trim() === dmy(ritual.end))));
+  const lines = String(section ?? '').split('\n');
+  let head = null;
+  for (const [i, text] of lines.entries()) {
+    const cells = text.trim().startsWith('|') ? text.split(/(?<!\\)\|/) : null;
+    if (!cells) head = null;
+    else if (!head) head = cells.map((c) => c.trim());
+    else if (mine(cells)) {
+      const status = head.indexOf('Status');
+      if (status === -1) return null;
+      const verdict = blocks.find((b) => b.use === 'verdict' && answers[b.id]);
+      const label = verdict && VERDICTS.find((v) => v.id === answers[verdict.id].option)?.text;
+      if (kind === 'ashes') cells[status] = ` 🌑 läuft → [[${note}]] `;
+      if (kind === 'stormReview') cells[status] = ` ✅ abgeschlossen → [[${ritual.title}]] · [[${note}\\|Review]]${ritual.facts.average === null ? '' : ` Ø ${ritual.facts.average}`}${label ? ` · ${label}` : ''} `;
+      if (kind === 'cycleRetro') {
+        cells[status] = ' ✅ Abgeschlossen ';
+        const link = head.indexOf('Link') === -1 ? status : head.indexOf('Link');
+        if (!cells[link].includes(`[[${note}`)) cells[link] = ` ${[cells[link].trim(), `[[${note}\\|Retro]]`].filter(Boolean).join(' · ')} `;
+      }
+      lines[i] = cells.join('|');
+      return lines.join('\n');
+    }
+  }
+  return null;
+}
+
+/** Link auf die neue Notiz; ein vorhandener bleibt, nur sein „wird … erstellt“ fällt weg. */
+export function linkLine(before, link) {
+  if (!before?.includes(link)) return [before ?? '', `- ${link}`].filter(Boolean).join('\n');
+  return before.split('\n').map((l) => (l.includes(link) ? l.replace(/ — \*wird [^*]*\*$/, '') : l)).join('\n');
 }
 
 const nameOf = ({ kind, ritual }) => ({
@@ -178,7 +216,7 @@ export function ritualNote(sheet) {
   } else if (kind === 'ashes') {
     const energy = block('energy') && answers[block('energy').id].number;
     lines = [
-      ...head(['status: aktiv', `feuersturm: "${link(title)}"`, energy && `energie_start: ${energy}`], name, [`Start: **${dmy(today)}**`, `Nach: ${link(title)}`]),
+      ...head(['status: aktiv', `feuersturm: "${link(title)}"`, ritual.cycle && `zyklus: "${link(ritual.cycle)}"`, energy && `energie_start: ${energy}`], name, [`Start: **${dmy(today)}**`, `Nach: ${link(title)}`]),
       ...section('Energie-Check (Start)', energy ? `- Aufladung: **${energy}/10**` : ''),
       ...(text('moment') || text('learned') ? ['', '## Rückblick'] : []),
       ...section('Wichtigster Moment', text('moment'), '###'), ...section('Über mich gelernt', text('learned'), '###'),

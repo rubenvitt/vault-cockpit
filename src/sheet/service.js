@@ -138,12 +138,15 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, { top })) };
   }
 
-  /** Große Rituale, die heute anstehen, und abgeschickte noch zwei Tage zum Nachlesen. */
+  /**
+   * Große Rituale, die heute anstehen, und abgeschickte noch zwei Tage zum Nachlesen. Ist das
+   * Ritual woanders erledigt worden, verschwindet der vorbereitete Bogen.
+   */
   function currentRituals() {
     return rituals.due(today()).map(({ kind, date, title, ok }) => {
       const id = sheetId(date, kind);
       return { kind, date, title, ok, busy: queues.has(id), sheet: view(store.get(id)) };
-    }).filter(({ ok, sheet }) => (sheet ? sheet.state !== 'done' || localDate(new Date(sheet.submittedAt), settings.get().tz) >= addDays(today(), -2) : ok));
+    }).filter(({ ok, sheet }) => ok || (sheet?.submittedAt && (sheet.state !== 'done' || localDate(new Date(sheet.submittedAt), settings.get().tz) >= addDays(today(), -2))));
   }
 
   /** Wochenbögen, die an diesem Tag dran sind; der Sonntag schaut schon auf die nächste Woche. */
@@ -438,12 +441,16 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       const { sheet, tz } = settings.get();
       if (!sheet.enabled) return;
       const { hour } = zonedParts(now(), tz);
-      if (hour >= sheet.planHour) {
-        await prepareWeek();
-        for (const { kind, date, ok } of rituals.due(today())) if (ok && !store.get(sheetId(date, kind))) await create({ date: today(), kind });
-      }
+      if (hour >= sheet.planHour) await prepareWeek();
       for (const [kind, from] of [['plan', sheet.planHour], ['review', sheet.reviewHour]]) {
         if (hour >= from && !store.get(sheetId(today(), kind))) await create({ date: today(), kind });
+      }
+      // Zuletzt und abgeschirmt: Eine unlesbare Notiz darf den Tag nicht aufhalten.
+      if (hour < sheet.planHour) return;
+      try {
+        for (const { kind, date, ok } of rituals.due(today())) if (ok && !store.get(sheetId(date, kind))) await create({ date: today(), kind });
+      } catch (err) {
+        logger.warn?.(`Großes Ritual: ${err.message}`);
       }
     },
 
