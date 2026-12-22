@@ -45,6 +45,8 @@ Jede Phase ist ein eigener PR; `ios-test` (macOS) baut und testet, `swift test` 
 | 3 | Feeds und Gruppen, OPML; Suche, Wissen, Notiz (Markdown nativ), Graph | JSON für Feeds, Notiz (als Blöcke), Wissen, Suche, Graph mit Listen | fertig |
 | 4 | Einstellungen (alle Abschnitte, Kalender), API-Tokens, Kurzbefehle, Sicherung, Zustand mit „Störung“ in der Woche, natives Abmelden; WKWebView entfällt | `/api/einstellungen…` mit Geräte-Token, `/api/zustand`, `alert` in `/api/woche` | fertig |
 
+Seit Dezember 2026 gibt es Folgen, Vorlesen, Markieren und Wiedersehen in App und Server nicht mehr.
+
 Die Bestandsaufnahme der Funktionen je Bereich (Felder, Aktionen, Meldungen) ist die Prüfliste für
 „gleiche Funktionen“.
 
@@ -53,8 +55,9 @@ Die Bestandsaufnahme der Funktionen je Bereich (Felder, Aktionen, Meldungen) ist
 | Web | App |
 |---|---|
 | `/lesen/eingang`, `/lesen/stapel`, `/lesen`, `/lesen/weiter`, `/lesen/ingest`, `/lesen/feeds` | Reiter **Lesen** (`LesenScreen`), Bereiche als Glas-Chips |
-| `/lesen/folgen`, `/lesen/markiert`, `/lesen/wiedersehen`, `/wissen` | Reiter **Lesen**, ohne Chip, nur über Links |
-| `/lesen/doc?id=`, `/lesen/ingest/doc?id=`, `/lesen/folgen/neu` | auf dem Stapel des Reiters Lesen (`ReaderScreen`, `IngestReviewScreen`, `NeueFolgeScreen`) |
+| `/wissen` | Reiter **Lesen**, ohne Chip, nur über Links |
+| `/lesen/folgen`, `/lesen/markiert`, `/lesen/wiedersehen` | entfallen, alte Links landen unter „Weiter“ |
+| `/lesen/doc?id=`, `/lesen/ingest/doc?id=` | auf dem Stapel des Reiters Lesen (`ReaderScreen`, `IngestReviewScreen`) |
 | `/`, `/planen`, `/rueckblick` der laufenden Woche | Reiter **Heute** (`TodayScreen`) mit den Bögen für Tag und Woche; Hinweis „Störung“ oben |
 | andere Wochen, `/planen` mit `q`, `bereich` oder `aus` | Web-Seite im `SFSafariViewController` |
 | `/graph?q=` | Blatt (`SearchScreen`), Lupe im Lesen, Menü auf Heute |
