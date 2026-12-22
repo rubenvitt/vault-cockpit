@@ -187,7 +187,7 @@ cockpitSettings.onChange(() => {
 const VECTOR_DB = process.env.VECTOR_DB ?? '/data/vectors.db';
 let semantic = null;
 let semanticKey = null;
-// Derselbe Embedder bettet Markierungen ein (Wiedersehen, Querverbindungen), über einen gemeinsamen Speicher.
+// Derselbe Embedder bettet Markierungen ein (Querverbindungen, Belege), über einen gemeinsamen Speicher.
 let embedder = null;
 const embedCache = createEmbedCache({ embedder: () => embedder });
 function applyEmbed() {
@@ -620,12 +620,10 @@ const webHttp = process.env.WEB_CLIENT_ID
       health,
       // Abweichungsbericht des Schattenbetriebs zum Export (VCP-133).
       syncReport: () => ({ adapter: sync.name, shadow: sync.journal?.shadow() ?? null }),
-      // Lesen: Eingang, Stapel, Markiert; Artikel holt src/lesen/fetch.js (SSRF-geschützt).
-      // „In Inbox“ aus der Leseansicht nutzt die Schnelleingabe des Cockpits.
+      // Lesen: Eingang, Stapel; Artikel holt src/lesen/fetch.js (SSRF-geschützt).
       reading: readingRoutes({
         store: reading,
         triage: () => Boolean(jevDecider()),
-        capture: (input) => cockpitActions.capture(input),
         embedCache,
         // Querverbindungen in der Leseansicht (VCP-73): Wikilinks nur in die Lesestapel-Notiz.
         connections: { index, semantic: currentSemantic, policy: POLICY, exporter: readingExport },

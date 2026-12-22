@@ -115,42 +115,11 @@ test('Freigabe zum Speichern: nur Leseansicht, Stapel, Eingang, Wissen, Synthese
   await withReading(async ({ call, store }) => {
     const doc = add(store, 1);
     for (const path of [`/lesen/doc?id=${doc.id}`, '/lesen/eingang', '/notiz?pfad=inbox%2FNotiz.md']) assert.equal((await call(path)).headers.get(OFFLINE_MARK), 'lesen', path);
-    for (const path of ['/lesen/doc?id=gibt-es-nicht', '/lesen/stapel?zeit=15', '/lesen/eingang?gruppe=x', '/lesen/markiert', '/wissen?q=Text', '/notiz?pfad=inbox%2Fgeheim%2FTagebuch.md', '/notiz?pfad=inbox%2Fraus%2FWeg.md', '/notiz?pfad=wiki%2Fconcepts%2FAuch%20Synthese.md', '/notiz?pfad=wiki%2Fsynthesis%2Fprivat%2FGeheim.md', '/notiz?pfad=privat%2FSynthese.md', '/api/lesen/offline']) {
+    for (const path of ['/lesen/doc?id=gibt-es-nicht', '/lesen/stapel?zeit=15', '/lesen/eingang?gruppe=x', '/wissen?q=Text', '/notiz?pfad=inbox%2Fgeheim%2FTagebuch.md', '/notiz?pfad=inbox%2Fraus%2FWeg.md', '/notiz?pfad=wiki%2Fconcepts%2FAuch%20Synthese.md', '/notiz?pfad=wiki%2Fsynthesis%2Fprivat%2FGeheim.md', '/notiz?pfad=privat%2FSynthese.md', '/api/lesen/offline']) {
       const res = await call(path);
       assert.equal(res.headers.get(OFFLINE_MARK), null, `${path}: ${res.status}`);
     }
     // Vertrauliche Synthesen zeigt das Cockpit gar nicht erst.
     assert.equal((await call('/notiz?pfad=wiki%2Fsynthesis%2Fprivat%2FGeheim.md')).status, 404);
-  });
-});
-
-test('Markierung aus dem Puffer: dieselbe cid legt genau eine an, auch gleichzeitig und doppelt', async () => {
-  await withReading(async ({ call, store }) => {
-    const doc = add(store, 1);
-    const other = add(store, 2);
-    const { csrf } = await (await call('/api/sitzung')).json();
-    const cid = '1b4e28ba-2fa1-11d2-883f-0016d3cca427';
-    const mark = (fields) => call('/aktion/lesen/markierung/neu', { form: { id: doc.id, quote: 'Satz', prefix: 'Ein ', suffix: ' zum', start: '4', cid, csrf, ...fields } });
-
-    const first = await Promise.all([mark(), mark()]);
-    const bodies = await Promise.all(first.map((r) => r.json()));
-    const again = await (await mark()).json();
-    assert.ok(bodies.every((b) => b.ok && b.highlight.id === cid));
-    assert.equal(bodies.filter((b) => b.duplicate).length, 1);
-    assert.equal(again.duplicate, true);
-    assert.equal(again.message, 'Schon markiert');
-    assert.equal(store.listHighlights({ docId: doc.id }).length, 1);
-
-    // Notiz auf eine offline angelegte Markierung: dieselbe ID, letzter Stand gilt.
-    for (const notiz of ['erst', 'dann']) assert.equal((await call('/aktion/lesen/markierung/notiz', { form: { id: cid, notiz, csrf } })).status, 200);
-    assert.equal(store.getHighlight(cid).note, 'dann');
-
-    // Dieselbe ID für einen anderen Artikel, ungültige IDs: abgewiesen, nichts angelegt.
-    assert.equal((await mark({ id: other.id })).status, 409);
-    for (const bad of ['a b', '../x', 'x'.repeat(129)]) assert.equal((await mark({ cid: bad })).status, 400, bad);
-    // Ohne cid wie bisher: jede Markierung neu.
-    await mark({ cid: '' });
-    assert.equal(store.listHighlights({ docId: doc.id }).length, 2);
-    assert.equal(store.listHighlights({ docId: other.id }).length, 0);
   });
 });

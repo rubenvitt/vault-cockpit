@@ -831,12 +831,10 @@ a:active, a.pressed { opacity: .55; transition-duration: 0s; }
 .lesen-item:last-child { padding-bottom: 0; }
 .lesen-title { font: 600 var(--t-md)/1.35 var(--font-read); text-decoration: none; overflow-wrap: anywhere; }
 .lesen-title:hover { color: var(--accent); }
-.lesen-excerpt { margin: var(--s-1) 0 0; font-family: var(--font-read); color: var(--text-2);
-  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .lesen-quote { margin: 0; padding-left: var(--s-3); border-left: 3px solid var(--accent-line); font: var(--t-md)/1.5 var(--font-read); }
 
 /* --- Lesen: Stapel (src/lesen/stack.js): Zeitfenster, Füllbalken, Sortierung --- */
-/* Ruhige Spalte statt der vollen Seitenbreite (Weiter, Eingang, Stapel, Ingest-Übersicht, Markiert, Wiedersehen, Feeds; `bodyClass: 'lesen-spalte'`):
+/* Ruhige Spalte statt der vollen Seitenbreite (Weiter, Eingang, Stapel, Ingest-Übersicht, Feeds; `bodyClass: 'lesen-spalte'`):
    Zeilen bleiben lesbar, Titel links und Abzeichen rechts liegen in einem Blick. Die Reiter darüber bleiben, wo sie sind. */
 .lesen-spalte main.lesen > * { width: 100%; max-width: 880px; }
 .stapel { display: grid; gap: var(--s-3); }
@@ -1167,13 +1165,6 @@ details.lesen-keys { margin: 0; padding: 0 var(--s-4); }
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-pop); }
 .lesen-selbar[hidden], .lesen-selbar [hidden] { display: none; }
 
-/* Markiert: Filter nach Quelle und Thema als Werkzeugzeile über der Liste */
-.lesen-filter { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2) var(--s-3); margin: 0 0 calc(-1 * var(--s-2)); }
-.lesen-filter-field { display: grid; gap: 4px; min-width: 0; font-size: var(--t-sm); color: var(--text-2); }
-.lesen-filter-field select { min-width: 0; max-width: 100%; }
-.markiert { padding-block: var(--s-4); }
-.markiert .lesen-item { gap: var(--s-1); }
-
 @media (max-width: 1180px) {
   main.lesen-doc { grid-template-columns: minmax(0, 1fr) 260px; gap: var(--s-6); }
   .lesen-stack { display: none; }
@@ -1183,10 +1174,6 @@ details.lesen-keys { margin: 0; padding: 0 var(--s-4); }
   .lesen-side { position: static; max-height: none; overflow: visible; }
 }
 @media (max-width: 700px) {
-  /* Markiert: beide Auswahlen und „Filtern“ in einer Zeile */
-  .lesen-filter { flex-wrap: nowrap; margin-bottom: 0; }
-  .lesen-filter-field { flex: 1 1 0; }
-  .lesen-filter .btn { flex: none; min-height: 40px; padding-inline: var(--s-3); }
   main.lesen-doc { padding-top: var(--s-4); }
   .lesen-doc-head h1 { font-size: 24px; }
   .lesen-doc-meta { align-items: flex-start; }
@@ -1203,43 +1190,6 @@ details.lesen-keys { margin: 0; padding: 0 var(--s-4); }
 /* Ohne Tastatur keine Kürzel-Hinweise. */
 @media (hover: none) {
   .lesen-doc kbd, .lesen-selbar kbd, .lesen-keys, .lesen-fokus { display: none; }
-}
-
-/* --- Lesen: Wiedersehen --- */
-/* /lesen/wiedersehen (src/lesen/review-page.js): Karte wie im Eingang, darunter die Woche wie im Wochenrückblick */
-.wiedersehen-card { touch-action: pan-y; }
-.wiedersehen-note { font-family: var(--font-read); color: var(--text-2); }
-.wiedersehen-actions { display: grid; gap: var(--s-2); }
-.wiedersehen-actions form { margin: 0; }
-.wiedersehen-decide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
-.wiedersehen-decide .btn { min-height: 48px; }
-.wiedersehen-actions kbd { display: none; padding: 2px 5px; border: 1px solid currentColor; border-radius: var(--r-xs); opacity: .6; }
-@media (hover: hover) and (pointer: fine) {
-  .wiedersehen-actions kbd { display: inline; }
-}
-.wiedersehen-worte summary { cursor: pointer; color: var(--text-2); padding: var(--s-1) 0; }
-.wiedersehen-worte form { display: grid; gap: var(--s-2); margin-top: var(--s-2); }
-.wiedersehen-worte textarea { width: 100%; resize: vertical; font-family: var(--font-read); }
-.wiedersehen-worte .btn { justify-self: start; }
-.wiedersehen-week { display: grid; gap: var(--s-4); margin-top: var(--s-6); }
-.wiedersehen-week-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
-.wiedersehen-week-head h2 { margin: 0; }
-.wiedersehen-week > p { margin: 0; }
-.wiedersehen-topics { display: grid; gap: var(--s-2); }
-.wiedersehen-topics li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 3ch; gap: var(--s-3); align-items: center; }
-.wiedersehen-topic { overflow-wrap: anywhere; }
-.wiedersehen-topics .meta { text-align: right; font-variant-numeric: tabular-nums; }
-.wiedersehen-topics progress { width: 100%; height: 8px; border: 0; border-radius: var(--r-full); overflow: hidden; background: var(--line); -webkit-appearance: none; appearance: none; color: var(--accent); }
-.wiedersehen-topics progress::-webkit-progress-bar { background: var(--line); border-radius: var(--r-full); }
-.wiedersehen-topics progress::-webkit-progress-value { background: var(--accent); border-radius: var(--r-full); }
-.wiedersehen-topics progress::-moz-progress-bar { background: var(--accent); border-radius: var(--r-full); }
-.wiedersehen-link { display: grid; gap: var(--s-3); padding: var(--s-4); background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: var(--r-lg); }
-.wiedersehen-link h3 { margin: 0; }
-.wiedersehen-link ul { display: grid; gap: var(--s-3); }
-.wiedersehen-link li { display: grid; gap: 2px; }
-.wiedersehen-link form { margin: 0; }
-@media (max-width: 700px) {
-  .wiedersehen-worte summary { padding: 10px 0; }
 }
 
 /* --- Lesen: Spinner, Haken und Art (Weiter, Ingest, Fragen) --- */
@@ -1550,10 +1500,6 @@ a.ingest-item-open:hover, a.ingest-item-open:focus-visible { color: var(--accent
 }
 
 /* --- Lesen: Offline --- */
-/* Markierungen, die noch im Puffer auf Netz warten (lesen-doc.js, CSS Custom Highlight API) */
-::highlight(lesen-wartet) { background-color: color-mix(in srgb, #facc15 22%, transparent); text-decoration: underline dashed var(--warn); }
-/* Entfernen wartet auf Netz (VCP-87): Text bleibt, die Farbe geht schon. */
-.lesen-text mark.hl[data-weg] { background: none; text-decoration: line-through dashed var(--warn); cursor: default; }
 .offline-missing { margin: 0.25rem 0 0; }
 
 /* --- Lesen: Querverbindungen --- */

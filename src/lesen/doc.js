@@ -11,15 +11,15 @@ import { toRead } from './stack.js';
 
 /**
  * Leseansicht `/lesen/doc?id=…` (VCP-71): Lesetext in Leseschrift mit den
- * Markierungen, Fortschritt und Restzeit, dazu die Entscheidung nach dem Lesen
+ * gespeicherten Markierungen (nur zum Ansehen), Fortschritt und Restzeit, dazu die Entscheidung nach dem Lesen
  * (VCP-96): „Fertig, weg“ oder „In den Vault“ (Notiz mit Volltext und, mit
  * dem Ingest-Dienst, ein Entwurf fürs Wiki), über dem Text und noch einmal an
  * seinem Ende.
  * Der Text ist die Hauptsache: Auf breiten Bildschirmen steht links der Stapel
  * als schmale, leise Spalte, rechts eine Seitenleiste (Querverbindungen,
- * Markierungen, Tastenkürzel zugeklappt). Die Schrift stellt man im Menü „Aa“
+ * vorhandene Markierungen, Tastenkürzel zugeklappt). Die Schrift stellt man im Menü „Aa“
  * neben der Quelle ein, „Fokus“ blendet Unternavigation und Seitenspalten aus.
- * Markieren und Speichern des Fortschritts macht `/static/lesen-doc.js`; ohne
+ * Verbinden und Speichern des Fortschritts macht `/static/lesen-doc.js`; ohne
  * JavaScript bleibt der Text lesbar und jede Entscheidung ein Formular.
  *
  * Link-Vertrag für die anderen Seiten: `/lesen/doc?id=<id>`, mit `#weiter`
@@ -44,9 +44,7 @@ const decisions = (doc, vault) => ({ fertig: doc.status !== 'weg', vault, zuruec
 const short = (s, n = 160) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 const KEYS = [
-  ['H', 'Absatz markieren'],
-  ['N', 'Notiz'],
-  ['L', 'verbinden'],
+  ['L', 'Absatz oder Auswahl verbinden'],
   ['E', 'fertig, weg'],
   ['V', 'Ingest entwerfen (Notiz in den Vault, Entwurf fürs Wiki)'],
   ['J / K', 'Absatz weiter / zurück'],
@@ -65,15 +63,13 @@ function stack(docs, current) {
 }
 
 /** Markierungen des Dokuments in Lesereihenfolge; verlorene Stellen bleiben mit Hinweis stehen. */
-function highlightList(highlights, orphans, ctx) {
-  if (!highlights.length) return '<p class="empty">Text auswählen, um zu markieren.</p>';
+function highlightList(highlights, orphans) {
   const lost = new Set(orphans.map((h) => h.id));
   return `<ul class="lesen-notes">${highlights
     .map(
       (h) => `<li data-hl="${esc(h.id)}">
     ${lost.has(h.id) ? `<blockquote class="lesen-quote">${esc(short(h.quote))}</blockquote><span class="meta">Stelle nicht mehr im Text</span>` : `<a href="#h-${esc(h.id)}" class="lesen-quote">${esc(short(h.quote))}</a>`}
     ${h.note ? `<p class="lesen-note">${esc(h.note)}</p>` : ''}
-    <form method="post" action="/aktion/lesen/markierung/loeschen" data-hl-form>${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: h.id })}<button type="submit" class="btn quiet">Entfernen</button></form>
   </li>`,
     )
     .join('')}</ul>`;
@@ -152,17 +148,13 @@ ${stack(stackDocs, doc.id)}
   </footer>` : ''}
 </article>
 <aside class="lesen-side">
-  <section class="lesen-links" data-verbindungen><h2>Querverbindungen</h2><p class="empty">Markierung antippen oder Text auswählen, dann „Verbinden“: passende Stellen aus anderen Texten, Synthesen und Konzepten.</p></section>
-  <section><h2>Markierungen</h2>${highlightList(highlights, orphans, ctx)}</section>
+  <section class="lesen-links" data-verbindungen><h2>Querverbindungen</h2><p class="empty">Text auswählen, dann „Verbinden“: passende Stellen aus anderen Texten, Synthesen und Konzepten.</p></section>
+  ${highlights.length ? `<section><h2>Markierungen</h2>${highlightList(highlights, orphans)}</section>` : ''}
   <details class="more lesen-keys"><summary>Tastenkürzel</summary><dl>${KEYS.map(([k, label]) => `<div><dt><kbd>${k}</kbd></dt><dd>${label}</dd></div>`).join('')}</dl></details>
 </aside>
 </main>
 <div class="lesen-selbar" role="toolbar" aria-label="Auswahl" hidden>
-  <button type="button" class="btn" data-cmd="mark">Markieren <kbd>H</kbd></button>
-  <button type="button" class="btn" data-cmd="note">Notiz <kbd>N</kbd></button>
   <button type="button" class="btn" data-cmd="link">Verbinden <kbd>L</kbd></button>
-  <button type="button" class="btn" data-cmd="inbox">In Inbox</button>
-  <button type="button" class="btn danger" data-cmd="delete" hidden>Entfernen</button>
 </div>
 <div class="toasts" aria-live="polite">${flashToast(ctx.flash, { write: ctx.write, back: ctx.write.back })}</div>
 </body>

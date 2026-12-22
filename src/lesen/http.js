@@ -7,8 +7,6 @@ import { inboxRoutes } from './inbox.js';
 import { feedRoutes } from './feeds-page.js';
 import { addRoutes } from './add.js';
 import { docRoutes, docLink } from './doc.js';
-import { highlightRoutes } from './highlights.js';
-import { reviewRoutes } from './review-page.js';
 import { connectionRoutes } from './connections.js';
 import { ingestRoutes } from './ingest-page.js';
 import { fragenRoutes } from '../fragen/page.js';
@@ -22,7 +20,7 @@ import { weiterRoutes } from './weiter.js';
  *   nur angemeldet, nur GET. `ctx` siehe src/lesen/pages.js; `body` mit
  *   `headers` für Downloads (OPML-Export) und JSON. Pfade unter `/api/lesen/…`
  *   gelten auch mit dem Geräte-Token der App (src/lesen/json.js): Eingang,
- *   Stapel, Dokument (Lesetext als Blöcke), Markiert, Wiedersehen.
+ *   Stapel, Dokument (Lesetext als Blöcke).
  * - `actions`: Pfad → `async (form, session) => ({ message, undo?, redirect? })`
  *   wie die übrigen `/aktion/…`; Fehler als `ActionError`.
  * - `uploads`: Aktion → Größenlimit für Aktionen mit Datei (`multipart/form-data`),
@@ -31,13 +29,11 @@ import { weiterRoutes } from './weiter.js';
  * - `offlineDocs(n)`: Links der nächsten `n` Artikel des Stapels (wie „Passt jetzt“) für den Offline-Cache.
  *
  * Eine neue Seite oder Aktion ist ein Eintrag hier (gern aus einer eigenen Datei).
- * `capture` legt Notizen in der Vault-Inbox an („In Inbox“, src/lesen/highlights.js).
- * `review` geht an das Wiedersehen (`onOwnWords`, src/lesen/review-page.js).
  * `embedCache` ist der gemeinsame Speicher für Embeddings von Markierungen
- * (src/lesen/embed-cache.js); ohne gibt es keine Querverbindung im Wiedersehen.
+ * (src/lesen/embed-cache.js).
  * `connections` (`index`, `semantic`, `policy`, `exporter`) schaltet die
  * Querverbindungen der Leseansicht ein (src/lesen/connections.js).
- * `onChange(docId)` meldet Statuswechsel und geänderte Markierungen (für die
+ * `onChange(docId)` meldet Statuswechsel (für die
  * Lesestapel-Notiz im Vault, src/lesen/vault-export.js). `exporter` schaltet
  * „In den Vault“ und „Im Vault ablegen“ ein (VCP-96, src/lesen/doc.js).
  * `ingest` ist der Ingest-Dienst (src/lesen/ingest.js, `createIngest`); ohne
@@ -52,7 +48,7 @@ import { weiterRoutes } from './weiter.js';
  * um „Ingest“ mit der Zahl der bereiten Entwürfe; src/web/http.js reicht es als
  * `ctx.nav` an die Seiten.
  */
-export function readingRoutes({ store, fetchPage = undefined, fetchFeed = undefined, capture = null, review = {}, embedCache = null, connections = null, exporter = null, ingest = null, planter = null, fragen = null, triage = () => false, onChange = () => {}, logger = console }) {
+export function readingRoutes({ store, fetchPage = undefined, fetchFeed = undefined, embedCache = null, connections = null, exporter = null, ingest = null, planter = null, fragen = null, triage = () => false, onChange = () => {}, logger = console }) {
   const feeds = feedRoutes({ store, fetchFeed, logger });
   /** Fehler aus Abruf und Speicher als Meldung für die Seite. */
   const asAction = async (run) => {
@@ -70,8 +66,6 @@ export function readingRoutes({ store, fetchPage = undefined, fetchFeed = undefi
   const add = addRoutes({ store, asAction, logger });
 
   const doc = docRoutes({ store, asAction, onChange, exporter, ingest });
-  const marked = highlightRoutes({ store, asAction, capture, onChange, logger });
-  const wiedersehen = reviewRoutes({ store, capture, logger, embedCache, ...review });
   const ingestUi = ingestRoutes({ store, ingest, planter, logger });
   const ask = fragen ? fragenRoutes(fragen) : { pages: {}, actions: {} };
   // „Weiter“: wo jeder Text steht und was als Nächstes geht; Einstieg in den Bereich.
@@ -86,15 +80,13 @@ export function readingRoutes({ store, fetchPage = undefined, fetchFeed = undefi
       ...add.pages,
       '/lesen': async () => ({ redirect: '/lesen/weiter' }),
       // Lesezeichen auf gestrichene Seiten.
-      '/lesen/folgen': async () => ({ redirect: '/lesen/weiter' }),
+      ...Object.fromEntries(['folgen', 'markiert', 'wiedersehen'].map((p) => [`/lesen/${p}`, async () => ({ redirect: '/lesen/weiter' })])),
       ...weiter.pages,
       ...inbox.pages,
       ...stackRoutes({ store, vault: Boolean(exporter), ingest }).pages,
       ...ingestUi.pages,
       ...feeds.pages,
       ...doc.pages,
-      ...marked.pages,
-      ...wiedersehen.pages,
       ...links.pages,
       ...ask.pages,
     },
@@ -104,8 +96,6 @@ export function readingRoutes({ store, fetchPage = undefined, fetchFeed = undefi
       ...inbox.actions,
       ...add.actions,
       ...doc.actions,
-      ...marked.actions,
-      ...wiedersehen.actions,
       ...links.actions,
       ...ask.actions,
       async '/aktion/lesen/speichern'(form, session) {

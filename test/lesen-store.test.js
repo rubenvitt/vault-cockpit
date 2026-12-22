@@ -82,8 +82,6 @@ test('Lesestapel: Markierungen und Feeds', () => {
   const h = store.addHighlight({ doc_id: doc.id, quote: 'der Kern', prefix: 'Das ist ', suffix: ' der Sache', start_hint: 120 });
   assert.equal(h.color, 'gelb');
   assert.equal(h.review_state, 'aktiv');
-  assert.equal(store.updateHighlight(h.id, { note: 'wichtig', review_state: 'losgelassen' }).note, 'wichtig');
-  assert.throws(() => store.updateHighlight(h.id, { review_state: 'weg' }), /Unbekannter Zustand/);
   assert.equal(store.listHighlights()[0].doc_title, 'A');
   assert.equal(store.listHighlights({ docId: doc.id }).length, 1);
   assert.throws(() => store.addHighlight({ doc_id: 'nix', quote: 'x' }), /gibt es nicht/);

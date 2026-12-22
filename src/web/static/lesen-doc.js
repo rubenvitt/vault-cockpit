@@ -1,50 +1,35 @@
-// Leseansicht (VCP-71, src/lesen/doc.js): Markieren per Textauswahl oder ganzer
-// Absatz, Notizen, Fortschritt speichern, Schriftgröße, Fokus (nur der Text) und Tastenkürzel. Braucht /static/cockpit.js
+// Leseansicht (VCP-71, src/lesen/doc.js): Fortschritt speichern, Verbinden, Schriftgröße, Fokus (nur der Text) und Tastenkürzel. Braucht /static/cockpit.js
 // (window.cockpit) davor. Ohne Script bleibt der Text lesbar, jede Entscheidung
 // (Fertig, weg · In den Vault) ist ein Formular.
 //
 // Anker zählen Zeichen in `textContent` von `.lesen-text`, genau wie
-// src/lesen/anchor.js auf dem Server. Deshalb steht dort nur der Artikel, und
-// Hinweise an Markierungen kommen per CSS, nie als Text. Auch der Strich am
+// src/lesen/anchor.js auf dem Server. Deshalb steht dort nur der Artikel. Auch der Strich am
 // aktiven Absatz (`.lesen-fokus`) hängt am Leser, nicht im Lesetext.
 //
-// Hooks für spätere Aufgaben, als Ereignisse auf `document`:
-// - `lesen:verbinden` (abbrechbar, `detail`: { docId, anchor?, highlightId? }) –
-//   „Verbinden“ (VCP-73); wer es mit `preventDefault()` übernimmt, ersetzt den Hinweis.
-// - `lesen:markierung` (`detail`: { action, ...Antwort }) – nach jeder Änderung an
-//   Markierungen über diese Seite mit JavaScript. Verlässlich auch ohne Script sind
-//   die Aktionen in src/lesen/highlights.js.
+// „Verbinden“ (VCP-73) geht als Ereignis `lesen:verbinden` (`detail`: { docId, anchor?,
+// highlightId? }) an /static/lesen-verbinden.js: für eine Auswahl, den aktiven Absatz
+// oder eine gespeicherte Markierung (neue lassen sich nicht mehr anlegen).
 //
-// Ohne Netz oder auf der gespeicherten Seite (VCP-80) gehen Markieren, Notiz,
-// Entfernen, In Inbox, Fortschritt und die Entscheidungen in den Puffer von
-// /static/offline.js (`window.cockpitPuffer`) und von dort später raus, auch
-// wenn erst das Senden zeigt, dass kein Netz da ist (Funkloch, VCP-87). Neue
-// Markierungen tragen dafür immer eine eigene ID (`cid`); wartende zeigt die
-// Seite per CSS-Highlight, wartendes Entfernen blendet die Markierung aus.
+// Ohne Netz oder auf der gespeicherten Seite (VCP-80) gehen Fortschritt und
+// Entscheidungen in den Puffer von /static/offline.js (`window.cockpitPuffer`)
+// und von dort später raus, auch wenn erst das Senden zeigt, dass kein Netz da
+// ist (Funkloch, VCP-87).
 (() => {
   'use strict';
 
   const bar = document.querySelector('.lesen-selbar');
   if (!bar || !window.cockpit || !document.querySelector('.lesen-reader')) return;
-  const { toast, send, csrf } = window.cockpit;
-  const CONTEXT = 32;
+  const { toast, csrf } = window.cockpit;
   const BLOCKS = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, figure, table, dt, dd';
   // Nach einem Formular aus /static/cockpit.js wird `main` ausgetauscht: Elemente immer frisch holen.
   const reader = () => document.querySelector('.lesen-reader');
   const textEl = () => document.querySelector('.lesen-text');
   const docId = () => reader()?.dataset.doc;
-  const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const html = document.documentElement;
   html.classList.add('lesen-js');
   // offline.js läuft nach diesem Skript: erst beim Aufruf nachsehen.
   const puffer = () => window.cockpitPuffer;
-  const NEW = '/aktion/lesen/markierung/neu';
-  const REMOVE = '/aktion/lesen/markierung/loeschen';
   const BUFFERED = {
-    [NEW]: 'Markierung',
-    '/aktion/lesen/markierung/notiz': 'Notiz',
-    [REMOVE]: 'Entfernen',
-    '/aktion/lesen/markierung/inbox': 'In Inbox',
     '/aktion/lesen/doc/fortschritt': 'Lesefortschritt',
     '/aktion/lesen/doc/status': 'Status',
     '/aktion/lesen/doc/fertig': 'Fertig, weg',
@@ -59,18 +44,13 @@
     return r.toString().length;
   }
 
-  /** Anker der Auswahl, wenn sie ganz im Lesetext liegt: { quote, prefix, suffix, start }. */
+  /** Anker der Auswahl, wenn sie ganz im Lesetext liegt: { quote }. */
   function anchorOf(sel) {
     const root = textEl();
     if (!root || !sel || sel.isCollapsed || !sel.rangeCount) return null;
-    const range = sel.getRangeAt(0);
-    if (!root.contains(range.commonAncestorContainer)) return null;
-    const text = root.textContent;
-    const start = offsetOf(root, range.startContainer, range.startOffset);
-    const end = offsetOf(root, range.endContainer, range.endOffset);
-    const quote = text.slice(start, end);
-    if (!quote.trim()) return null;
-    return { quote, prefix: text.slice(Math.max(0, start - CONTEXT), start), suffix: text.slice(end, end + CONTEXT), start: String(start) };
+    if (!root.contains(sel.getRangeAt(0).commonAncestorContainer)) return null;
+    const quote = sel.toString();
+    return quote.trim() ? { quote } : null;
   }
 
   // --- Leiste für Auswahl und Markierungen -----------------------------------
@@ -83,8 +63,6 @@
   function show(state) {
     clearTimeout(hideTimer);
     current = state;
-    bar.querySelector('[data-cmd=mark]').hidden = Boolean(state.id);
-    bar.querySelector('[data-cmd=delete]').hidden = !state.id;
     bar.hidden = false;
   }
   function hide() {
@@ -105,68 +83,24 @@
   // Am Desktop behält die Auswahl so ihren Stand, während man klickt.
   bar.addEventListener('mousedown', (e) => e.preventDefault());
   bar.addEventListener('click', (e) => {
-    const b = e.target instanceof Element ? e.target.closest('button[data-cmd]') : null;
-    if (b) run(b.dataset.cmd);
+    if (e.target instanceof Element && e.target.closest('button[data-cmd=link]')) link();
   });
   document.addEventListener('click', (e) => {
     if (!(e.target instanceof Element) || bar.contains(e.target)) return;
-    const mark = e.target.closest('.lesen-text mark[data-hl]:not([data-weg])');
+    const mark = e.target.closest('.lesen-text mark[data-hl]');
     if (mark && getSelection().isCollapsed) show({ id: mark.dataset.hl });
     else if (current?.id) hide();
   });
 
-  // Formulare der Seitenleiste (Entfernen) über denselben Weg, damit Ansicht und Ereignis stimmen.
-  // Mit `true` vor /static/cockpit.js, das sonst die Ladeleiste für einen Seitenwechsel zeigt.
-  document.addEventListener(
-    'submit',
-    (e) => {
-      const form = e.target;
-      if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-hl-form')) return;
-      e.preventDefault();
-      post(form.getAttribute('action'), Object.fromEntries(new FormData(form)));
-    },
-    true,
-  );
-
-  const noteOf = (id) => document.querySelector(`mark[data-hl="${CSS.escape(id)}"]`)?.title ?? '';
-
-  async function run(cmd, s = current) {
+  function link(s = current) {
     if (!s) return;
-    if (cmd === 'mark' && s.anchor) return post(NEW, { id: docId(), ...s.anchor, cid: newId() });
-    if (cmd === 'note') {
-      // shortcut: Notiz über prompt(); ein eigenes Eingabefeld in der Leiste, wenn längere Notizen üblich werden.
-      const note = window.prompt('Notiz zur Markierung', s.id ? noteOf(s.id) : '');
-      if (note === null) return;
-      return s.id ? post('/aktion/lesen/markierung/notiz', { id: s.id, notiz: note }) : post(NEW, { id: docId(), ...s.anchor, notiz: note, cid: newId() });
-    }
-    if (cmd === 'delete' && s.id) return post(REMOVE, { id: s.id });
-    if (cmd === 'inbox') return post('/aktion/lesen/markierung/inbox', s.id ? { markierung: s.id } : { id: docId(), ...s.anchor, cid: newId() }, { reload: false });
-    if (cmd === 'link') {
-      const handled = !document.dispatchEvent(new CustomEvent('lesen:verbinden', { cancelable: true, detail: { docId: docId(), anchor: s.anchor ?? null, highlightId: s.id ?? null } }));
-      if (!handled) toast('Verbinden kommt mit den Querverbindungen.');
-    }
-  }
-
-  async function post(action, fields, { reload = true } = {}) {
-    if (BUFFERED[action] && puffer()?.offline()) return buffer(action, fields);
-    try {
-      const data = await send(action, new URLSearchParams({ ...fields, csrf: csrf() }));
-      hide();
-      getSelection().removeAllRanges();
-      if (reload) await refresh();
-      document.dispatchEvent(new CustomEvent('lesen:markierung', { detail: { action, ...data } }));
-      toast(data.message, data.undo ? { action: { label: 'Rückgängig', run: () => post(data.undo.action, data.undo.fields) } } : {});
-    } catch (err) {
-      if (err.offline && BUFFERED[action] && (await buffer(action, fields))) return;
-      toast(err.message, { kind: 'error' });
-    }
+    document.dispatchEvent(new CustomEvent('lesen:verbinden', { cancelable: true, detail: { docId: docId(), anchor: s.anchor ?? null, highlightId: s.id ?? null } }));
   }
 
   // --- Ohne Netz: Puffer -------------------------------------------------------
 
   /**
-   * Legt die Aktion in den Puffer. Schlüssel: neue Markierung ihre `cid`, eine
-   * neue Stelle für die Inbox Aktion und `cid`, sonst Aktion und Ziel, damit nur
+   * Legt die Aktion in den Puffer. Schlüssel: Aktion und Dokument, damit nur
    * der letzte Stand rausgeht. `true`, wenn es geklappt hat.
    */
   async function buffer(action, fields, { quiet = false } = {}) {
@@ -176,69 +110,15 @@
     const rest = { ...fields };
     delete rest.csrf;
     delete rest.back;
-    const id = action === NEW ? rest.cid : `${action}:${rest.cid ?? rest.markierung ?? rest.id}`;
-    const ok = p ? await p.queue({ id, action, fields: rest, label: `${BUFFERED[action]}: ${title}`, quiet }) : false;
+    const ok = p ? await p.queue({ id: `${action}:${rest.id}`, action, fields: rest, label: `${BUFFERED[action]}: ${title}`, quiet }) : false;
     if (quiet) return ok;
     if (!ok) {
       toast('Ohne Netz, und dieses Gerät kann gerade nichts zwischenspeichern. Nichts gespeichert.', { kind: 'error' });
       return false;
     }
-    hide();
-    getSelection().removeAllRanges();
-    if (action === NEW) paint(rest);
-    if (action === REMOVE) gone(rest.id);
     toast(`${BUFFERED[action]} wartet auf Netz und geht automatisch raus.`);
     return true;
   }
-
-  /** Markierung, deren Entfernen wartet: im Text ohne Farbe, in der Seitenleiste weg. Der Text bleibt, die Anker stimmen weiter. */
-  function gone(id) {
-    for (const m of document.querySelectorAll(`.lesen-text mark[data-hl="${CSS.escape(id)}"]`)) m.dataset.weg = '';
-    const item = document.querySelector(`.lesen-notes li[data-hl="${CSS.escape(id)}"]`);
-    if (item) item.hidden = true;
-  }
-
-  // Wartende Markierungen als CSS-Highlight: ändert den Text nicht, die Anker stimmen weiter.
-  const waiting = window.Highlight && CSS.highlights ? new Highlight() : null;
-  if (waiting) CSS.highlights.set('lesen-wartet', waiting);
-
-  /** Bereich im Lesetext von Zeichen `start` bis `end`, gezählt wie `offsetOf`. */
-  function rangeAt(root, start, end) {
-    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    let pos = 0;
-    let begun = false;
-    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-      const len = n.data.length;
-      if (!begun && start <= pos + len) {
-        range.setStart(n, start - pos);
-        begun = true;
-      }
-      if (begun && end <= pos + len) {
-        range.setEnd(n, end - pos);
-        return range;
-      }
-      pos += len;
-    }
-    return null;
-  }
-
-  function paint(fields) {
-    const root = textEl();
-    const start = Number(fields.start);
-    if (!waiting || !root || !Number.isFinite(start)) return;
-    const range = rangeAt(root, start, start + fields.quote.length);
-    if (range && range.toString() === fields.quote) waiting.add(range);
-  }
-
-  // Beim Öffnen: Was für diesen Artikel noch im Puffer wartet, wieder zeigen.
-  document.addEventListener('DOMContentLoaded', async () => {
-    for (const e of (await puffer()?.pending().catch(() => [])) ?? []) {
-      if (e.error) continue;
-      if (e.action === NEW && e.fields.id === docId()) paint(e.fields);
-      if (e.action === REMOVE) gone(e.fields.id);
-    }
-  });
 
   // Entscheidungen ohne Netz (Fertig, weg · In den Vault · Zurück auf den Stapel): in den Puffer, der Server
   // schreibt die Notiz beim Nachsenden. Die Knöpfe bleiben, wie sie sind; die Meldung sagt, dass es wartet.
@@ -256,21 +136,6 @@
   );
   // Funkloch: `navigator.onLine` sagt true, das Senden über cockpit.js scheitert. Dann fragt es hier nach.
   window.cockpitLesen = { decision: (form) => (form.hasAttribute('data-decide') && BUFFERED[form.getAttribute('action')] ? decision(form) : Promise.resolve(false)) };
-
-  /** Lesetext und Seitenleiste neu vom Server, mit den Markierungen an ihrer Stelle. */
-  async function refresh() {
-    try {
-      const res = await fetch(location.href, { headers: { accept: 'text/html' }, credentials: 'same-origin' });
-      if (!res.ok) return;
-      const fresh = new DOMParser().parseFromString(await res.text(), 'text/html');
-      for (const sel of ['.lesen-text', '.lesen-side']) {
-        const next = fresh.querySelector(sel);
-        if (next) document.querySelector(sel)?.replaceWith(document.adoptNode(next));
-      }
-    } catch {
-      /* Die Meldung kommt trotzdem; beim nächsten Laden stimmt die Ansicht. */
-    }
-  }
 
   // --- Fortschritt ------------------------------------------------------------
 
@@ -377,8 +242,8 @@
 
   // Wie bei Readwise: Ein Strich am linken Rand zeigt den aktiven Absatz. J/K und ↓/↑ schieben ihn
   // weiter, ein Klick setzt ihn, beim Scrollen wandert er mit, sobald er aus dem Bild ist.
-  // Ohne Auswahl wirken H, N und L auf ihn. Gemerkt wird die Nummer des Absatzes, weil
-  // `refresh()` den Lesetext austauscht.
+  // Ohne Auswahl wirkt L auf ihn. Gemerkt wird die Nummer des Absatzes, weil
+  // cockpit.js nach einem Formular `main` austauscht.
   // Bezugslinie ist `scroll-margin-top` der Absätze (cockpit.css), damit der Fortschrittsbalken nichts verdeckt.
   const LINE = 64;
   let active = -1;
@@ -394,7 +259,7 @@
   const activeBlock = () => blocks()[active] ?? null;
   const inView = (r) => r.bottom > LINE && r.top < innerHeight;
 
-  /** Strich neben den aktiven Absatz setzen; nach `refresh()` oder neuem `main` neu einhängen. */
+  /** Strich neben den aktiven Absatz setzen; nach neuem `main` neu einhängen. */
   function place() {
     const b = activeBlock();
     const r = reader();
@@ -449,7 +314,6 @@
   // Bilder laden nach, Schriftgröße und Fensterbreite ändern sich: Der Strich zieht mit.
   if (window.ResizeObserver) new ResizeObserver(() => place()).observe(document.body);
   document.addEventListener('DOMContentLoaded', () => requestAnimationFrame(() => activate(firstVisible())));
-  document.addEventListener('lesen:markierung', () => place());
   document.addEventListener('click', (e) => {
     if (!(e.target instanceof Element) || !getSelection().isCollapsed) return;
     const b = e.target.closest(BLOCKS);
@@ -457,7 +321,7 @@
     if (i !== -1) activate(i);
   });
 
-  /** Markierung, die den ganzen Absatz deckt (sonst `null`): H nimmt sie wieder weg, N bearbeitet ihre Notiz. */
+  /** Markierung, die den ganzen Absatz deckt (sonst `null`). */
   function wholeHighlight(b) {
     const marks = [...b.querySelectorAll('mark[data-hl]')];
     const id = marks[0]?.dataset.hl;
@@ -466,27 +330,14 @@
     return squash(marks.map((m) => m.textContent).join('')) === squash(b.textContent) ? id : null;
   }
 
-  /** Anker für den ganzen Absatz `b`, ohne Leerraum am Rand; `null` ohne Text (etwa ein Bild). */
-  function blockAnchor(b) {
-    const root = textEl();
-    const text = root.textContent;
-    let start = offsetOf(root, b, 0);
-    let end = offsetOf(root, b, b.childNodes.length);
-    while (start < end && /\s/.test(text[start])) start++;
-    while (end > start && /\s/.test(text[end - 1])) end--;
-    if (start === end) return null;
-    return { quote: text.slice(start, end), prefix: text.slice(Math.max(0, start - CONTEXT), start), suffix: text.slice(end, end + CONTEXT), start: String(start) };
-  }
-
-  /** H, N und L ohne Auswahl: auf den aktiven Absatz. H auf einem ganz markierten Absatz entfernt die Markierung. */
-  function runOnBlock(cmd) {
+  /** L ohne Auswahl: auf den aktiven Absatz. */
+  function linkBlock() {
     const b = activeBlock();
     if (!b) return;
     const id = wholeHighlight(b);
-    if (id) return run(cmd === 'mark' ? 'delete' : cmd, { id });
-    const anchor = blockAnchor(b);
-    if (!anchor) return toast('In diesem Absatz gibt es keinen Text zum Markieren.');
-    return run(cmd, { anchor });
+    const quote = b.textContent.trim();
+    if (!id && !quote) return toast('In diesem Absatz gibt es keinen Text zum Verbinden.');
+    link(id ? { id } : { anchor: { quote } });
   }
 
   document.addEventListener('keydown', (e) => {
@@ -494,11 +345,10 @@
     const t = e.target;
     if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     const key = e.key.toLowerCase();
-    const cmd = { h: 'mark', n: 'note', l: 'link' }[key];
-    if (cmd) {
+    if (key === 'l') {
       e.preventDefault();
-      if (current) run(cmd);
-      else runOnBlock(cmd);
+      if (current) link();
+      else linkBlock();
     } else if (key === 'e' || key === 'v') {
       // E: Fertig, weg · V: In den Vault (mit der Wahl im Formular).
       e.preventDefault();

@@ -199,14 +199,6 @@ export function createAppAccess({ tokens, reading, publicUrl, appId = `${APP_TEA
         return json(res, 200, { ok: true, progress: r.progress });
       },
     ],
-    '/api/app/markierung': [
-      'POST',
-      async (req, res, url, device) => {
-        const form = formOf(await readJson(req), ['id', 'quote', 'prefix', 'suffix', 'start', 'cid']);
-        const r = await reading.actions['/aktion/lesen/markierung/neu'](form, { sub: `app:${device.name}` });
-        return json(res, r.duplicate ? 200 : 201, { ok: true, id: r.highlight.id, duplicate: Boolean(r.duplicate), message: r.message });
-      },
-    ],
   };
 
   return {

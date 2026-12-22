@@ -29,9 +29,8 @@ import { NOTE_TYPE, SECTION, blockId, parseLinks } from './vault-export.js';
  * - `GET /api/lesen/verbindungen?markierung=<id>` oder `?doc=<id>&text=<Auswahl>`:
  *   JSON `{ highlightId, docId, source, problem, highlights, notes, linked }`, siehe `find`.
  * - `POST /aktion/lesen/verbinden`: `markierung` und entweder `pfad` (Notiz,
- *   optional `abschnitt`) oder `zu` (andere Markierung). Eine Auswahl ohne
- *   Markierung markiert der Client vorher über `/aktion/lesen/markierung/neu`.
- *   Ein neuer Link kommt mit Rückgängig.
+ *   optional `abschnitt`) oder `zu` (andere Markierung).
+ *   Zu einer Auswahl ohne Markierung gibt es nur die Treffer. Ein neuer Link kommt mit Rückgängig.
  * - `POST /aktion/lesen/verbinden/loesen`: `markierung`, `ziel` (der Wikilink
  *   ohne Klammern, wie ihn `verbinden` geliefert hat); nimmt ihn wieder heraus
  *   (VCP-85). Eine dafür angelegte Notiz bleibt.

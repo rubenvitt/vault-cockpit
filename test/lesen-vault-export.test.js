@@ -142,24 +142,17 @@ test('Update: nur der Bereich ändert sich, eigener Text darunter bleibt, Umbene
   idx.refresh(path);
   idx.refresh(moved);
 
-  store.updateHighlight(h1.id, { note: 'Notiz dazu' });
   const h2 = store.addHighlight({ doc_id: doc.id, quote: 'Zweite Stelle', start_hint: 2 });
   exporter.changed(doc.id);
   assert.deepEqual(exporter.flush().map((r) => [r.state, r.path]), [['geschrieben', moved]]);
   const text = read(moved);
-  assert.match(text, new RegExp(`> Erste Stelle\\n\\n\\^${blockId(h1.id)}\\n\\nNotiz dazu\\n\\n> Zweite Stelle\\n\\n\\^${blockId(h2.id)}\\n\\n<!-- cockpit:markierungen:ende`));
+  assert.match(text, new RegExp(`> Erste Stelle\\n\\n\\^${blockId(h1.id)}\\n\\n> Zweite Stelle\\n\\n\\^${blockId(h2.id)}\\n\\n<!-- cockpit:markierungen:ende`));
   assert.ok(text.endsWith('## Eigene Gedanken\n\nMein Gedanke mit [[Start]].\n\n## Noch was\n\nText.\n'));
   assert.ok(!existsSync(join(root, path)), 'keine zweite Notiz');
 
-  // Unverändert: kein Schreibvorgang. Alle Markierungen weg: Bereich sagt es.
+  // Unverändert: kein Schreibvorgang.
   exporter.changed(doc.id);
   assert.equal(exporter.flush()[0].state, 'aktuell');
-  store.deleteHighlight(h1.id);
-  store.deleteHighlight(h2.id);
-  exporter.changed(doc.id);
-  exporter.flush();
-  assert.match(read(moved), /start[^\n]*-->\n\nKeine Markierungen\.\n\n<!-- cockpit:markierungen:ende/);
-  assert.match(read(moved), /Mein Gedanke mit \[\[Start\]\]\./);
 });
 
 test('Sync ändert gleichzeitig: Schreiben bricht ab, nichts geht verloren, der nächste Lauf holt es nach', () => {
@@ -287,7 +280,7 @@ test('Vertraulich: kein Anlegen im vertraulichen Ordner, keine zweite Notiz nach
   for (const folder of ['../raus', '.ablage/x']) assert.throws(() => settings.save({ readingNotes: { folder }, calendars: [] }), /Pfad im Vault/);
 });
 
-test('Verdrahtung: Statuswechsel und Markierungs-Aktionen melden das Dokument, Fortschritt nicht', async () => {
+test('Verdrahtung: Statuswechsel melden das Dokument, Fortschritt nicht', async () => {
   const seen = [];
   const routes = readingRoutes({ store, onChange: (id) => seen.push(id), logger: quiet });
   const act = (path, fields) => routes.actions[path](new URLSearchParams(fields), { sub: 'ruben' });
@@ -296,10 +289,7 @@ test('Verdrahtung: Statuswechsel und Markierungs-Aktionen melden das Dokument, F
   await act('/aktion/lesen/doc/fortschritt', { id: doc.id, fortschritt: '1' });
   await act('/aktion/lesen/doc/status', { id: doc.id, status: 'archiv' });
   await act('/aktion/lesen/doc/status', { id: doc.id, status: 'archiv' });
-  const { highlight } = await act('/aktion/lesen/markierung/neu', { id: doc.id, quote: 'Satz' });
-  await act('/aktion/lesen/markierung/notiz', { id: highlight.id, notiz: 'Gut' });
-  await act('/aktion/lesen/markierung/loeschen', { id: highlight.id });
-  assert.deepEqual(seen, Array(4).fill(doc.id));
+  assert.deepEqual(seen, [doc.id]);
 });
 
 test('Lesedatum: vorzeitig angelegte Notiz hat kein „gelesen“, beim Abschluss wird es nachgetragen', () => {

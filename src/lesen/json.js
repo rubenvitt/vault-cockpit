@@ -1,7 +1,7 @@
 /**
  * JSON des Bereichs Lesen für die native App (`/api/lesen/…`, mit Geräte-Token
  * oder Sitzung). Die Endpunkte stehen neben ihren HTML-Seiten (inbox.js,
- * stack.js, doc.js, highlights.js, review-page.js, folgen-page.js) und rechnen
+ * stack.js, doc.js) und rechnen
  * mit denselben Funktionen; hier nur die gemeinsamen Formen. Felder in
  * camelCase, Zeiten als ISO-Text wie in der Datenbank.
  */
@@ -42,7 +42,7 @@ export const docJson = (d) => ({
   noIngest: Boolean(d.no_ingest),
 });
 
-/** Felder einer Markierung; aus Listen (`listHighlights` ohne `docId`) samt Titel, Adresse, Quelle und Themen des Dokuments. */
+/** Felder einer gespeicherten Markierung. */
 export const highlightJson = (h) => ({
   id: h.id,
   docId: h.doc_id,
@@ -56,7 +56,6 @@ export const highlightJson = (h) => ({
   reviewBox: h.review_box ?? 0,
   reviewDue: h.review_due ?? null,
   reviewState: h.review_state ?? 'aktiv',
-  ...('doc_title' in h || 'doc_url' in h ? { docTitle: h.doc_title ?? null, docUrl: h.doc_url ?? null, docSite: h.doc_site ?? null, docTopics: h.doc_topics ?? [] } : {}),
 });
 
 /** Gruppen der Feeds für die Chips „Alle · Gruppe · Ohne Feed“. */

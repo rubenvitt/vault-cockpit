@@ -9,8 +9,8 @@ const BATCH = 32;
 
 /**
  * Embeddings kurzer Texte aus dem Lesestapel (Markierungen, eine Auswahl) nur
- * im Speicher, Schlüssel ist Modell + Text. Gemeinsam für das Wiedersehen
- * (VCP-74) und die Querverbindungen (VCP-73), damit jede Markierung nur einmal
+ * im Speicher, Schlüssel ist Modell + Text. Gemeinsam für die
+ * Querverbindungen (VCP-73) und die Belege der Synthesen (VCP-82), damit jede Markierung nur einmal
  * eingebettet wird.
  *
  * - `embedder()` liefert den konfigurierten Embedder (`{ model, embed }`) oder `null`.

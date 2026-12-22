@@ -381,7 +381,7 @@ test('Gespeicherte Leseseite: Stapel und Seitenleiste zeigen nur Artikel, die of
   assert.equal([...live.document.querySelectorAll('.lesen-stack li')].filter((li) => li.hidden).length, 0);
 });
 
-test('Leseansicht: Entfernen und In Inbox ohne Netz in den Puffer, Entscheidungen auch im Funkloch', async () => {
+test('Leseansicht: Entscheidungen ohne Netz und im Funkloch in den Puffer, „Verbinden“ für eine gespeicherte Markierung', async () => {
   const hidden = (fields) =>
     Object.entries(fields)
       .map(([k, v]) => `<input type="hidden" name="${k}" value="${v}">`)
@@ -392,28 +392,26 @@ test('Leseansicht: Entfernen und In Inbox ohne Netz in den Puffer, Entscheidunge
       <form method="post" action="/aktion/lesen/doc/fertig" class="act" data-decide="fertig">${hidden({ csrf: 'alt', back: '/lesen/doc?id=d1', id: 'd1' })}<button type="submit">Fertig, weg</button></form>
       <div class="lesen-text"><p>Ein <mark class="hl" data-hl="h1">Satz</mark>.</p></div>
     </article>
-    <aside class="lesen-side"><ul class="lesen-notes"><li data-hl="h1"><form method="post" action="/aktion/lesen/markierung/loeschen" data-hl-form>${hidden({ csrf: 'alt', back: '/lesen/doc?id=d1', id: 'h1' })}<button type="submit">Entfernen</button></form></li></ul></aside>
   </main>
-  <div class="lesen-selbar" hidden><button data-cmd="mark">M</button><button data-cmd="delete">E</button><button data-cmd="inbox">I</button></div>`;
+  <div class="lesen-selbar" hidden><button data-cmd="link">V</button></div>`;
   const send = async () => {
     throw Object.assign(new Error('Keine Verbindung'), { offline: true });
   };
   const page = await loadPage({ html, stand: '2026-10-29T08:00:00.000Z', onLine: false, server: happy, before: ['lesen-doc.js'], cockpit: { send, csrf: () => 'alt' } });
   const { document, idb } = page;
 
-  // Entfernen in der Seitenleiste: wartet, die Markierung verliert ihre Farbe, der Eintrag verschwindet.
-  document.querySelector('form[data-hl-form]').dispatchEvent(new page.ctx.Event('submit', { bubbles: true, cancelable: true }));
-  await until(() => idb.data.has('/aktion/lesen/markierung/loeschen:h1'), 'Entfernen im Puffer');
-  assert.deepEqual(idb.data.get('/aktion/lesen/markierung/loeschen:h1').fields, { id: 'h1' }, 'ohne altes Token und ohne back');
-  await until(() => document.querySelector('mark').hasAttribute('data-weg'), 'Markierung ausgegraut');
-  assert.equal(document.querySelector('.lesen-notes li').hidden, true);
+  // Ohne Netz geht die Entscheidung gleich in den Puffer.
+  document.querySelector('form[data-decide]').dispatchEvent(new page.ctx.Event('submit', { bubbles: true, cancelable: true }));
+  await until(() => idb.data.has('/aktion/lesen/doc/fertig:d1'), 'Entscheidung im Puffer');
+  assert.deepEqual(idb.data.get('/aktion/lesen/doc/fertig:d1').fields, { id: 'd1' }, 'ohne altes Token und ohne back');
 
-  // In Inbox: Knopf der Leiste auf einer angetippten Markierung.
-  document.querySelector('mark').removeAttribute('data-weg');
+  // Angetippte Markierung: Die Leiste zeigt „Verbinden“ und meldet die Markierung.
+  const asked = [];
+  document.addEventListener('lesen:verbinden', (e) => asked.push(e.detail));
   document.querySelector('mark').dispatchEvent(new page.ctx.Event('click', { bubbles: true }));
-  document.querySelector('[data-cmd=inbox]').dispatchEvent(new page.ctx.Event('click', { bubbles: true }));
-  await until(() => idb.data.has('/aktion/lesen/markierung/inbox:h1'), 'In Inbox im Puffer');
-  assert.deepEqual(idb.data.get('/aktion/lesen/markierung/inbox:h1').fields, { markierung: 'h1' });
+  assert.equal(document.querySelector('.lesen-selbar').hidden, false);
+  document.querySelector('[data-cmd=link]').dispatchEvent(new page.ctx.Event('click', { bubbles: true }));
+  assert.deepEqual(asked.map((d) => [d.docId, d.anchor, d.highlightId]), [['d1', null, 'h1']]);
 
   // Funkloch: Die Seite hält sich für online, cockpit.js scheitert beim Senden und gibt die Entscheidung ab.
   const live = await loadPage({

@@ -1,5 +1,4 @@
-// Eingang sortieren (/lesen/eingang, src/lesen/inbox.js) und Wiedersehen
-// (/lesen/wiedersehen, src/lesen/review-page.js): Wischen und Tasten sind nur
+// Eingang sortieren (/lesen/eingang, src/lesen/inbox.js): Wischen und Tasten sind nur
 // Abkürzungen für die Knöpfe. Abschicken, Meldung mit Rückgängig und das
 // Nachladen von `main` übernimmt cockpit.js (Formular `.act`); deshalb hängt
 // alles am Dokument und sucht Karte und Formular jedes Mal neu.
@@ -71,7 +70,7 @@
     if (!drag.axis) {
       if (Math.hypot(dx, dy) < LOCK) return;
       // Nur eine klar überwiegende Richtung zählt; schräg bleibt die Karte liegen.
-      // Nach unten nur, wo es ein Ziel gibt (im Wiedersehen scrollt die Seite).
+      // Nach unten nur, wo es ein Ziel gibt; sonst scrollt die Seite.
       drag.axis = Math.abs(dx) > 1.5 * Math.abs(dy) ? 'x' : dy > 1.5 * Math.abs(dx) && decideForm()?.dataset.unten ? 'y' : null;
       if (!drag.axis) {
         drag = null;

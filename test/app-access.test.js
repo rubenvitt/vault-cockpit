@@ -65,8 +65,7 @@ async function withServer(run, { sub = 'ruben', publicUrl = 'https://vault.test'
   const clock = { t: Date.now() };
   const tokens = createTokenStore({ logger: quiet });
   const store = createReadingStore({ path: ':memory:' });
-  const changed = [];
-  const reading = readingRoutes({ store, logger: quiet, onChange: (id) => changed.push(id) });
+  const reading = readingRoutes({ store, logger: quiet });
   const logs = [];
   const logger = { info: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) };
   const webHttp = createWebHttp({
@@ -131,14 +130,14 @@ async function withServer(run, { sub = 'ruben', publicUrl = 'https://vault.test'
   };
   const redeem = (body, headers = {}) => call('/api/app/einloesen', { method: 'POST', body, headers });
   try {
-    await run({ base, call, appLogin, webLogin, redeem, clock, tokens, store, changed, logs, sheet });
+    await run({ base, call, appLogin, webLogin, redeem, clock, tokens, store, logs, sheet });
   } finally {
     app.close();
   }
 }
 
 test('App-Login: Universal Link, Einlösen ohne Sitzungs-Cookie, Token die App-API', async () => {
-  await withServer(async ({ base, call, appLogin, redeem, tokens, store, changed, logs, sheet }) => {
+  await withServer(async ({ base, call, appLogin, redeem, tokens, store, logs, sheet }) => {
     const { verifier, challenge } = pkce();
     const back = await appLogin({ challenge });
     assert.equal(`${back.origin}${back.pathname}`, 'https://vault.test/app/angemeldet');
@@ -175,16 +174,7 @@ test('App-Login: Universal Link, Einlösen ohne Sitzungs-Cookie, Token die App-A
     assert.equal((await call('/api/app/fortschritt', { method: 'POST', bearer, body: { id: doc.id } })).status, 400);
     assert.equal((await call('/api/app/fortschritt', { method: 'POST', bearer, body: { id: 'gibtsnicht', fortschritt: 0.5 } })).status, 400);
 
-    const mark = { id: doc.id, quote: 'Zweiter Satz dort.', prefix: 'Erster Satz hier. ', suffix: '', start: 18, cid: 'app-1' };
-    const m1 = await call('/api/app/markierung', { method: 'POST', bearer, body: mark });
-    assert.equal(m1.status, 201);
-    assert.equal((await m1.json()).id, 'app-1');
-    const m2 = await call('/api/app/markierung', { method: 'POST', bearer, body: mark });
-    assert.equal(m2.status, 200);
-    assert.equal((await m2.json()).duplicate, true);
-    assert.equal(store.listHighlights({ docId: doc.id }).length, 1);
-    assert.deepEqual(changed, [doc.id]);
-    assert.equal((await call('/api/app/markierung', { method: 'POST', bearer, body: { id: doc.id, quote: 'x', start: { a: 1 } } })).status, 400);
+    assert.equal((await call('/api/app/markierung', { method: 'POST', bearer, body: { id: doc.id, quote: 'Zweiter Satz dort.' } })).status, 404);
     assert.equal((await call('/api/app/ich', { method: 'POST', bearer, body: {} })).status, 405);
 
     // Die Share Extension speichert mit demselben Token in den Lesestapel (Recht „Lesestapel“ inklusive).
@@ -363,7 +353,7 @@ test('App-Login: abgelehnter Gerätename kostet den bisherigen Token nicht, voll
 test('App-API: ohne, mit fremdem Recht und mit widerrufenem Token', async () => {
   await withServer(async ({ call, tokens }) => {
     const reads = ['/api/app/ich'];
-    const writes = ['/api/app/fortschritt', '/api/app/markierung'];
+    const writes = ['/api/app/fortschritt'];
     const all = async (bearer, status) => {
       for (const p of reads) assert.equal((await call(p, { bearer })).status, status, p);
       for (const p of writes) assert.equal((await call(p, { method: 'POST', bearer, body: { id: 'a' } })).status, status, p);
