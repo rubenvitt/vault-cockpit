@@ -179,7 +179,7 @@ final class VaultStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testTagsAppendLinkTasksEvidence() async throws {
+    func testTagsAppendLinkTasks() async throws {
         let transport = server([
             "/aktion/notiz/tags": "rest-aktion-notiz-tags",
             "/aktion/notiz/anhaengen": "rest-aktion-notiz-anhaengen",
@@ -215,12 +215,10 @@ final class VaultStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testSynthesisTasksAndEvidenceWithUndo() async throws {
+    func testSynthesisTasks() async throws {
         let transport = server([
             "/api/notiz": "rest-notiz-synthese",
             "/aktion/synthese/aufgaben": "rest-aktion-synthese-aufgaben",
-            "/aktion/synthese/beleg": "rest-aktion-synthese-beleg",
-            "/aktion/synthese/beleg/entfernen": "rest-aktion-synthese-beleg-entfernen",
         ])
         let context = try setup(transport)
         let store = NoteStore(context: context, path: "wiki/synthesis/Selbstkontrolle.md")
@@ -228,16 +226,6 @@ final class VaultStoreTests: XCTestCase {
         let created = await store.createTasks()
         XCTAssertTrue(created)
         XCTAssertEqual(context.toasts.toasts.last?.message, "Nach Zunder: 1 Aufgabe, 1 schon dort")
-        let evidence = try XCTUnwrap(store.model?.evidence?.first)
-        let attached = await store.attachEvidence(evidence)
-        XCTAssertTrue(attached)
-        let attach = try XCTUnwrap(transport.requests.first { path(of: $0) == "/aktion/synthese/beleg" })
-        XCTAssertEqual(formFields(attach), ["pfad": "wiki/synthesis/Selbstkontrolle.md", "markierung": "hl-1"])
-        context.toasts.perform(try XCTUnwrap(context.toasts.toasts.last { $0.action != nil }?.id))
-        await waitUntil { transport.requests.contains { path(of: $0) == "/aktion/synthese/beleg/entfernen" } }
-        let remove = try XCTUnwrap(transport.requests.first { path(of: $0) == "/aktion/synthese/beleg/entfernen" })
-        XCTAssertEqual(formFields(remove)["markierung"], "hl-1")
-        await waitUntil { context.toasts.toasts.last?.message == "Beleg entfernt" }
     }
 
     @MainActor

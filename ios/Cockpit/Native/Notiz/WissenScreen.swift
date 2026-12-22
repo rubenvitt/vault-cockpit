@@ -173,7 +173,7 @@ struct WissenScreen: View {
                     LesenChip(label: "Passt zu meinem Lesen", selected: query.lesen) {
                         apply { $0.lesen.toggle() }
                     }
-                    .accessibilityHint("Nur Synthesen, zu denen neue Markierungen passen")
+                    .accessibilityHint("Nur Synthesen, die zu deinem Lesestapel passen")
                 }
             }
             .padding(.vertical, 2)

@@ -2,21 +2,20 @@ import Foundation
 import Observation
 
 /// Puffer der Leseansicht ohne Netz (wie die Aktionen in `cockpit-puffer`, static/offline.js):
-/// Markieren, Notiz, Fortschritt, Status, „Fertig, weg“ und „In den Vault“. Der Schlüssel eines
-/// Eintrags ist bei einer neuen Markierung ihre `cid`, sonst Aktion und Ziel
-/// (`/aktion/lesen/doc/fortschritt:<id>`), damit nur der letzte Stand rausgeht. Liegt als eine
-/// JSON-Datei auf der Platte und übersteht Neustarts und Abmelden.
+/// Fortschritt, Status, „Fertig, weg“ und „In den Vault“. Der Schlüssel eines Eintrags ist Aktion
+/// und Ziel (`/aktion/lesen/doc/fortschritt:<id>`), damit nur der letzte Stand rausgeht. Liegt als
+/// eine JSON-Datei auf der Platte und übersteht Neustarts und Abmelden.
 public struct ReadingOutbox: Sendable {
     public struct Entry: Codable, Equatable, Identifiable, Sendable {
-        /// Schlüssel: `cid` der Markierung oder `<aktion>:<id>`.
+        /// Schlüssel: `<aktion>:<id>`.
         public let id: String
         public let action: String
         public var fields: [String: String]
-        /// „Markierung: Warum der Stapel wächst“
+        /// „Status: Warum der Stapel wächst“
         public let label: String
         /// Ohne Meldung beim Nachsenden (Fortschritt).
         public let quiet: Bool
-        /// Dokument, zu dem der Eintrag gehört (wartende Markierungen zeigen).
+        /// Dokument, zu dem der Eintrag gehört.
         public let docID: String
         public let created: Date
         /// Fassung: Nach dem Senden fällt der Eintrag nur weg, wenn noch genau diese Fassung liegt.
@@ -37,9 +36,6 @@ public struct ReadingOutbox: Sendable {
             self.error = error
             self.failedAt = failedAt
         }
-
-        /// Wartende neue Markierung.
-        public var isNewHighlight: Bool { action == ReadingAction.markNew }
     }
 
     public let file: URL
@@ -55,8 +51,14 @@ public struct ReadingOutbox: Sendable {
         return ReadingOutbox(file: base.appending(path: "Puffer", directoryHint: .isDirectory).appending(path: "lesen.json"))
     }
 
-    /// Alle Einträge, ältester zuerst.
+    /// Alle Einträge zum Senden, ältester zuerst. Markierungen aus älteren Versionen kennt der Server
+    /// nicht mehr: Sie bleiben in der Datei liegen, gehen aber nicht raus.
     public func all() -> [Entry] {
+        stored().filter { !$0.action.hasPrefix("/aktion/lesen/markierung/") }
+    }
+
+    /// Alles in der Datei; nur damit neu schreiben, sonst gingen die liegen gebliebenen verloren.
+    private func stored() -> [Entry] {
         guard let data = try? Data(contentsOf: file),
               let entries = try? JSONDecoder().decode([Entry].self, from: data)
         else { return [] }
@@ -65,18 +67,18 @@ public struct ReadingOutbox: Sendable {
 
     /// Legt ab oder ersetzt den Eintrag mit demselben Schlüssel.
     public func put(_ entry: Entry) throws {
-        var entries = all().filter { $0.id != entry.id }
+        var entries = stored().filter { $0.id != entry.id }
         entries.append(entry)
         try write(entries)
     }
 
     public func remove(_ id: String) {
-        try? write(all().filter { $0.id != id })
+        try? write(stored().filter { $0.id != id })
     }
 
     /// Nach dem Senden: entfernt bzw. ersetzt nur, wenn noch genau die gesendete Fassung liegt.
     public func settle(_ entry: Entry, replacement: Entry? = nil) {
-        var entries = all()
+        var entries = stored()
         guard let index = entries.firstIndex(where: { $0.id == entry.id }), entries[index].rev == entry.rev else { return }
         if let replacement { entries[index] = replacement } else { entries.remove(at: index) }
         try? write(entries)
@@ -90,41 +92,19 @@ public struct ReadingOutbox: Sendable {
 
 /// Aktionen der Leseansicht (`/aktion/lesen/…`).
 public enum ReadingAction {
-    public static let markNew = "/aktion/lesen/markierung/neu"
-    public static let note = "/aktion/lesen/markierung/notiz"
-    public static let markDelete = "/aktion/lesen/markierung/loeschen"
-    public static let markInbox = "/aktion/lesen/markierung/inbox"
     public static let progress = "/aktion/lesen/doc/fortschritt"
     public static let status = "/aktion/lesen/doc/status"
     public static let finish = "/aktion/lesen/doc/fertig"
     public static let vault = "/aktion/lesen/doc/vault"
-    public static let link = "/aktion/lesen/verbinden"
     public static let sort = "/aktion/lesen/sortieren"
     public static let file = "/aktion/lesen/ablegen"
     public static let save = "/aktion/lesen/speichern"
     public static let pdf = "/aktion/lesen/pdf"
-    public static let review = "/aktion/lesen/wiedersehen"
-    public static let reviewLink = "/aktion/lesen/wiedersehen/verbindung"
-    /// `id`: die letzte Entscheidung im Wiedersehen zurücknehmen (Box, Fälligkeit, Zustand merkt der Server).
-    public static let reviewUndo = "/aktion/lesen/wiedersehen/zurueck"
-    public static let episodeNew = "/aktion/lesen/folge/neu"
-    public static let episodeResume = "/aktion/lesen/folge/fortsetzen"
-    public static let episodeSpeak = "/aktion/lesen/folge/sprechen"
-    public static let episodeIngest = "/aktion/lesen/folge/ingest"
-    public static let episodeDelete = "/aktion/lesen/folge/loeschen"
-    /// `id`: Einmal-Link aufs gesprochene Transkript (`url`, `expiresAt`, `minutes`).
-    public static let episodeShare = "/aktion/lesen/folge/teilen"
-    /// `id`, `gehoert` (`1` gehört, `0` doch nicht), mit Rückgängig.
-    public static let episodeHeard = "/aktion/lesen/folge/gehoert"
-    /// `id`, `stelle` und `dauer` in Sekunden (der Player, still); kurz vor Schluss gehört.
-    public static let episodeSpot = "/aktion/lesen/folge/stelle"
     /// Ingest für alle gelesenen Texte unter „Weiter → Entscheiden“ ohne Entwurf.
     public static let draftAllRead = "/aktion/lesen/weiter/entwerfen"
 
     /// Aktionen, die ohne Netz in den Puffer gehen, mit ihrem Namen (`BUFFERED` in lesen-doc.js).
     public static let buffered: [String: String] = [
-        markNew: "Markierung",
-        note: "Notiz",
         progress: "Lesefortschritt",
         status: "Status",
         finish: "Fertig, weg",
@@ -162,11 +142,11 @@ public final class ReadingBuffer {
 
     // MARK: Ablegen
 
-    /// Legt eine Aktion ab; neue Markierungen unter ihrer `cid`, alles andere unter Aktion und
-    /// Ziel. `false`, wenn das Gerät nichts speichern kann. Mit Netz geht sie gleich raus.
+    /// Legt eine Aktion unter Aktion und Ziel ab. `false`, wenn das Gerät nichts speichern kann.
+    /// Mit Netz geht sie gleich raus.
     @discardableResult
     public func queue(_ action: String, fields: [String: String], docID: String, title: String, quiet: Bool = false) -> Bool {
-        let key = action == ReadingAction.markNew ? (fields["cid"] ?? UUID().uuidString.lowercased()) : "\(action):\(fields["id"] ?? "")"
+        let key = "\(action):\(fields["id"] ?? "")"
         let name = ReadingAction.buffered[action] ?? "Eintrag"
         let entry = ReadingOutbox.Entry(id: key, action: action, fields: fields, label: "\(name): \(title)", quiet: quiet, docID: docID, created: context.now())
         do {
@@ -179,25 +159,24 @@ public final class ReadingBuffer {
         return true
     }
 
-    /// Ändert die Felder eines wartenden Eintrags (Notiz an einer wartenden Markierung).
-    @discardableResult
-    func update(_ id: String, change: (inout [String: String]) -> Void) -> Bool {
-        guard var entry = outbox.all().first(where: { $0.id == id }) else { return false }
-        change(&entry.fields)
-        entry.rev = UUID().uuidString
-        entry.error = nil
-        do {
-            try outbox.put(entry)
-        } catch {
-            return false
+    /// Übernimmt Lesefortschritt, den der frühere Player ohne Netz in `player.pending` liegen ließ.
+    /// Was hier schon wartet, ist neuer und bleibt; Markierungen bleiben dort unberührt liegen.
+    public func adoptPlayerProgress(from defaults: UserDefaults) {
+        let key = "player.pending"
+        guard let data = defaults.data(forKey: key),
+              var pending = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let items = pending["progress"] as? [[String: Any]], !items.isEmpty
+        else { return }
+        for item in items {
+            guard let id = item["id"] as? String, let progress = item["progress"] as? Double,
+                  !entries.contains(where: { $0.id == "\(ReadingAction.progress):\(id)" })
+            else { continue }
+            let fields = ["id": id, "fortschritt": ReaderStore.decimal(progress), "anker": String(item["anchor"] as? Int ?? 0)]
+            // Nicht gespeichert: alles liegen lassen, beim nächsten Start noch einmal.
+            guard queue(ReadingAction.progress, fields: fields, docID: id, title: "", quiet: true) else { return }
         }
-        entries = outbox.all()
-        return true
-    }
-
-    /// Wartende neue Markierungen eines Dokuments (ohne Ablehnung).
-    public func pendingHighlights(docID: String) -> [ReadingOutbox.Entry] {
-        entries.filter { $0.isNewHighlight && $0.docID == docID && $0.error == nil }
+        pending["progress"] = [Any]()
+        defaults.set(try? JSONSerialization.data(withJSONObject: pending), forKey: key)
     }
 
     public var waitingCount: Int { entries.filter { $0.error == nil }.count }

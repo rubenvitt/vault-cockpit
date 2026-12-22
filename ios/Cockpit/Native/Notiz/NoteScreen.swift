@@ -2,12 +2,10 @@ import CockpitShared
 import SwiftUI
 import UIKit
 
-/// Ziel auf dem Stapel aus einer Notiz: andere Notiz (Wikilink, Backlink, Ähnlich), ihr Graph
-/// oder die Leseansicht an einer Markierung (Belege).
+/// Ziel auf dem Stapel aus einer Notiz: andere Notiz (Wikilink, Backlink, Ähnlich) oder ihr Graph.
 enum NoteScreenDestination: Hashable {
     case note(path: String, anchor: String?)
     case graph(path: String)
-    case reader(id: String, anchor: ReaderAnchor?)
 }
 
 /// Sprungwunsch zu einer Überschrift; jede Anfrage einmal (`serial`).
@@ -18,7 +16,7 @@ struct NoteScreenScroll: Equatable {
 
 /// Notiz nativ (`/notiz?pfad=…` im Web): Kopf mit Graph und Obsidian, Tags, Kopf einer Synthese,
 /// Frontmatter, der Text als Blöcke (Checkboxen zum Abhaken, Callouts, Tabellen, Bilder mit dem
-/// Geräte-Token), Belege aus dem Lesestapel, Verwandte und mit Schreibrecht das Verarbeiten
+/// Geräte-Token), Verwandte und mit Schreibrecht das Verarbeiten
 /// (Vorschläge, Ablegen, Tags, Anhängen).
 ///
 /// Zeigt sofort den gespeicherten Stand und lädt dann neu. Wikilinks öffnen die nächste Notiz auf
@@ -142,15 +140,6 @@ struct NoteScreen: View {
                     if model.inInbox, model.can.write {
                         panel(store, model)
                     }
-                    if let evidence = model.evidence, !evidence.isEmpty {
-                        NoteScreenEvidence(
-                            items: evidence,
-                            canWrite: model.can.write,
-                            isBusy: { store.isBusy(.evidence($0)) },
-                            open: { openEvidence($0) },
-                            attach: { item in Task { await store.attachEvidence(item) } }
-                        )
-                    }
                     NoteScreenRelated(related: model.related) { path in
                         open(.note(path: path, anchor: nil))
                     }
@@ -159,7 +148,6 @@ struct NoteScreen: View {
                     }
                 }
                 .padding(16)
-                .animation(reduceMotion ? nil : .snappy, value: model.evidence?.map(\.id))
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await store.refresh() }
@@ -265,19 +253,6 @@ struct NoteScreen: View {
         }
     }
 
-    private func openEvidence(_ item: EvidenceSuggestion) {
-        guard let route = item.route else {
-            if let href = item.href { session.context.openPath(href) }
-            return
-        }
-        session.toasts.signal(.selection)
-        if case .reader(let id, let highlight, let resume) = route {
-            next = .reader(id: id, anchor: ReaderAnchor(highlight: highlight, resume: resume))
-        } else {
-            session.context.openPath(item.href ?? "")
-        }
-    }
-
     private func scroll(to anchor: String) {
         scrollRequest = NoteScreenScroll(anchor: anchor, serial: (scrollRequest?.serial ?? 0) + 1)
     }
@@ -346,8 +321,6 @@ struct NoteScreen: View {
             NoteScreen(path: path, anchor: anchor)
         case .graph(let path):
             GraphScreen(path: path)
-        case .reader(let id, let anchor):
-            ReaderScreen(docID: id, anchor: anchor)
         }
     }
 }

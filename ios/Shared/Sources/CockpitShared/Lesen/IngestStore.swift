@@ -7,7 +7,7 @@ import Observation
 /// Stapel und Leseansicht fragen hier nach dem Stand eines Textes (`status(of:fallback:loadedAt:)`):
 /// Was diese Sitzung selbst angestoßen hat (Entwerfen, Übernehmen, Verwerfen), gilt sofort; sonst
 /// die Übersicht, wenn sie neuer ist als die Liste des Bildschirms. Solange ein Entwurf entsteht
-/// und ein Bildschirm zuschaut (`startPolling`), fragt der Store alle 3 s nach, wie bei den Folgen.
+/// und ein Bildschirm zuschaut (`startPolling`), fragt der Store alle 3 s nach.
 @MainActor
 @Observable
 public final class IngestStore {

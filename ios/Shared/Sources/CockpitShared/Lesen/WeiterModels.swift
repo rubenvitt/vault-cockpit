@@ -2,7 +2,7 @@ import Foundation
 
 /// „Weiter“ (`GET /api/lesen/weiter`, src/lesen/weiter.js): wo jeder Text im Ablauf steht und was
 /// als Nächstes geht. Oben `next` (der eine Schritt), darunter die Stufen in fester Reihenfolge
-/// (Prüfen · Anhören · Entscheiden · Fehler · Weiterlesen · Läuft), dazu Zahlen für Eingang und
+/// (Prüfen · Entscheiden · Fehler · Weiterlesen · Läuft), dazu Zahlen für Eingang und
 /// ungelesenen Stapel. Unbekannte Stufen oder Felder brechen nichts.
 public struct WeiterModel: Decodable, Equatable, Sendable {
     public let next: WeiterNext
@@ -16,10 +16,8 @@ public struct WeiterModel: Decodable, Equatable, Sendable {
     public let draftable: Int
     /// „Nur in den Vault“ geht (Lesestapel-Notizen angebunden).
     public let vault: Bool
-    /// Folgen sind eingerichtet.
-    public let episodes: Bool
 
-    enum CodingKeys: String, CodingKey { case next, counts, stages, ingestAvailable, plantAvailable, draftable, vault, episodes }
+    enum CodingKeys: String, CodingKey { case next, counts, stages, ingestAvailable, plantAvailable, draftable, vault }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -30,7 +28,6 @@ public struct WeiterModel: Decodable, Equatable, Sendable {
         plantAvailable = try c.decodeIfPresent(Bool.self, forKey: .plantAvailable) ?? false
         draftable = try c.decodeIfPresent(Int.self, forKey: .draftable) ?? 0
         vault = try c.decodeIfPresent(Bool.self, forKey: .vault) ?? false
-        episodes = try c.decodeIfPresent(Bool.self, forKey: .episodes) ?? false
     }
 
     /// Stufen mit Einträgen, in der Reihenfolge des Servers.
@@ -45,10 +42,10 @@ public struct WeiterModel: Decodable, Equatable, Sendable {
     }
 }
 
-/// „Als Nächstes“: Satz und Knopf. `href` ist ein Web-Pfad (`/lesen/folgen#hoeren`, `#entscheiden`),
+/// „Als Nächstes“: Satz und Knopf. `href` ist ein Web-Pfad (`/lesen/eingang`, `#entscheiden`),
 /// `action` eine Aktion („Alle entwerfen lassen“); ohne beides ist alles erledigt.
 public struct WeiterNext: Decodable, Equatable, Sendable {
-    /// `pruefen`, `anhoeren`, `entscheiden`, `fehler`, `weiterlesen`, `eingang`, `stapel`, `laeuft`, nil.
+    /// `pruefen`, `entscheiden`, `fehler`, `weiterlesen`, `eingang`, `stapel`, `laeuft`, nil.
     public let stage: String?
     public let text: String
     public let href: String?
@@ -104,15 +101,15 @@ public struct WeiterStage: Decodable, Equatable, Identifiable, Sendable {
         key = try c.decode(String.self, forKey: .key)
         label = try c.decodeIfPresent(String.self, forKey: .label) ?? key
         hint = try c.decodeIfPresent(String.self, forKey: .hint) ?? ""
-        items = try c.decodeIfPresent([WeiterItem].self, forKey: .items) ?? []
+        // Ältere Server und gespeicherte Stände haben hier noch Folgen statt Texte.
+        items = key == "anhoeren" ? [] : try c.decodeIfPresent([WeiterItem].self, forKey: .items) ?? []
     }
 }
 
-/// Ein Eintrag: ein Text (`doc`) oder, unter „Anhören“, eine Folge (`episode`) mit ihren Texten.
+/// Ein Eintrag: ein Text (`doc`) mit seinem Stand im Ablauf.
 public struct WeiterItem: Decodable, Equatable, Identifiable, Sendable {
     public let stage: String
-    /// Der Text (alle Stufen außer „Anhören“).
-    public let doc: ReadingDoc?
+    public let doc: ReadingDoc
     /// Restzeit in Minuten (nur „Weiterlesen“).
     public let remaining: Int?
     public let read: WeiterRead?
@@ -121,40 +118,28 @@ public struct WeiterItem: Decodable, Equatable, Identifiable, Sendable {
     public let state: String?
     /// Gelesen/Gehört · Entwurf · Im Wiki · Eingepflanzt.
     public let track: [WeiterStep]
-    /// Die Folge (nur „Anhören“).
-    public let episode: WeiterEpisode?
-    /// Texte der Folge (nur „Anhören“).
-    public let docs: [WeiterEpisodeDoc]
 
-    public var id: String { episode.map { "folge:\($0.id)" } ?? doc?.id ?? stage }
-    public var title: String { episode?.title ?? doc?.title ?? doc?.url ?? "Ohne Titel" }
+    public var id: String { doc.id }
+    public var title: String { doc.title ?? doc.url }
 
-    enum CodingKeys: String, CodingKey { case stage, remaining, read, ingest, state, track, episode, docs }
+    enum CodingKeys: String, CodingKey { case stage, remaining, read, ingest, state, track }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         stage = try c.decode(String.self, forKey: .stage)
-        episode = try c.decodeIfPresent(WeiterEpisode.self, forKey: .episode)
-        doc = episode == nil ? try ReadingDoc(from: decoder) : nil
+        doc = try ReadingDoc(from: decoder)
         remaining = try c.decodeIfPresent(Int.self, forKey: .remaining)
         read = try c.decodeIfPresent(WeiterRead.self, forKey: .read)
         ingest = try c.decodeIfPresent(WeiterIngest.self, forKey: .ingest)
         state = try c.decodeIfPresent(String.self, forKey: .state)
         track = try c.decodeIfPresent([WeiterStep].self, forKey: .track) ?? []
-        docs = try c.decodeIfPresent([WeiterEpisodeDoc].self, forKey: .docs) ?? []
     }
 
     /// Die Spur meldet einen Fehler beim Einpflanzen (dann „Erneut einpflanzen“ statt „Erneut entwerfen“).
     public var isPlantFailure: Bool { ingest?.plant?.status == "fehler" }
 
-    /// Meta wie im Web: „Blatt · 12 Min. · gehört am 24. Okt. in „Podcast: …““.
+    /// Meta wie im Web: „Blatt · 12 Min. · gelesen am 24. Okt.“.
     public func meta(timeZone: TimeZone = .current, now: Date = .now) -> String {
-        if let episode {
-            var parts: [String?] = [episode.kindLabel, episode.durationLabel]
-            if let position = episode.position, position > 0 { parts.append("angefangen, bei \(Episode.clock(position))") }
-            return CockpitFormat.meta(parts)
-        }
-        guard let doc else { return "" }
         let minutes: String? = if stage == "weiterlesen", let remaining {
             "noch \(remaining) Min."
         } else if doc.readingMinutes > 0 {
@@ -184,28 +169,17 @@ public struct WeiterItem: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// Wie der Text gelesen wurde: `gehoert` (mit Folge, falls bekannt) oder `gelesen`.
+/// Wie der Text gelesen wurde: `gelesen` oder, aus der Zeit der Folgen, `gehoert`.
 public struct WeiterRead: Decodable, Equatable, Sendable {
-    public struct EpisodeRef: Decodable, Equatable, Sendable {
-        public let id: String
-        public let title: String
-    }
-
     public let how: String
     public let at: String?
-    public let episode: EpisodeRef?
 
     public var isHeard: Bool { how == "gehoert" }
 
-    /// „gehört am 24. Okt. in „Podcast: …““, „gelesen am 25. Okt.“ oder „zu Ende gelesen“.
+    /// „gehört am 24. Okt.“, „gelesen am 25. Okt.“ oder „zu Ende gelesen“.
     public func label(timeZone: TimeZone = .current) -> String {
         let day = at.flatMap { WeiterFormat.day($0, timeZone: timeZone) }
-        if isHeard {
-            var text = "gehört"
-            if let day { text += " am \(day)" }
-            if let episode { text += " in „\(episode.title)“" }
-            return text
-        }
+        if isHeard { return day.map { "gehört am \($0)" } ?? "gehört" }
         return day.map { "gelesen am \($0)" } ?? "zu Ende gelesen"
     }
 }
@@ -229,45 +203,6 @@ public struct WeiterStep: Decodable, Equatable, Identifiable, Sendable {
     public let state: String
 
     public var id: String { key }
-}
-
-/// Ungehörte Folge unter „Anhören“.
-public struct WeiterEpisode: Decodable, Equatable, Sendable {
-    public let id: String
-    public let kind: String
-    public let kindLabel: String
-    public let title: String
-    /// Länge der MP3 in Sekunden.
-    public let seconds: Int?
-    /// Gemeldete Stelle in Sekunden („angefangen“).
-    public let position: Int?
-    /// Größe der MP3 (der Player erkennt daran eine erneuerte Datei im Cache).
-    public let bytes: Int?
-
-    enum CodingKeys: String, CodingKey { case id, kind, kindLabel, title, seconds, position, bytes }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
-        kindLabel = try c.decodeIfPresent(String.self, forKey: .kindLabel) ?? kind
-        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
-        seconds = try c.decodeIfPresent(Int.self, forKey: .seconds)
-        position = try c.decodeIfPresent(Int.self, forKey: .position)
-        bytes = try c.decodeIfPresent(Int.self, forKey: .bytes)
-    }
-
-    public var durationLabel: String? { seconds.map(Episode.clock) }
-    public var isStarted: Bool { (position ?? 0) > 0 }
-}
-
-/// Text einer ungehörten Folge (Titel zum Antippen).
-public struct WeiterEpisodeDoc: Decodable, Equatable, Identifiable, Sendable {
-    public let id: String
-    public let title: String?
-    public let url: String
-
-    public var label: String { title ?? url }
 }
 
 enum WeiterFormat {

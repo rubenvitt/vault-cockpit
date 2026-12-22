@@ -290,7 +290,7 @@ struct IngestReview: View {
                     .font(.subheadline)
                     .foregroundStyle(Theme.danger)
                     .fixedSize(horizontal: false, vertical: true)
-                FolgenActions {
+                LesenActions {
                     if doc.available {
                         Button {
                             Task { await store.draft(force: true) }
@@ -490,7 +490,7 @@ struct IngestReview: View {
 
     private func readText() {
         toasts.signal(.selection)
-        model.libraryPath.append(.reader(id: docID, highlight: nil, resume: false))
+        model.libraryPath.append(.reader(id: docID, resume: false))
     }
 
     private func openNote(_ path: String, anchor: String? = nil) {

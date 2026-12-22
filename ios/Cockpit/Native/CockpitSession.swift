@@ -13,7 +13,7 @@ final class CockpitSession {
     let context: CockpitContext
     /// Schnelleingabe, gestörte Dienste und Zeitzone; ohne Tagesbogen auch Aufgaben und Termine von heute.
     let week: WeekStore
-    /// Puffer der Leseansicht (Markierungen, Fortschritt, Entscheidungen ohne Netz), einer je Anmeldung.
+    /// Puffer der Leseansicht (Fortschritt, Entscheidungen ohne Netz), einer je Anmeldung.
     let reading: ReadingBuffer
     /// Eingang und „Hinzufügen“, Stapel: bleiben beim Wechsel der Bereiche stehen.
     let inbox: InboxStore

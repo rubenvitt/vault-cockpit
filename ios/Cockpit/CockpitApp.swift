@@ -23,11 +23,10 @@ struct CockpitApp: App {
                 }
             }
             // Geteiltes, das die Share Extension ohne Netz gepuffert hat, beim Start, im Vordergrund und nach dem Login nachsenden;
-            // ebenso die Puffer von „Unterwegs hören“ und der Schnelleingabe.
+            // ebenso die Puffer der Leseansicht und der Schnelleingabe.
             .task(id: scenePhase == .active && model.phase == .loggedIn) {
                 if scenePhase == .active, model.phase == .loggedIn {
                     await model.sendPendingShares()
-                    await model.sendPendingListening()
                     await model.cockpit?.foreground()
                 }
             }
@@ -41,8 +40,6 @@ struct CockpitApp: App {
                 if phase == .background { WidgetCenter.shared.reloadAllTimelines() }
             }
             .onOpenURL { model.open(incoming: $0) }
-            // Der große Player; geschlossen spielt er weiter, als Zubehör der Tableiste (`NowPlayingAccessory`).
-            .sheet(isPresented: $model.showsPlayer) { NowPlayingSheet(model: model) }
         }
     }
 }

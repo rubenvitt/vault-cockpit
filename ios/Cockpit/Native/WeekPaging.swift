@@ -1,20 +1,6 @@
 import CockpitShared
 import SwiftUI
 
-/// Seitlich wischen blättert; senkrecht bleibt Scrollen. `next`: nach links gewischt.
-@MainActor
-enum WeekSwipe {
-    static func gesture(enabled: Bool, previous: @escaping () -> Void, next: @escaping () -> Void) -> some Gesture {
-        DragGesture(minimumDistance: 30)
-            .onEnded { value in
-                let dx = value.translation.width
-                let dy = value.translation.height
-                guard enabled, abs(dx) > 80, abs(dx) > abs(dy) * 2 else { return }
-                if dx < 0 { next() } else { previous() }
-            }
-    }
-}
-
 /// „Stand von …“, solange der gezeigte Stand aus dem Zwischenspeicher kommt (ohne Netz wie das
 /// Banner im Web „Offline, Stand von ….“); darunter ein Fehler beim Neuladen.
 struct LoadStatusView: View {

@@ -10,13 +10,10 @@ struct MicButton: View {
     /// Erst beim Tippen, weil der Entwurf dann angelegt wird.
     var draft: () -> String? = { nil }
 
-    @Environment(AppModel.self) private var model
-
     private var isOn: Bool { dictation.isRecording(block: block) }
 
     var body: some View {
         Button {
-            if !isOn, model.nowPlaying?.isPlaying == true { model.nowPlaying?.toggle() }
             Task { await dictation.toggle(draftID: isOn ? nil : draft(), blockID: block) }
         } label: {
             Group {

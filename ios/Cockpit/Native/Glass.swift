@@ -7,7 +7,7 @@ import UIKit
 extension Theme {
     /// Radius der Karten im Kartenstapel und großer Flächen.
     static let deckRadius: CGFloat = 30
-    /// Radius schwebender Tafeln (Auswahl, „Gelesen“, Darstellung).
+    /// Radius schwebender Tafeln („Gelesen“, Darstellung).
     static let panelRadius: CGFloat = 24
     /// Fläche in einer Karte (Vorschlag, Themen).
     static let wash = Color(light: 0xF4F0E9, dark: 0x262320)
@@ -15,8 +15,6 @@ extension Theme {
     static let stack = Color(light: 0x2F6F4E, dark: 0x4ADE80)
     /// „In den Vault“.
     static let vault = Color(light: 0x3B5B92, dark: 0x93B4EE)
-    /// Hinterlegung einer Markierung im Text.
-    static let mark = Color(light: 0xFBDDB5, dark: 0x6B4216)
 }
 
 /// Federn für die kleinen Bewegungen; mit „Bewegung reduzieren“ ein kurzes Überblenden.

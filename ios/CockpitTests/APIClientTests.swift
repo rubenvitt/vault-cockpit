@@ -75,89 +75,13 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(seen[0].request.value(forHTTPHeaderField: "Authorization"), "Bearer vct_geheim")
     }
 
-    func testQueueAndText() async throws {
-        respond(#"{"ok":true,"zeit":30,"items":[{"id":"d1","title":"Vom Lesen","url":"https://blatt.test/a","site":null,"kind":"artikel","minutes":5,"remaining":3,"progress":0.4}]}"#)
-        let queue = try await client.queue(minutes: 30)
-        XCTAssertEqual(seen[0].request.url?.absoluteString, "https://vault.test/api/app/stapel?zeit=30")
-        XCTAssertEqual(queue.minutes, 30)
-        XCTAssertEqual(queue.items.first?.remaining, 3)
-        XCTAssertNil(queue.items.first?.site)
-        XCTAssertNil(queue.voice, "ohne `stimme`: Gerätestimme")
-
-        respond(#"{"ok":true,"id":"d1","title":"Vom Lesen","text":"Eins. Zwei.","sentences":[[0,5],[6,11]],"progress":0.5,"anchor":6}"#)
-        let text = try await client.text(id: "d 1")
-        XCTAssertEqual(seen[0].request.url?.absoluteString, "https://vault.test/api/app/text?id=d%201")
-        XCTAssertEqual(text.sentences, [[0, 5], [6, 11]])
-        XCTAssertEqual(text.anchor, 6)
-    }
-
-    func testAudioReturnsBytesOrServerMessage() async throws {
-        respond("ID3-mp3")
-        let data = try await client.audio(id: "d 1", start: 6, end: 11)
-        XCTAssertEqual(String(decoding: data, as: UTF8.self), "ID3-mp3")
-        XCTAssertEqual(seen[0].request.url?.absoluteString, "https://vault.test/api/app/audio?id=d%201&von=6&bis=11")
-        XCTAssertEqual(seen[0].request.value(forHTTPHeaderField: "Authorization"), "Bearer vct_geheim")
-
-        respond(#"{"error":"bad_request","status":502,"message":"ElevenLabs: Kontingent aufgebraucht"}"#, status: 502)
-        do {
-            _ = try await client.audio(id: "d1", start: 0, end: 5)
-            XCTFail("sollte werfen")
-        } catch let error as APIError {
-            XCTAssertEqual(error.status, 502)
-            XCTAssertEqual(error.message, "ElevenLabs: Kontingent aufgebraucht")
-        }
-
-        respond(#"{"ok":true,"zeit":15,"stimme":"ElevenLabs","items":[]}"#)
-        let queue = try await client.queue()
-        XCTAssertEqual(queue.voice, "ElevenLabs")
-    }
-
-    func testDownloadEpisodeReplacesFileOrThrowsServerMessage() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let target = folder.appending(path: "Folgen/f1.mp3")
-        respond("ID3-alt")
-        try await client.downloadEpisode(id: "f 1", to: target)
-        respond("ID3-folge")
-        try await client.downloadEpisode(id: "f 1", to: target)
-        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "ID3-folge", "ersetzt die alte Datei")
-        XCTAssertEqual(seen[0].request.url?.absoluteString, "https://vault.test/api/app/folge?id=f%201")
-        XCTAssertEqual(seen[0].request.value(forHTTPHeaderField: "Authorization"), "Bearer vct_geheim")
-
-        respond(#"{"error":"not_found","status":404,"message":"Diese Folge gibt es nicht oder sie ist noch nicht fertig"}"#, status: 404)
-        do {
-            try await client.downloadEpisode(id: "weg", to: folder.appending(path: "weg.mp3"))
-            XCTFail("sollte werfen")
-        } catch let error as APIError {
-            XCTAssertEqual(error.status, 404)
-            XCTAssertEqual(error.message, "Diese Folge gibt es nicht oder sie ist noch nicht fertig")
-        }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "weg.mp3").path))
-    }
-
-    func testWritesSendJSON() async throws {
-        respond(#"{"ok":true,"progress":0.42}"#)
-        let progress = try await client.saveProgress(id: "d1", progress: 0.42, anchor: 1234)
-        XCTAssertEqual(progress, 0.42)
-        XCTAssertEqual(seen[0].request.httpMethod, "POST")
-        XCTAssertEqual(seen[0].request.url?.path(), "/api/app/fortschritt")
-        XCTAssertEqual(seen[0].request.value(forHTTPHeaderField: "Content-Type"), "application/json")
-        XCTAssertEqual(seen[0].body["id"] as? String, "d1")
-        XCTAssertEqual(seen[0].body["fortschritt"] as? Double, 0.42)
-        XCTAssertEqual(seen[0].body["anker"] as? Int, 1234)
-
-        respond(#"{"ok":true,"id":"app-1","duplicate":false,"message":"Markiert."}"#, status: 201)
-        let mark = try await client.addHighlight(NewHighlight(id: "d1", quote: "Zwei.", start: 6, cid: "app-1"))
-        XCTAssertEqual(mark.id, "app-1")
-        XCTAssertFalse(mark.duplicate)
-        XCTAssertEqual(seen[0].request.url?.path(), "/api/app/markierung")
-        XCTAssertEqual(seen[0].body["quote"] as? String, "Zwei.")
-        XCTAssertNil(seen[0].body["prefix"], "leere Felder fehlen statt null")
-
+    func testSaveToReadingListSendsJSON() async throws {
         respond(#"{"ok":true,"id":"d2","title":null,"url":"https://blatt.test/b","kind":"artikel","duplicate":false,"message":"Im Lesestapel: blatt.test"}"#, status: 201)
         let saved = try await client.saveToReadingList(url: URL(string: "https://blatt.test/b")!)
         XCTAssertEqual(saved.message, "Im Lesestapel: blatt.test")
+        XCTAssertEqual(seen[0].request.httpMethod, "POST")
         XCTAssertEqual(seen[0].request.url?.path(), "/lesestapel/speichern")
+        XCTAssertEqual(seen[0].request.value(forHTTPHeaderField: "Content-Type"), "application/json")
         XCTAssertEqual(seen[0].request.value(forHTTPHeaderField: "Authorization"), "Bearer vct_geheim")
         XCTAssertEqual(seen[0].body["url"] as? String, "https://blatt.test/b")
     }

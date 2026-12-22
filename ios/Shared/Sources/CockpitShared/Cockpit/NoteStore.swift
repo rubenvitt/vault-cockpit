@@ -13,12 +13,10 @@ public enum NoteOperation: Hashable, Sendable {
     case link(String)
     /// Als Aufgaben nach Zunder.
     case tasks
-    /// Beleg (Markierungs-ID) anhängen oder entfernen.
-    case evidence(String)
 }
 
 /// Notizseite: Text als Baum, Verwandte, Vorschläge und alle Aktionen der Seite (Abhaken mit
-/// Rückgängig, Ablegen, Tags, Anhängen, Verlinken, Aufgaben nach Zunder, Belege).
+/// Rückgängig, Ablegen, Tags, Anhängen, Verlinken, Aufgaben nach Zunder).
 ///
 /// Abhaken ändert die Ansicht sofort und nimmt die Änderung zurück, wenn der Server ablehnt
 /// (steht die Checkbox nicht mehr dort, lädt die Notiz neu). Ablegen wechselt auf den neuen Pfad
@@ -179,7 +177,7 @@ public final class NoteStore {
         return await file(to: archive)
     }
 
-    /// Spielt ein Rückgängig ab (Ablegen, Beleg) und folgt einem neuen Pfad.
+    /// Spielt ein Rückgängig ab (Ablegen) und folgt einem neuen Pfad.
     @discardableResult
     public func replay(_ undo: UndoAction) async -> Bool {
         guard let response = await runner.run(undo.action, undo.fields, as: NoteActionResponse.self, undo: nil) else { return false }
@@ -273,33 +271,6 @@ public final class NoteStore {
         defer { busy.remove(.tasks) }
         guard await runner.run(NoteAction.tasks, ["pfad": path], as: NoteActionResponse.self, undo: nil) != nil else { return false }
         context.toasts.signal(.success)
-        await refresh()
-        return true
-    }
-
-    /// „Als Beleg anhängen“ (mit Rückgängig, das ihn wieder entfernt).
-    @discardableResult
-    public func attachEvidence(_ evidence: EvidenceSuggestion) async -> Bool {
-        let operation = NoteOperation.evidence(evidence.id)
-        guard canWrite, !busy.contains(operation) else { return false }
-        busy.insert(operation)
-        defer { busy.remove(operation) }
-        guard await runner.run(NoteAction.evidence, ["pfad": path, "markierung": evidence.id], as: NoteActionResponse.self, undo: { [weak self] undo in
-            Task { await self?.replay(undo) }
-        }) != nil else { return false }
-        context.toasts.signal(.success)
-        await refresh()
-        return true
-    }
-
-    /// Beleg wieder entfernen.
-    @discardableResult
-    public func detachEvidence(id: String) async -> Bool {
-        let operation = NoteOperation.evidence(id)
-        guard canWrite, !busy.contains(operation) else { return false }
-        busy.insert(operation)
-        defer { busy.remove(operation) }
-        guard await runner.run(NoteAction.evidenceRemove, ["pfad": path, "markierung": id], as: NoteActionResponse.self, undo: nil) != nil else { return false }
         await refresh()
         return true
     }

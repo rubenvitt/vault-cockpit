@@ -2,7 +2,7 @@ import CockpitShared
 import SwiftUI
 
 /// Rahmen nach dem Login: die Reiter Heute und Lesen. Die Tableiste ist Liquid Glass und zieht sich beim
-/// Scrollen zusammen; läuft etwas, steht der Player als Zubehör darüber (`NowPlayingAccessory`).
+/// Scrollen zusammen.
 /// Notiz, Graph, Suche, Zustand und die Einstellungen kommen als Blatt mit eigenem Stapel
 /// (`AppModel.pageSheet`), „Hinzufügen“ als Blatt über allen Reitern. App und Sitzung stehen im
 /// Environment (`@Environment(AppModel.self)`, `@Environment(CockpitSession.self)`).
@@ -21,9 +21,6 @@ struct MainView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory(isEnabled: model.nowPlaying != nil) {
-            NowPlayingAccessory(model: model)
-        }
         .tint(Theme.accent)
         .sensoryFeedback(.selection, trigger: model.tab)
         // Haptik der Stores (Abhaken, Fehler, Auswahl), wie `{type: 'haptik'}` im Web.
@@ -130,7 +127,7 @@ struct RootToolbar: ToolbarContent {
 // MARK: Ziele des Lesens
 
 extension View {
-    /// Ziele auf dem Stapel des Reiters „Lesen“ (Leseansicht, Neue Folge, Prüfansicht und Bereiche,
+    /// Ziele auf dem Stapel des Reiters „Lesen“ (Leseansicht, Prüfansicht und Bereiche,
     /// die jemand als Link auf den Stapel legt).
     @MainActor
     func readingDestinations(model: AppModel, session: CockpitSession) -> some View {
@@ -141,9 +138,7 @@ extension View {
 }
 
 /// Bildschirm zu einem Ziel des Lesens. Bereiche kommen nur hierher, wenn jemand sie als Link auf
-/// den Stapel legt; `AppModel.open(reading:)` wählt sie sonst als Bereich. Den Filter
-/// von „Markiert“ (`AppModel.highlightQuery`) und das Zeitfenster der neuen Folge
-/// (`AppModel.newEpisodeZeit`) hält die App (`@Environment(AppModel.self)`).
+/// den Stapel legt; `AppModel.open(reading:)` wählt sie sonst als Bereich.
 @MainActor
 struct ReadingDestination: View {
     let route: ReadingRoute
@@ -154,10 +149,8 @@ struct ReadingDestination: View {
         switch route {
         case .weiter:
             WeiterScreen(model: model, store: session.weiter, toasts: session.toasts)
-        case .reader(let id, let highlight, let resume):
-            ReaderScreen(docID: id, anchor: ReaderAnchor(highlight: highlight, resume: resume))
-        case .newEpisode:
-            NeueFolgeScreen()
+        case .reader(let id, let resume):
+            ReaderScreen(docID: id, resume: resume)
         case .ingestReview(let id):
             IngestReviewScreen(docID: id)
                 .id(id)
@@ -167,14 +160,8 @@ struct ReadingDestination: View {
             EingangScreen(model: model, store: session.inbox, toasts: session.toasts)
         case .stack:
             StapelScreen(model: model, store: session.stack, ingest: session.ingest, toasts: session.toasts)
-        case .highlights:
-            MarkiertScreen()
-        case .review(let week):
-            WiedersehenScreen(week: week)
-        case .episodes:
-            FolgenScreen()
-        case .add, .listen:
-            // Blatt bzw. Player über `AppModel.open(reading:)`; hier nur der Vollständigkeit halber.
+        case .add:
+            // Blatt über `AppModel.open(reading:)`; hier nur der Vollständigkeit halber.
             EingangScreen(model: model, store: session.inbox, toasts: session.toasts)
         }
     }

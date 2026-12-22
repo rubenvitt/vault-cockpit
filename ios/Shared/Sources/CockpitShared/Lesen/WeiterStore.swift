@@ -2,9 +2,9 @@ import Foundation
 import Observation
 
 /// „Weiter“ (`/api/lesen/weiter`): wo jeder Text steht und was als Nächstes geht. Die Aktionen
-/// sind die des Lesens (Ingest entwerfen, Nur in den Vault, Fertig, weg, Folge als gehört,
+/// sind die des Lesens (Ingest entwerfen, Nur in den Vault, Fertig, weg,
 /// Erneut entwerfen bzw. einpflanzen); danach lädt die Seite neu, weil ein Text dabei die Stufe
-/// wechselt. Was verschwindet („Fertig, weg“, „Nur in den Vault“, „Als gehört markieren“), geht
+/// wechselt. Was verschwindet („Fertig, weg“, „Nur in den Vault“), geht
 /// sofort aus der Liste und kommt bei Ablehnung zurück; die Meldung hat „Rückgängig“.
 @MainActor
 @Observable
@@ -42,8 +42,7 @@ public final class WeiterStore {
     /// „Ins Wiki: entwerfen“ (Entscheiden) bzw. „Erneut entwerfen“ (Fehler, `force`).
     @discardableResult
     public func draft(_ item: WeiterItem, force: Bool = false) async -> Bool {
-        guard let doc = item.doc else { return false }
-        var fields = ["id": doc.id]
+        var fields = ["id": item.doc.id]
         if force { fields["force"] = "1" }
         return await run(item, IngestAction.draft, fields)
     }
@@ -51,29 +50,20 @@ public final class WeiterStore {
     /// „Erneut einpflanzen“ nach einem Fehler beim Einpflanzen.
     @discardableResult
     public func plant(_ item: WeiterItem) async -> Bool {
-        guard let doc = item.doc else { return false }
-        return await run(item, IngestAction.plant, ["id": doc.id])
+        return await run(item, IngestAction.plant, ["id": item.doc.id])
     }
 
     /// „Nur in den Vault“: Lesestapel-Notiz mit Volltext, archiviert. Mit Rückgängig.
     @discardableResult
     public func toVault(_ item: WeiterItem) async -> Bool {
-        guard let doc = item.doc, model?.vault == true else { return false }
-        return await run(item, ReadingAction.vault, ["id": doc.id, "volltext": "1"], remove: true)
+        guard model?.vault == true else { return false }
+        return await run(item, ReadingAction.vault, ["id": item.doc.id, "volltext": "1"], remove: true)
     }
 
     /// „Fertig, weg“: gelesen, ohne Notiz. Mit Rückgängig.
     @discardableResult
     public func finish(_ item: WeiterItem) async -> Bool {
-        guard let doc = item.doc else { return false }
-        return await run(item, ReadingAction.finish, ["id": doc.id], remove: true)
-    }
-
-    /// „Als gehört markieren“ einer Folge unter „Anhören“. Mit Rückgängig.
-    @discardableResult
-    public func markHeard(_ item: WeiterItem) async -> Bool {
-        guard let episode = item.episode else { return false }
-        return await run(item, ReadingAction.episodeHeard, ["id": episode.id, "gehoert": "1"], remove: true)
+        return await run(item, ReadingAction.finish, ["id": item.doc.id], remove: true)
     }
 
     /// „Alle entwerfen lassen“: Ingest für alle gelesenen Texte ohne Entwurf.

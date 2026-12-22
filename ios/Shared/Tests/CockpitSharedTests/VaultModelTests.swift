@@ -26,7 +26,6 @@ final class VaultModelTests: XCTestCase {
         XCTAssertEqual(note.frontmatter.first?.key, "projekt")
         XCTAssertEqual(note.frontmatter.first?.text, "Hund")
         XCTAssertNil(note.synthesis)
-        XCTAssertNil(note.evidence)
         XCTAssertEqual(note.blocks.count, 5)
         XCTAssertEqual(note.blocks[0], .heading(level: 1, id: "h-idee", content: [.text("Idee")]))
         XCTAssertEqual(note.blocks[0].anchor, "h-idee")
@@ -166,10 +165,6 @@ final class VaultModelTests: XCTestCase {
         XCTAssertEqual(head.openPoints, ["Quelle zu Ego-Depletion prüfen", "Gegenposition suchen"])
         XCTAssertTrue(head.toZunder)
         XCTAssertEqual(NoteInline.plainText(head.summary ?? []), "Willenskraft ist kein Muskel, sagt Hund")
-        let evidence = try XCTUnwrap(note.evidence?.first)
-        XCTAssertEqual(evidence.id, "hl-1")
-        XCTAssertEqual(evidence.score, 0.812)
-        XCTAssertEqual(evidence.route, .reader(id: "doc-7", highlight: "hl-1", resume: false))
         XCTAssertNil(note.suggestions)
         // Jede These hat ihre Überschrift im Text.
         let anchors = Set(note.blocks.compactMap(\.anchor))
@@ -197,9 +192,6 @@ final class VaultModelTests: XCTestCase {
         let tasks = try decode(NoteActionResponse.self, "rest-aktion-synthese-aufgaben")
         XCTAssertEqual(tasks.created, 1)
         XCTAssertEqual(tasks.existing, 1)
-        let evidence = try decode(NoteActionResponse.self, "rest-aktion-synthese-beleg")
-        XCTAssertEqual(evidence.undo?.action, NoteAction.evidenceRemove)
-        XCTAssertEqual(try decode(NoteActionResponse.self, "rest-aktion-synthese-beleg-entfernen").message, "Beleg entfernt")
     }
 
     // MARK: Suche, Graph, Wissen, Zustand

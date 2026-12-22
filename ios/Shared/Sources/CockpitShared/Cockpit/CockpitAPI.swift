@@ -203,12 +203,12 @@ public struct CockpitAPI: Sendable {
     }
 
     /// Wie `action(_:fields:)`, dekodiert aber in ein eigenes Antwortmodell (z. B. mit `doc`
-    /// oder `highlight` im Lesen).
+    /// im Lesen).
     public func action<R: ActionReply>(_ path: String, fields: [String: String], as type: R.Type) async throws -> R {
         try Self.reply(R.self, from: try await perform(actionRequest(path, fields: fields), action: true))
     }
 
-    /// Formular mit wiederholten Feldern in fester Reihenfolge (`doc` je Text bei „Neue Folge“).
+    /// Formular mit wiederholten Feldern in fester Reihenfolge (`item` je Haken beim Ingest).
     public func action<R: ActionReply>(_ path: String, pairs: [(String, String)], as type: R.Type) async throws -> R {
         var request = actionRequest(path, fields: [:])
         request.httpBody = Data(Self.formBody(pairs: pairs).utf8)

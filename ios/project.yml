@@ -6,8 +6,7 @@ options:
   # Sonst sind Systemtexte und Wochentage englisch („Search“, „Tuesday“).
   developmentLanguage: de
   deploymentTarget:
-    # 26.1 für Liquid Glass und das Zubehör der Tableiste (`tabViewBottomAccessory(isEnabled:)`),
-    # VCP-153. (17.4 brauchte schon ASWebAuthenticationSession mit https-Callback.)
+    # 26.1 für Liquid Glass, VCP-153. (17.4 brauchte schon ASWebAuthenticationSession mit https-Callback.)
     iOS: "26.1"
   createIntermediateGroups: true
 
@@ -71,6 +70,7 @@ targets:
         CockpitServerURL: $(COCKPIT_SERVER_URL)
         CockpitKeychainGroup: $(AppIdentifierPrefix)dev.rubeen.cockpit.shared
         CockpitAppGroup: group.dev.rubeen.cockpit
+        # Nur fürs Diktat: Sperrt sich der Bildschirm mitten im Sprechen, nimmt es weiter auf.
         UIBackgroundModes: [audio]
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}

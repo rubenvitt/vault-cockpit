@@ -5,7 +5,7 @@ import FoundationNetworking
 import XCTest
 @testable import CockpitShared
 
-/// Leseansicht: Markieren, Notizen, Fortschritt, Entscheidungen, Verbinden und der Puffer ohne Netz.
+/// Leseansicht: Fortschritt, Entscheidungen und der Puffer ohne Netz.
 final class ReaderStoreTests: XCTestCase {
     private let docID = "1031d266-e30f-4163-af2c-483c2fe68816"
     private let offline: FakeTransport.Handler = { _ in throw URLError(.notConnectedToInternet) }
@@ -16,7 +16,6 @@ final class ReaderStoreTests: XCTestCase {
             if let name = routes[p] { return (200, try fixture(name)) }
             switch p {
             case "/api/lesen/doc": return (200, try fixture("lesen-doc"))
-            case "/aktion/lesen/markierung/neu": return (200, try fixture("lesen-aktion-markierung-neu"))
             case "/aktion/lesen/doc/fortschritt": return (200, try fixture("lesen-aktion-fortschritt"))
             default: return (200, json(#"{"ok":true,"message":"Gespeichert","undo":{"action":"/aktion/lesen/doc/status","fields":{"id":"x","status":"stapel"}}}"#))
             }
@@ -37,15 +36,13 @@ final class ReaderStoreTests: XCTestCase {
     // MARK: Laden
 
     @MainActor
-    func testLoadBuildsTextAndProgress() async throws {
+    func testLoadSetsProgress() async throws {
         let transport = server()
         let (store, _, context) = try make(transport)
         await store.load()
         XCTAssertEqual(queryValue(transport.requests[0], "id"), docID)
-        XCTAssertEqual(store.text?.length, 501)
         XCTAssertEqual(store.progress, 0.35)
         XCTAssertEqual(store.restLabel, "noch 8 min")
-        XCTAssertTrue(store.canMark)
         XCTAssertNotNil(context.snapshots.load("lesen/doc/\(docID)"))
         XCTAssertFalse(store.isNotFound)
     }
@@ -58,169 +55,6 @@ final class ReaderStoreTests: XCTestCase {
         XCTAssertNil(store.model)
         XCTAssertTrue(store.isNotFound)
         XCTAssertEqual(store.state.error?.message, "Diesen Artikel gibt es nicht (mehr).")
-    }
-
-    // MARK: Markieren
-
-    @MainActor
-    func testMarkShowsAtOnceAndSendsTheWebAnchor() async throws {
-        let transport = server()
-        let (store, _, context) = try make(transport)
-        await store.load()
-        let text = try XCTUnwrap(store.text)
-
-        transport.hold = true
-        let marking = Task { await store.mark(131..<142, note: "Quelle prüfen") }
-        await waitUntil { transport.heldCount == 1 }
-        let fresh = try XCTUnwrap(store.model?.highlights.last)
-        XCTAssertEqual(fresh.quote, "eine Studie")
-        XCTAssertEqual(fresh.note, "Quelle prüfen")
-        XCTAssertEqual(fresh.range, 131..<142)
-        XCTAssertTrue(store.model?.ranges.contains { $0.id == fresh.id && $0.start == 131 } ?? false)
-        XCTAssertEqual(context.toasts.haptic?.intent, .success)
-
-        transport.hold = false
-        transport.release()
-        let id = await marking.value
-        XCTAssertEqual(id, "6f1c0b0e-1111-4c4c-9d9d-000000000001")
-        let sent = formFields(requests(transport, "/aktion/lesen/markierung/neu")[0])
-        XCTAssertEqual(sent["id"], docID)
-        XCTAssertEqual(sent["quote"], "eine Studie")
-        XCTAssertEqual(sent["prefix"], text.slice(99..<131))
-        XCTAssertEqual(sent["suffix"], text.slice(142..<174))
-        XCTAssertEqual(sent["start"], "131")
-        XCTAssertEqual(sent["notiz"], "Quelle prüfen")
-        XCTAssertEqual(sent["cid"], fresh.id)
-        XCTAssertEqual(sent["cid"], sent["cid"]?.lowercased())
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Markiert")
-        XCTAssertEqual(context.toasts.toasts.last?.action?.label, "Rückgängig")
-        // Danach der Stand vom Server.
-        XCTAssertEqual(path(of: transport.requests.last!), "/api/lesen/doc")
-    }
-
-    @MainActor
-    func testMarkRejectedIsTakenBack() async throws {
-        let transport = server()
-        let (store, buffer, context) = try make(transport)
-        await store.load()
-        transport.respond { _ in (400, json(#"{"error":"action_failed","message":"Die Auswahl ist zu lang"}"#)) }
-        let id = await store.mark(24..<143)
-        XCTAssertNil(id)
-        XCTAssertEqual(store.model?.highlights.count, 3)
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Die Auswahl ist zu lang")
-        XCTAssertTrue(buffer.entries.isEmpty)
-        let nothing = await store.mark(23..<24)
-        XCTAssertNil(nothing)
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Nichts ausgewählt")
-    }
-
-    @MainActor
-    func testMarkWithoutNetworkWaitsInBufferAndIsSentLater() async throws {
-        let transport = server()
-        let (store, buffer, context) = try make(transport)
-        await store.load()
-        transport.respond(offline)
-
-        let marked = await store.mark(131..<142)
-        let cid = try XCTUnwrap(marked)
-        let pending = try XCTUnwrap(store.model?.highlight(cid))
-        XCTAssertTrue(pending.isPending)
-        XCTAssertTrue(store.model?.ranges.first { $0.id == cid }?.isPending ?? false)
-        XCTAssertEqual(buffer.entries.map(\.id), [cid])
-        XCTAssertEqual(buffer.entries.first?.action, ReadingAction.markNew)
-        XCTAssertEqual(buffer.entries.first?.label, "Markierung: Warum der Stapel wächst")
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Markierung wartet auf Netz und geht automatisch raus.")
-
-        // Eine Notiz an der wartenden Markierung geht mit ihr raus.
-        let noted = await store.setNote("Später lesen", for: cid)
-        XCTAssertTrue(noted)
-        XCTAssertEqual(buffer.entries.first?.fields["notiz"], "Später lesen")
-
-        // Neu geöffnet (ohne Netz): die wartende Markierung steht wieder im Text.
-        let reopened = ReaderStore(context: context, docID: docID, buffer: buffer)
-        await reopened.load()
-        let again = try XCTUnwrap(reopened.model?.highlight(cid))
-        XCTAssertTrue(again.isPending)
-        XCTAssertEqual(again.range, 131..<142)
-        XCTAssertEqual(again.note, "Später lesen")
-
-        // Netz zurück: der Puffer sendet, die Leseansicht lädt neu.
-        transport.respond { request in
-            path(of: request) == "/api/lesen/doc" ? (200, try fixture("lesen-doc")) : (200, try fixture("lesen-aktion-markierung-neu"))
-        }
-        let loads = requests(transport, "/api/lesen/doc").count
-        await buffer.flush()
-        XCTAssertTrue(buffer.entries.isEmpty)
-        let sent = formFields(try XCTUnwrap(requests(transport, "/aktion/lesen/markierung/neu").last))
-        XCTAssertEqual(sent["cid"], cid)
-        XCTAssertEqual(sent["notiz"], "Später lesen")
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Nachgesendet: Markiert")
-        await waitUntil { self.requests(transport, "/api/lesen/doc").count >= loads + 2 }
-        await waitUntil { store.model?.highlight(cid) == nil }
-        _ = reopened
-    }
-
-    @MainActor
-    func testToggleMarkOnBlock() async throws {
-        let transport = server()
-        let (store, _, _) = try make(transport)
-        await store.load()
-        // Das Zitat ist ganz markiert: H entfernt die Markierung.
-        XCTAssertEqual(store.highlight(coveringBlock: 10)?.id, "2a2cb0a5-a618-46f6-9d58-2561f594f970")
-        let removed = await store.toggleMark(block: 10)
-        XCTAssertTrue(removed)
-        XCTAssertEqual(formFields(try XCTUnwrap(requests(transport, "/aktion/lesen/markierung/loeschen").first)), ["id": "2a2cb0a5-a618-46f6-9d58-2561f594f970"])
-        XCTAssertNil(store.model?.highlight("2a2cb0a5-a618-46f6-9d58-2561f594f970"))
-
-        // Die Bildunterschrift ist frei: H markiert sie.
-        let marked = await store.toggleMark(block: 3)
-        XCTAssertTrue(marked)
-        XCTAssertEqual(formFields(try XCTUnwrap(requests(transport, "/aktion/lesen/markierung/neu").first))["quote"], "Bücher, die warten.")
-
-        // Bild: kein Text.
-        let image = await store.toggleMark(block: 2)
-        XCTAssertFalse(image)
-    }
-
-    // MARK: Notizen, Entfernen, In Inbox
-
-    @MainActor
-    func testNoteDeleteAndInbox() async throws {
-        let id = "de8f6b53-f1c2-4992-9657-69f54f1173a5"
-        let transport = server()
-        let (store, _, context) = try make(transport)
-        await store.load()
-
-        transport.respond { _ in (200, json(#"{"ok":true,"message":"Notiz gespeichert","highlight":{"id":"de8f6b53-f1c2-4992-9657-69f54f1173a5"},"undo":{"action":"/aktion/lesen/markierung/notiz","fields":{"id":"de8f6b53-f1c2-4992-9657-69f54f1173a5","notiz":"Kern des Arguments"}}}"#)) }
-        let noted = await store.setNote("Neuer Gedanke", for: id)
-        XCTAssertTrue(noted)
-        XCTAssertEqual(store.model?.highlight(id)?.note, "Neuer Gedanke")
-        XCTAssertEqual(store.model?.ranges.first { $0.id == id }?.note, "Neuer Gedanke")
-        XCTAssertEqual(formFields(transport.requests.last!), ["id": id, "notiz": "Neuer Gedanke"])
-        XCTAssertEqual(context.toasts.toasts.last?.action?.label, "Rückgängig")
-
-        transport.respond { _ in (409, json(#"{"error":"action_failed","message":"Diese Markierung gibt es nicht"}"#)) }
-        let failed = await store.deleteNote(for: id)
-        XCTAssertFalse(failed)
-        XCTAssertEqual(store.model?.highlight(id)?.note, "Neuer Gedanke")
-
-        let index = try XCTUnwrap(store.model?.highlights.firstIndex { $0.id == id })
-        let deleted = await store.deleteHighlight(id)
-        XCTAssertFalse(deleted)
-        XCTAssertEqual(store.model?.highlights.firstIndex { $0.id == id }, index)
-        XCTAssertEqual(context.toasts.toasts.last?.kind, .error)
-
-        transport.respond { _ in (200, json(#"{"ok":true,"message":"In der Inbox: Inbox/Zitat.md","result":{"kind":"note","path":"Inbox/Zitat.md","notes":[],"duplicate":false}}"#)) }
-        let inboxed = await store.sendToInbox(highlight: id)
-        XCTAssertTrue(inboxed)
-        XCTAssertEqual(formFields(transport.requests.last!), ["markierung": id])
-        let selection = await store.sendToInbox(0..<5)
-        XCTAssertTrue(selection)
-        let fields = formFields(transport.requests.last!)
-        XCTAssertEqual(fields["quote"], "Warum")
-        XCTAssertEqual(fields["id"], docID)
-        XCTAssertNotNil(fields["cid"])
-        XCTAssertEqual(context.toasts.toasts.last?.message, "In der Inbox: Inbox/Zitat.md")
     }
 
     // MARK: Fortschritt
@@ -362,63 +196,6 @@ final class ReaderStoreTests: XCTestCase {
         XCTAssertEqual(context.toasts.toasts.last?.message, "Nachgesendet: Mit Volltext im Vault: Warum der Stapel wächst")
     }
 
-    // MARK: Verbinden
-
-    private let connections = json(#"{"highlightId":null,"docId":"1031d266-e30f-4163-af2c-483c2fe68816","source":"semantic","problem":null,"highlights":[{"id":"h9","docId":"d9","title":"Anderer Text","text":"Wer speichert, liest nicht.","note":null,"href":"/lesen/doc?id=d9#h-h9","score":0.81,"linked":false}],"notes":[{"path":"Synthesen/Lesen.md","title":"Lesen","type":"synthese","heading":"Stapel","text":"Über den Stapel","href":"/notiz?pfad=Synthesen%2FLesen.md","score":0.7,"linked":false}],"linked":[]}"#)
-
-    @MainActor
-    func testLinkSelectionMarksFirst() async throws {
-        let transport = server()
-        let (store, _, context) = try make(transport)
-        await store.load()
-        transport.respond { [connections] request in
-            switch path(of: request) {
-            case "/api/lesen/doc": return (200, try fixture("lesen-doc"))
-            case "/api/lesen/verbindungen": return (200, connections)
-            case "/aktion/lesen/markierung/neu": return (200, try fixture("lesen-aktion-markierung-neu"))
-            default: return (200, json(#"{"ok":true,"message":"Verknüpft mit Lesen","link":{"target":"Lesen#Stapel","path":"Lesestapel/Warum.md"}}"#))
-            }
-        }
-        await store.loadConnections(for: 0..<5)
-        let search = try XCTUnwrap(requests(transport, "/api/lesen/verbindungen").first)
-        XCTAssertEqual(queryValue(search, "doc"), docID)
-        XCTAssertEqual(queryValue(search, "text"), "Warum")
-        guard case .loaded(let found) = store.connections else { return XCTFail("nicht geladen") }
-        XCTAssertEqual(found.notesTitle, "Synthesen und Konzepte")
-        let note = try XCTUnwrap(found.notes.first)
-
-        let linked = await store.link(note: note)
-        XCTAssertTrue(linked)
-        let marked = formFields(try XCTUnwrap(requests(transport, "/aktion/lesen/markierung/neu").first))
-        XCTAssertEqual(marked["quote"], "Warum")
-        let link = formFields(try XCTUnwrap(requests(transport, "/aktion/lesen/verbinden").first))
-        XCTAssertEqual(link, ["markierung": "6f1c0b0e-1111-4c4c-9d9d-000000000001", "pfad": "Synthesen/Lesen.md", "abschnitt": "Stapel"])
-        XCTAssertEqual(store.connectionTarget, .highlight("6f1c0b0e-1111-4c4c-9d9d-000000000001"))
-        XCTAssertEqual(queryValue(requests(transport, "/api/lesen/verbindungen").last!, "markierung"), "6f1c0b0e-1111-4c4c-9d9d-000000000001")
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Verknüpft mit Lesen")
-
-        // Eine schon markierte Stelle sucht mit der Markierung.
-        await store.loadConnections(for: 48..<80)
-        XCTAssertEqual(queryValue(requests(transport, "/api/lesen/verbindungen").last!, "markierung"), "de8f6b53-f1c2-4992-9657-69f54f1173a5")
-        let other = await store.link(highlight: found.highlights[0])
-        XCTAssertTrue(other)
-        XCTAssertEqual(formFields(requests(transport, "/aktion/lesen/verbinden").last!), ["markierung": "de8f6b53-f1c2-4992-9657-69f54f1173a5", "zu": "h9"])
-
-        store.closeConnections()
-        XCTAssertEqual(store.connections, .idle)
-        XCTAssertNil(store.connectionTarget)
-    }
-
-    @MainActor
-    func testConnectionsOffline() async throws {
-        let transport = server()
-        let (store, _, _) = try make(transport)
-        await store.load()
-        transport.respond(offline)
-        await store.loadConnections(for: .highlight("de8f6b53-f1c2-4992-9657-69f54f1173a5"))
-        XCTAssertEqual(store.connections, .failed("Ohne Netz keine Querverbindungen"))
-    }
-
     // MARK: Puffer
 
     func testOutboxSettlesOnlyTheSentVersion() throws {
@@ -441,21 +218,79 @@ final class ReaderStoreTests: XCTestCase {
         let transport = FakeTransport(offline)
         let context = makeContext(transport, directory: try temporaryDirectory())
         let buffer = ReadingBuffer(context: context, retryInterval: 3600)
-        XCTAssertTrue(buffer.queue(ReadingAction.markNew, fields: ["id": "d", "cid": "c1", "quote": "a"], docID: "d", title: "Doc"))
-        XCTAssertTrue(buffer.queue(ReadingAction.markNew, fields: ["id": "d", "cid": "c2", "quote": "b"], docID: "d", title: "Doc"))
+        XCTAssertTrue(buffer.queue(ReadingAction.vault, fields: ["id": "d", "volltext": "1"], docID: "d", title: "Doc"))
         XCTAssertTrue(buffer.queue(ReadingAction.status, fields: ["id": "d", "status": "weg"], docID: "d", title: "Doc"))
         XCTAssertTrue(buffer.queue(ReadingAction.status, fields: ["id": "d", "status": "stapel"], docID: "d", title: "Doc"))
-        XCTAssertEqual(buffer.entries.map(\.id), ["c1", "c2", "/aktion/lesen/doc/status:d"])
+        XCTAssertEqual(buffer.entries.map(\.id), ["/aktion/lesen/doc/vault:d", "/aktion/lesen/doc/status:d"])
         XCTAssertEqual(buffer.entries.last?.fields["status"], "stapel")
-        XCTAssertEqual(buffer.pendingHighlights(docID: "d").map(\.id), ["c1", "c2"])
-        XCTAssertEqual(buffer.summary, "3 Einträge warten auf Netz")
+        XCTAssertEqual(buffer.summary, "2 Einträge warten auf Netz")
         // Ohne Netz: nichts geht raus, nichts geht verloren.
         await buffer.flush()
-        XCTAssertEqual(buffer.entries.count, 3)
+        XCTAssertEqual(buffer.entries.count, 2)
         // Übersteht einen Neustart.
         let reloaded = ReadingBuffer(context: context, retryInterval: 3600)
         XCTAssertEqual(reloaded.entries.map(\.id), buffer.entries.map(\.id))
         reloaded.discard(reloaded.entries[0])
-        XCTAssertEqual(reloaded.entries.count, 2)
+        XCTAssertEqual(reloaded.entries.count, 1)
+    }
+
+    /// Datei einer Version mit Markierungen: Der Statuswechsel geht raus, die Markierungen gehen
+    /// weder raus noch verloren und zählen nirgends mit.
+    @MainActor
+    func testOldQueueSendsStatusAndKeepsHighlightsInTheFile() async throws {
+        let file = try temporaryDirectory().appending(path: "lesen.json")
+        try json(#"""
+        [{"id":"c1","action":"/aktion/lesen/markierung/neu","fields":{"id":"d","cid":"c1","quote":"Ein Satz","notiz":"Merken"},"label":"Markierung: Doc","quiet":false,"docID":"d","created":1,"rev":"r1"},
+         {"id":"/aktion/lesen/markierung/notiz:h1","action":"/aktion/lesen/markierung/notiz","fields":{"id":"h1","notiz":"Neu"},"label":"Notiz: Doc","quiet":false,"docID":"d","created":2,"rev":"r2"},
+         {"id":"/aktion/lesen/doc/status:d","action":"/aktion/lesen/doc/status","fields":{"id":"d","status":"weg"},"label":"Status: Doc","quiet":false,"docID":"d","created":3,"rev":"r3"},
+         {"id":"c2","action":"/aktion/lesen/markierung/neu","fields":{"id":"d","cid":"c2","quote":"Zu lang"},"label":"Markierung: Doc","quiet":false,"docID":"d","created":4,"rev":"r4","error":"Die Auswahl ist zu lang","failedAt":5}]
+        """#).write(to: file)
+        func highlights() throws -> [String] {
+            let all = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
+            return all.compactMap { $0["id"] as? String }
+        }
+        let kept = ["c1", "/aktion/lesen/markierung/notiz:h1", "c2"]
+        let transport = server()
+        let context = makeContext(transport, directory: try temporaryDirectory())
+        let buffer = ReadingBuffer(context: context, outbox: ReadingOutbox(file: file), retryInterval: 3600)
+        XCTAssertEqual(buffer.summary, "1 Eintrag wartet auf Netz")
+
+        await buffer.flush(retry: true)
+        XCTAssertEqual(transport.requests.map { path(of: $0) }, ["/aktion/lesen/doc/status"])
+        XCTAssertTrue(buffer.entries.isEmpty)
+        XCTAssertEqual(buffer.summary, "")
+        XCTAssertEqual(try highlights(), kept)
+
+        // Auch Ablegen, Ablehnen und Verwerfen schreiben sie wieder mit.
+        XCTAssertTrue(buffer.queue(ReadingAction.finish, fields: ["id": "d"], docID: "d", title: "Doc"))
+        transport.respond { _ in (409, json(#"{"error":"action_failed","message":"Geht nicht"}"#)) }
+        await buffer.flush()
+        buffer.discard(try XCTUnwrap(buffer.entries.first))
+        XCTAssertEqual(try highlights(), kept)
+    }
+
+    /// Lesefortschritt, den der frühere Player liegen ließ, geht über den Puffer raus.
+    @MainActor
+    func testAdoptsProgressOfTheFormerPlayer() async throws {
+        let name = "test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(json(#"{"progress":[{"id":"a","progress":0.42,"anchor":120},{"id":"b","progress":1,"anchor":7}],"highlights":[{"id":"a","quote":"Ein Satz","cid":"c1"}]}"#), forKey: "player.pending")
+        let context = makeContext(FakeTransport(offline), directory: try temporaryDirectory())
+        let buffer = ReadingBuffer(context: context, retryInterval: 3600)
+        XCTAssertTrue(buffer.queue(ReadingAction.progress, fields: ["id": "b", "fortschritt": "0.500", "anker": "3"], docID: "b", title: "B", quiet: true))
+
+        buffer.adoptPlayerProgress(from: defaults)
+        let fields = Dictionary(uniqueKeysWithValues: buffer.entries.map { ($0.docID, $0.fields) })
+        XCTAssertEqual(fields["a"], ["id": "a", "fortschritt": "0.420", "anker": "120"])
+        XCTAssertEqual(fields["b"]?["fortschritt"], "0.500", "was schon wartet, ist neuer")
+        let rest = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: "player.pending"))) as? [String: [[String: Any]]])
+        XCTAssertEqual(rest["progress"]?.count, 0)
+        XCTAssertEqual(rest["highlights"]?.first?["cid"] as? String, "c1", "Markierungen bleiben liegen")
+
+        // Ein zweiter Start übernimmt nichts noch einmal.
+        buffer.entries.forEach(buffer.discard)
+        buffer.adoptPlayerProgress(from: defaults)
+        XCTAssertTrue(buffer.entries.isEmpty)
     }
 }

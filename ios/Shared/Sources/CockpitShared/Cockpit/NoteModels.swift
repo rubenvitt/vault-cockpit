@@ -1,7 +1,7 @@
 import Foundation
 
 // Modelle für `GET /api/notiz?pfad=…` (src/web/note-json.js): Kopf, Frontmatter, Text als Baum
-// (`parseMarkdown` in src/web/markdown-render.js), Verwandte, Vorschläge und Belege.
+// (`parseMarkdown` in src/web/markdown-render.js), Verwandte und Vorschläge.
 
 /// Eine Notiz aus dem Vault, wie die Notizseite sie zeigt.
 public struct NoteModel: Decodable, Equatable, Sendable {
@@ -19,8 +19,6 @@ public struct NoteModel: Decodable, Equatable, Sendable {
     public let frontmatter: [FrontmatterField]
     /// Kopf einer Synthese (`type: synthesis`), sonst nil.
     public let synthesis: SynthesisHead?
-    /// Passende Markierungen aus dem Lesestapel (nur Synthesen), sonst nil.
-    public let evidence: [EvidenceSuggestion]?
     public var blocks: [NoteBlock]
     public var related: NoteRelated
     /// Nur Inbox-Notizen mit Schreibrecht.
@@ -102,21 +100,6 @@ public struct SynthesisHead: Decodable, Equatable, Sendable {
         openPoints = try c.decodeIfPresent([String].self, forKey: .openPoints) ?? []
         toZunder = try c.decodeIfPresent(Bool.self, forKey: .toZunder) ?? false
     }
-}
-
-/// Markierung aus dem Lesestapel, die zur Synthese passt („Als Beleg anhängen“).
-public struct EvidenceSuggestion: Decodable, Equatable, Identifiable, Sendable {
-    /// Markierungs-ID (`markierung` für `/aktion/synthese/beleg`).
-    public let id: String
-    public let text: String
-    /// Titel des Artikels.
-    public let title: String
-    public let score: Double?
-    public let docId: String?
-    /// `/lesen/doc?id=…#h-…` (`ReadingRoute(webPath:)`).
-    public let href: String?
-
-    public var route: ReadingRoute? { href.flatMap(ReadingRoute.init(webPath:)) }
 }
 
 /// Notiz in einer Liste (Backlinks).
@@ -246,7 +229,7 @@ public indirect enum NoteInline: Decodable, Equatable, Sendable {
         }
     }
 
-    /// Text ohne Auszeichnung (Vorlesen, Barrierefreiheit, Tests).
+    /// Text ohne Auszeichnung (Barrierefreiheit, Tests).
     public var plainText: String {
         switch self {
         case .text(let text), .code(let text): text
@@ -584,6 +567,4 @@ public enum NoteAction {
     public static let file = "/aktion/notiz/ablegen"
     public static let link = "/aktion/verlinken"
     public static let tasks = "/aktion/synthese/aufgaben"
-    public static let evidence = "/aktion/synthese/beleg"
-    public static let evidenceRemove = "/aktion/synthese/beleg/entfernen"
 }

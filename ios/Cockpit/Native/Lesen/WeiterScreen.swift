@@ -2,7 +2,7 @@ import CockpitShared
 import SwiftUI
 
 /// „Weiter“ nativ (`/lesen/weiter` im Web): oben „Als Nächstes“, der eine Schritt mit dem meisten
-/// Wert, darunter die Stufen Prüfen · Anhören · Entscheiden · Fehler · Weiterlesen · Läuft als
+/// Wert, darunter die Stufen Prüfen · Entscheiden · Fehler · Weiterlesen · Läuft als
 /// ruhige Zeilen (Titel, eine Metazeile, die Knöpfe der Stufe; VCP-145). Die Stufe sagt, wo ein
 /// Text steht; nur was davon abweicht, steht als Wort in der Metazeile. Unten Eingang und Stapel
 /// als Zahl. Solange Claude an etwas arbeitet und der
@@ -58,20 +58,17 @@ struct WeiterScreen: View {
     @ViewBuilder
     private func content(_ proxy: ScrollViewProxy) -> some View {
         if let weiter = store.model {
-            WeiterNextCard(next: weiter.next, isClear: weiter.isClear, isWorking: store.isDraftingAll) {
-                follow(weiter.next, proxy: proxy)
+            // Ein älterer Server schickt hier noch zu den Folgen, die es nicht mehr gibt.
+            if weiter.next.stage != "anhoeren" {
+                WeiterNextCard(next: weiter.next, isClear: weiter.isClear, isWorking: store.isDraftingAll) {
+                    follow(weiter.next, proxy: proxy)
+                }
             }
             LoadStatusView(state: store.state, hasModel: true)
             ForEach(weiter.visibleStages) { stage in
                 section(stage, in: weiter)
             }
-            WeiterUnreadCard(counts: weiter.counts, episodes: weiter.episodes, open: openSection, listen: {
-                toasts.signal(.selection)
-                model.open(reading: .listen(zeit: 15))
-            }, newEpisode: {
-                toasts.signal(.selection)
-                model.open(reading: .newEpisode(zeit: 30))
-            })
+            WeiterUnreadCard(counts: weiter.counts, open: openSection)
         } else if let error = store.state.error, !store.state.isRefreshing {
             LoadFailedView(title: "„Weiter“ nicht geladen", error: error) {
                 Task { await store.refresh() }
@@ -122,11 +119,7 @@ struct WeiterScreen: View {
                     weiter: weiter,
                     isBusy: store.busy.contains(item.id),
                     open: { open(item) },
-                    act: { action in perform(action, on: item) },
-                    openDoc: { id in
-                        toasts.signal(.selection)
-                        model.open(reading: .reader(id: id, highlight: nil, resume: false))
-                    }
+                    act: { action in perform(action, on: item) }
                 )
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 if item.id != stage.items.last?.id {
@@ -138,35 +131,28 @@ struct WeiterScreen: View {
     }
 
     /// Stufen, deren Hinweis eine Regel erklärt (`PAGE_HINTS` in weiter.js).
-    private static let hinted: Set<String> = ["anhoeren", "entscheiden"]
+    private static let hinted: Set<String> = ["entscheiden"]
 
     // MARK: Aktionen
 
-    /// Knopf von „Als Nächstes“: Aktion, Sprung auf eine Stufe dieser Seite, eine Folge abspielen
-    /// oder ein Link des Lesens.
+    /// Knopf von „Als Nächstes“: Aktion, Sprung auf eine Stufe dieser Seite oder ein Link des Lesens.
     private func follow(_ next: WeiterNext, proxy: ScrollViewProxy) {
         toasts.signal(.selection)
         if next.action == ReadingAction.draftAllRead {
             Task { await store.draftAll() }
         } else if let anchor = next.anchor {
             withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(anchor, anchor: .top) }
-        } else if next.stage == "anhoeren", let item = store.model?.stages.first(where: { $0.key == "anhoeren" })?.items.first {
-            play(item)
         } else if let href = next.href {
             model.open(path: href)
         }
     }
 
-    /// Titel antippen: Prüfansicht (Prüfen, Fehler), Folge abspielen (Anhören) oder Leseansicht.
+    /// Titel antippen: Prüfansicht (Prüfen, Fehler) oder Leseansicht.
     private func open(_ item: WeiterItem) {
         toasts.signal(.selection)
-        if item.episode != nil {
-            play(item)
-        } else if let doc = item.doc {
-            switch item.stage {
-            case "pruefen", "fehler": model.open(reading: .ingestReview(id: doc.id))
-            default: model.open(reading: .reader(id: doc.id, highlight: nil, resume: item.stage == "weiterlesen"))
-            }
+        switch item.stage {
+        case "pruefen", "fehler": model.open(reading: .ingestReview(id: item.doc.id))
+        default: model.open(reading: .reader(id: item.doc.id, resume: item.stage == "weiterlesen"))
         }
     }
 
@@ -174,9 +160,6 @@ struct WeiterScreen: View {
         switch action {
         case .review, .read:
             open(item)
-        case .play:
-            toasts.signal(.selection)
-            play(item)
         case .draft:
             Task { await store.draft(item) }
         case .redraft:
@@ -187,15 +170,7 @@ struct WeiterScreen: View {
             Task { await store.toVault(item) }
         case .finish:
             Task { await store.finish(item) }
-        case .heard:
-            Task { await store.markHeard(item) }
         }
-    }
-
-    /// Ungehörte Folge im nativen Player (wie „Abspielen“ unter Folgen).
-    private func play(_ item: WeiterItem) {
-        guard let episode = item.episode else { return }
-        model.episode = AppModel.EpisodeRequest(episodeID: episode.id, title: episode.title, kind: episode.kindLabel, seconds: Double(episode.seconds ?? 0), bytes: episode.bytes ?? 0)
     }
 
     private func openSection(_ section: LesenSection) {
@@ -227,7 +202,7 @@ struct WeiterScreen: View {
 
 /// Was ein Knopf an einem Eintrag tut.
 enum WeiterAction {
-    case review, read, play, draft, redraft, replant, vault, finish, heard
+    case review, read, draft, redraft, replant, vault, finish
 }
 
 /// Ein Knopf an einem Eintrag; `primary` in Akzentfarbe.
@@ -294,15 +269,13 @@ struct WeiterNextCard: View {
 }
 
 /// Ein Eintrag als Zeile (`.weiter-item`): Titel, eine Metazeile (mit dem, was gerade läuft, und
-/// was vom üblichen Weg abweicht), bei Fehlern der Grund, darunter die Knöpfe der Stufe. Unter
-/// „Anhören“ eine Folge mit ihren Texten.
+/// was vom üblichen Weg abweicht), bei Fehlern der Grund, darunter die Knöpfe der Stufe.
 struct WeiterItemRow: View {
     let item: WeiterItem
     let weiter: WeiterModel
     let isBusy: Bool
     let open: () -> Void
     let act: (WeiterAction) -> Void
-    let openDoc: (String) -> Void
 
     private var failed: Bool { item.stage == "fehler" }
 
@@ -336,22 +309,6 @@ struct WeiterItemRow: View {
                     .foregroundStyle(Theme.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !item.docs.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(item.docs) { doc in
-                        Button {
-                            openDoc(doc.id)
-                        } label: {
-                            Label(doc.label, systemImage: "doc.text")
-                                .font(.footnote)
-                                .foregroundStyle(Theme.text2)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
             let buttons = actions
             if !buttons.isEmpty {
                 FlowLayout(spacing: 8) {
@@ -382,11 +339,9 @@ struct WeiterItemRow: View {
         switch item.stage {
         case "pruefen":
             return [WeiterButton("Prüfen", .review, primary: true)]
-        case "anhoeren":
-            return [WeiterButton(item.episode?.isStarted == true ? "Weiterhören" : "Anhören", .play, primary: true), WeiterButton("Als gehört markieren", .heard)]
         case "entscheiden":
             // „Nur lesen“ (Feed oder Gruppe): nur noch „Fertig, weg“.
-            if item.doc?.isReadOnly == true { return [WeiterButton("Fertig, weg", .finish, primary: true)] }
+            if item.doc.isReadOnly { return [WeiterButton("Fertig, weg", .finish, primary: true)] }
             var list: [WeiterButton] = []
             if weiter.ingestAvailable, item.ingest?.status != "uebernommen" { list.append(WeiterButton("Ins Wiki: entwerfen", .draft, primary: true)) }
             if weiter.vault { list.append(WeiterButton("Nur in den Vault", .vault)) }
@@ -409,16 +364,13 @@ struct WeiterItemRow: View {
 /// „Noch ungelesen“: Eingang und Stapel als Zahl mit dem Weg dorthin.
 struct WeiterUnreadCard: View {
     let counts: WeiterCounts
-    let episodes: Bool
     let open: (LesenSection) -> Void
-    let listen: () -> Void
-    let newEpisode: () -> Void
 
     var body: some View {
         if counts.eingang > 0 || counts.stapel > 0 {
             VStack(alignment: .leading, spacing: 10) {
                 IngestSectionHeader(title: "Noch ungelesen", count: counts.eingang + counts.stapel)
-                Text("Was du hörst oder zu Ende liest, landet von selbst oben unter „Entscheiden“.")
+                Text("Was du zu Ende liest, landet von selbst oben unter „Entscheiden“.")
                     .font(.footnote)
                     .foregroundStyle(Theme.text3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -427,14 +379,6 @@ struct WeiterUnreadCard: View {
                 }
                 if counts.stapel > 0 {
                     row(.stapel, "\(counts.stapel) \(counts.stapel == 1 ? "Text" : "Texte"), etwa \(counts.stapelMinutes) Min.")
-                    FlowLayout(spacing: 8) {
-                        Button("Unterwegs hören", action: listen)
-                            .buttonStyle(LesenQuietButtonStyle())
-                        if episodes {
-                            Button("Folge erzeugen", action: newEpisode)
-                                .buttonStyle(LesenQuietButtonStyle())
-                        }
-                    }
                 }
             }
         }
