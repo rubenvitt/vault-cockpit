@@ -833,5 +833,6 @@ test('inbox: an answer waits for the open sheet, unknown questions do not count'
   const item = await s.add('Die Versichertenkarte', 'c1');
   assert.deepEqual([item.state, item.answer, item.where], ['answer', { sheet: `${DAY}-plan`, block: 'q' }, 'Was brauchst du für den Zahnarzt?']);
   assert.equal((await s.inbox.taken('c1')).state, 'filed');
+  assert.equal((await s.inbox.move('c1', 'moment')).where, 'Tagesnotiz');
   assert.equal((await s.add('Und noch etwas', 'c2')).state, 'open');
 });
