@@ -23,6 +23,8 @@ public struct SheetDay: Decodable, Equatable, Sendable {
     public var weekly: SheetWeek?
     /// Eingang: Offenes und was an diesem Tag abgelegt wurde; nil bei älteren Servern.
     public var inbox: [InboxItem]?
+    /// Große Rituale, die gerade anstehen; nur am heutigen Tag, nil bei älteren Servern.
+    public var rituals: [SheetRitual]?
 
     public func sheet(_ kind: SheetKind) -> DaySheet? {
         switch kind {
@@ -30,6 +32,7 @@ public struct SheetDay: Decodable, Equatable, Sendable {
         case .review: review
         case .weekPlan: weekly?.plan.sheet
         case .weekReview: weekly?.review.sheet
+        case .stormReview, .ashes, .cycleRetro: ritual(kind)?.sheet
         }
     }
 
@@ -38,8 +41,11 @@ public struct SheetDay: Decodable, Equatable, Sendable {
         case .plan, .review: busy.contains(kind.rawValue)
         case .weekPlan: weekly?.plan.busy == true
         case .weekReview: weekly?.review.busy == true
+        case .stormReview, .ashes, .cycleRetro: ritual(kind)?.busy == true
         }
     }
+
+    public func ritual(_ kind: SheetKind) -> SheetRitual? { rituals?.first { $0.kind == kind } }
 
     /// Setzt einen Bogen vom Server ein, sofern er zu diesem Tag gehört.
     mutating func show(_ sheet: DaySheet) {
@@ -48,6 +54,8 @@ public struct SheetDay: Decodable, Equatable, Sendable {
         case .review: if date == sheet.date { review = sheet }
         case .weekPlan: if weekly?.plan.date == sheet.date { weekly?.plan.sheet = sheet }
         case .weekReview: if weekly?.review.date == sheet.date { weekly?.review.sheet = sheet }
+        case .stormReview, .ashes, .cycleRetro:
+            if let i = rituals?.firstIndex(where: { $0.kind == sheet.kind && $0.date == sheet.date }) { rituals?[i].sheet = sheet }
         }
     }
     /// Quellen, die gerade nicht gelesen wurden, in Worten.
@@ -58,16 +66,30 @@ public struct SheetDay: Decodable, Equatable, Sendable {
 }
 
 public enum SheetKind: String, Codable, CaseIterable, Sendable {
-    case plan, review, weekPlan, weekReview
+    case plan, review, weekPlan, weekReview, stormReview, ashes, cycleRetro
     public var title: String {
         switch self {
         case .plan: "Tagesplanung"
         case .review: "Tagesabschluss"
         case .weekPlan: "Wochenplanung"
         case .weekReview: "Wochenrückblick"
+        case .stormReview: "Feuersturm-Rückblick"
+        case .ashes: "Aschezeit"
+        case .cycleRetro: "Zyklus-Retro"
         }
     }
     public var isWeekly: Bool { self == .weekPlan || self == .weekReview }
+    public var isRitual: Bool { self == .stormReview || self == .ashes || self == .cycleRetro }
+}
+
+/// Rückblick auf einen Feuersturm oder Zyklus, oder der Beginn der Ruhewoche.
+public struct SheetRitual: Decodable, Equatable, Sendable {
+    public let kind: SheetKind
+    /// Letzter Tag des Feuersturms oder Zyklus, um den es geht.
+    public let date: String
+    public let title: String
+    public let busy: Bool
+    public var sheet: DaySheet?
 }
 
 /// Rückblick auf die alte und Planung der neuen Woche.

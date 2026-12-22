@@ -25,7 +25,7 @@ struct SheetScreen: View {
                     preparing
                 } else {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Der Bogen für \(span) ist noch nicht vorbereitet.")
+                        Text(kind.isRitual ? "Der Bogen ist noch nicht vorbereitet." : "Der Bogen für \(span) ist noch nicht vorbereitet.")
                         Button("Jetzt vorbereiten") { Task { _ = await store.create(kind) } }
                             .buttonStyle(InkButton(filled: true, wide: true))
                     }
@@ -71,6 +71,7 @@ struct SheetScreen: View {
 
     /// Tag oder Woche, um die es geht.
     private var span: String {
+        if kind.isRitual { return store.day?.ritual(kind)?.title ?? "" }
         guard kind.isWeekly else { return CockpitFormat.fullDay(store.date) }
         let slot = kind == .weekPlan ? store.day?.weekly?.plan : store.day?.weekly?.review
         guard let monday = slot?.date ?? store.sheet(kind)?.date else { return "die Woche" }
@@ -107,6 +108,9 @@ struct SheetScreen: View {
         case .review: "Tag abschließen"
         case .weekPlan: "Woche festlegen"
         case .weekReview: "Woche abschließen"
+        case .stormReview: "Feuersturm abschließen"
+        case .ashes: "Festhalten"
+        case .cycleRetro: "Zyklus abschließen"
         }
     }
 
