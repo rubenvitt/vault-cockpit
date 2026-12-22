@@ -342,7 +342,7 @@ public final class BackupStore {
     /// Ergebnis des Wiederherstellens; das Cockpit startet danach neu.
     public private(set) var restored: BackupRestoreResult?
 
-    /// Höchstgröße einer Sicherung beim Hochladen (32 MB wie der Server).
+    /// Höchstgröße einer Sicherung beim Hochladen (96 MB wie der Server).
     nonisolated public static let maxBytes = 96 * 1024 * 1024
 
     private let remote: RemoteModel<BackupStatus>
