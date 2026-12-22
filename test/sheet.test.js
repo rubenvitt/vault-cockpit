@@ -595,6 +595,36 @@ test('week plan: note, steps and flames; the day shows goal and flame, resend an
   assert.deepEqual([s.zunder.all.get('shelf').planned_on, s.zunder.all.get('shelf').phoenix, s.zunder.all.get('new1').status], [null, null, 'dropped']);
 });
 
+test('week plan: a failed step holds the note back until the retry', async () => {
+  const s = setup({ notes: WEEK, now: MONDAY, claude: [WEEK_PLAN, EVALUATION, EVALUATION] });
+  const { createTask } = s.zunder;
+  s.zunder.createTask = async () => { throw new Error('Zunder antwortet nicht'); };
+  const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
+  await send(s, sheet, { g: WEEK_ANSWERS.g, s: WEEK_ANSWERS.s });
+  await s.sheets.idle();
+  assert.equal(s.sheets.get(sheet.id).entries.find((e) => e.kind === 'weekNote').state, 'failed');
+  assert.equal(s.hasNote(FEUER), false);
+  s.zunder.createTask = createTask;
+  await s.sheets.retry(sheet.id);
+  await s.sheets.idle();
+  assert.ok(s.sheets.get(sheet.id).entries.every((e) => e.state === 'applied'));
+  assert.match(s.note(FEUER), /Holz kaufen `new1`/);
+});
+
+test('week plan: follows a review finished on Tuesday, never one still being written', async () => {
+  const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n## Feuer-Ziel\n\nDas Regal steht.\n';
+  const s = setup({ notes: { ...WEEK, [FEUER]: feuer }, now: new Date('2026-02-16T07:00:00Z'), claude: [new Error('aus')] });
+  await s.sheets.tick();
+  const review = s.store.get('2026-02-09-weekReview');
+  s.store.save({ ...review, state: 'working', submittedAt: 'x' });
+  await s.sheets.tick();
+  assert.equal(s.store.get('2026-02-16-weekPlan'), null);
+  s.store.save({ ...review, state: 'done', submittedAt: 'x' });
+  s.clock.now = new Date('2026-02-17T07:00:00Z');
+  await s.sheets.tick();
+  assert.ok(s.store.get('2026-02-16-weekPlan'));
+});
+
 test('week plan: no flame in the past', async () => {
   const s = setup({ notes: WEEK, now: new Date('2026-02-10T18:00:00Z'), claude: [WEEK_PLAN] });
   const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });

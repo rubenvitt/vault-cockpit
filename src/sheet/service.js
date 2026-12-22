@@ -129,13 +129,15 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     return { plan: state.weekPlan, review: state.weekReview };
   }
 
-  /** Montags den Rückblick vorbereiten, die Planung danach: Sie braucht, was im Rückblick steht. */
+  /** Montags den Rückblick vorbereiten; die Planung erst, wenn er fertig ist, auch an einem späteren Tag. */
   async function prepareWeek() {
     const at = today();
-    if (at !== mondayOf(at) || collector.isRest(at)) return;
+    if (collector.isRest(at)) return;
+    const isMonday = at === mondayOf(at);
     const { plan, review } = weekly(at);
-    if (review.ok && !review.sheet) await create({ date: at, kind: 'weekReview' });
-    else if (plan.ok && !plan.sheet && review.sheet?.state !== 'open') await create({ date: at, kind: 'weekPlan' });
+    const reviewed = review.sheet?.state === 'done';
+    if (isMonday && review.ok && !review.sheet) await create({ date: at, kind: 'weekReview' });
+    else if (plan.ok && !plan.sheet && (reviewed || (isMonday && !review.sheet))) await create({ date: at, kind: 'weekPlan' });
   }
 
   /** Die ersten drei des Tages: aus dem abgeschickten Plan, sonst aus der Reihenfolge in Zunder. */
