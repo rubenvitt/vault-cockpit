@@ -2,7 +2,7 @@ import CockpitShared
 import SwiftUI
 
 /// Sichten nativ (`/lesen/eingang` im Web): der Eingang als Kartenstapel. Die oberste Karte wischt
-/// man nach links (weg), rechts (lesen), unten (Stapel) oder oben (in den Vault), oder man nimmt
+/// man nach links (weg), rechts (lesen), unten (Stapel) oder oben (Ingest), oder man nimmt
 /// die Glas-Leiste darunter; ein Tipp auf die Karte öffnet den Text zum Reinlesen, ohne zu
 /// entscheiden. Unter der Karte liegen die nächsten echten Karten (`InboxStore.upcoming`), nach
 /// einer Entscheidung steht die nächste sofort da. Beim Ziehen sagen Stempel, Farbe des
@@ -244,7 +244,9 @@ struct EingangScreen: View {
             .accessibilityAction(named: "Weg") { decide(.weg) }
             .accessibilityAction(named: "Auf den Stapel") { decide(.stapel) }
             .accessibilityAction(named: "Jetzt lesen") { decide(.lesen) }
-            .accessibilityAction(named: "Im Vault ablegen") { decide(.vault) }
+            .accessibilityActions {
+                if store.model?.canFile(card) == true { Button("Ingest entwerfen") { decide(.ingest) } }
+            }
             .id(card.id)
             .transition(.asymmetric(insertion: .identity, removal: .opacity))
     }
@@ -268,7 +270,7 @@ struct EingangScreen: View {
         case .weg: .leading
         case .lesen: .trailing
         case .stapel: .bottom
-        case .vault: .top
+        case .ingest: .top
         }
     }
 
@@ -319,7 +321,7 @@ struct EingangScreen: View {
 
     // MARK: Leiste
 
-    /// Glas-Leiste unten: Rückgängig, Weg, Stapel, Lesen und (wo es geht) Ablegen. Der Knopf, den
+    /// Glas-Leiste unten: Rückgängig, Weg, Stapel, Lesen und (wo es geht) Ingest. Der Knopf, den
     /// die Vorsortierung vorschlägt, trägt einen Ring; beim Ziehen wächst der, zu dem es geht.
     private func actions(_ inbox: ReadingInboxModel) -> some View {
         let card = store.card
@@ -346,7 +348,7 @@ struct EingangScreen: View {
                 readButton(suggested: suggested, enabled: card != nil)
                     .keyboardShortcut(.rightArrow, modifiers: [])
                 if canFile {
-                    moveButton(.vault, suggested: suggested, enabled: true, size: 46)
+                    moveButton(.ingest, suggested: suggested, enabled: true, size: 46)
                         .keyboardShortcut("a", modifiers: [])
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
@@ -361,7 +363,7 @@ struct EingangScreen: View {
         .animation(Motion.of(Motion.snap, reduced: reduceMotion), value: suggested)
     }
 
-    /// Runder Knopf für Weg, Stapel oder Ablegen.
+    /// Runder Knopf für Weg, Stapel oder Ingest.
     private func moveButton(_ move: TriageMove, suggested: TriageMove?, enabled: Bool, size: CGFloat = 58) -> some View {
         Button { decide(move) } label: {
             Image(systemName: move.symbol)
@@ -451,7 +453,7 @@ struct EingangScreen: View {
     /// Bei „Lesen“ geht die Leseansicht sofort auf. Scheitert es, legt der Store die Karte zurück.
     private func decide(_ move: TriageMove) {
         guard let card = store.card, !isFlying, !store.isUndoing else { return }
-        if move == .vault, store.model?.canFile(card) != true { return }
+        if move == .ingest, store.model?.canFile(card) != true { return }
         committed += 1
         if move == .lesen {
             model.libraryPath.append(.reader(id: card.id, resume: card.isStarted))
@@ -469,7 +471,8 @@ struct EingangScreen: View {
             if let decision = move.decision {
                 await store.decide(decision)
             } else {
-                await store.file()
+                // Der Entwurf steht gleich als „wartet“ unter Ingest.
+                if await store.file() { model.cockpit?.ingest.record(card.id, status: IngestStatus.waiting) }
             }
         }
     }
@@ -490,7 +493,7 @@ struct EingangScreen: View {
         case .weg: return CGSize(width: -width, height: 0)
         case .lesen: return CGSize(width: width, height: 0)
         case .stapel: return CGSize(width: 0, height: height * 0.8)
-        case .vault: return CGSize(width: 0, height: -height)
+        case .ingest: return CGSize(width: 0, height: -height)
         }
     }
 
@@ -500,7 +503,7 @@ struct EingangScreen: View {
         switch flight.move {
         case .weg: return -14
         case .lesen: return 14
-        case .stapel, .vault: return 0
+        case .stapel, .ingest: return 0
         }
     }
 

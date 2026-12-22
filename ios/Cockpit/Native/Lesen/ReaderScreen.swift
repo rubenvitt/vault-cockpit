@@ -249,10 +249,10 @@ struct ReaderScreen: View {
                     .transition(barTransition)
             }
             if deciding {
-                ReaderDecisionBar(fertig: model.decisions.fertig, vault: model.vault, drafts: model.ingest != nil, busy: store.busy, onFinish: {
+                ReaderDecisionBar(fertig: model.decisions.fertig, ingest: model.canIngest, busy: store.busy, onFinish: {
                     decide(store, close: true) { await $0.finish() }
-                }, onVault: { wiki in
-                    moveToVault(store, wiki: wiki)
+                }, onIngest: {
+                    draftIngest(store)
                 }, onClose: {
                     services.context.toasts.signal(.selection)
                     decisionsClosed = true
@@ -287,7 +287,7 @@ struct ReaderScreen: View {
     private func showsDecisions(_ store: ReaderStore, _ model: ReadingDocModel) -> Bool {
         guard !decisionsClosed, reachedEnd else { return false }
         let open = model.doc.status == .inbox || model.doc.status == .stack
-        return open && (model.decisions.fertig || model.vault)
+        return open && (model.decisions.fertig || model.canIngest)
     }
 
     private func barKey(_ store: ReaderStore, _ model: ReadingDocModel) -> String {
@@ -393,17 +393,11 @@ struct ReaderScreen: View {
                     }
                     .disabled(store.busy.contains("fertig"))
                 }
-                if model.vault {
+                if model.canIngest {
                     Button {
-                        moveToVault(store, wiki: true)
+                        draftIngest(store)
                     } label: {
-                        Label(model.ingest != nil ? "Ingest entwerfen" : "In den Vault", systemImage: model.ingest != nil ? "books.vertical" : "archivebox")
-                    }
-                    .disabled(store.busy.contains("vault"))
-                    Button {
-                        moveToVault(store, wiki: false)
-                    } label: {
-                        Label("Nur in den Vault, ohne Wiki", systemImage: "doc")
+                        Label("Ingest entwerfen", systemImage: "sparkles")
                     }
                     .disabled(store.busy.contains("vault"))
                 }
@@ -472,18 +466,18 @@ struct ReaderScreen: View {
 
     // MARK: Entscheiden
 
-    /// „Fertig, weg“, „In den Vault“, „Zurück auf den Stapel“; danach keine Leiste am Ende mehr.
+    /// „Fertig, weg“, „Ingest entwerfen“, „Zurück auf den Stapel“; danach keine Leiste am Ende mehr.
     /// Mit `close` („Fertig, weg“) schließt sich die Leseansicht; die Meldung mit „Rückgängig“
     /// bleibt in der Ansicht darunter stehen.
-    /// „Ingest entwerfen“ (`wiki`): Notiz in den Vault, danach entwirft der Server; der `IngestStore`
+    /// „Ingest entwerfen“: der Server entwirft; der `IngestStore`
     /// erfährt es und fragt nach, bis der Entwurf bereit ist. Die Leiste „Wiki“ zeigt so lange den
     /// Stand, und der fertige Entwurf öffnet sich von selbst (`followsDraft`). Liegt er schon bereit
     /// (der Nachtlauf entwirft oft vor dem Lesen), geht die Prüfansicht gleich auf.
-    private func moveToVault(_ store: ReaderStore, wiki: Bool) {
+    private func draftIngest(_ store: ReaderStore) {
         let id = docID
         decide(store) { reader in
-            guard await reader.moveToVault(wiki: wiki) else { return false }
-            if wiki, services?.ingest != nil {
+            guard await reader.draftIngest() else { return false }
+            if services?.ingest != nil {
                 followsDraft = true
                 if reader.model?.ingest?.status == IngestStatus.ready {
                     openReviewWhenReady(IngestStatus.ready)

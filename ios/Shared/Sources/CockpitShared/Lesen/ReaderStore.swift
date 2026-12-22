@@ -3,7 +3,7 @@ import Observation
 
 /// Leseansicht eines Dokuments: Text als Blöcke, Lesefortschritt und Entscheidungen nach dem Lesen.
 ///
-/// Fortschritt, Status, „Fertig, weg“ und „In den Vault“ ändern die Ansicht sofort und gehen ohne
+/// Fortschritt, Status, „Fertig, weg“ und „Ingest“ ändern die Ansicht sofort und gehen ohne
 /// Netz in den `ReadingBuffer` (wie offline.js im Web).
 ///
 /// Fortschritt: Die Oberfläche meldet beim Scrollen `scrolled(progress:firstVisibleBlock:)`;
@@ -156,13 +156,10 @@ public final class ReaderStore {
         await decide(ReadingAction.finish, ["id": docID], to: .gone, key: "fertig")
     }
 
-    /// „In den Vault“ (V): Notiz mit Volltext, dann archiviert. Mit `wiki` (Standard) entwirft
-    /// der Server danach einen Ingest fürs Wiki; ohne ist es „Nur in den Vault“ wie unter „Weiter“.
+    /// „Ingest entwerfen“ (V): archiviert den Text, Claude entwirft den Ingest fürs Wiki.
     @discardableResult
-    public func moveToVault(wiki: Bool = true) async -> Bool {
-        var fields = ["id": docID, "volltext": "1"]
-        if wiki { fields["wiki"] = "1" }
-        return await decide(ReadingAction.vault, fields, to: .archive, key: "vault")
+    public func draftIngest() async -> Bool {
+        await decide(ReadingAction.vault, ["id": docID, "volltext": "1", "wiki": "1"], to: .archive, key: "vault")
     }
 
     /// Status setzen, z. B. „Zurück auf den Stapel“ (`.stack`).

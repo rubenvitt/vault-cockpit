@@ -56,14 +56,14 @@ make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die 
   Eingang als Kartenstapel. `GET /api/lesen/eingang` bringt die oberste Karte und die nächsten acht
   (`next`); nach einer Entscheidung liegt die nächste sofort oben, gesendet wird der Reihe nach, und
   erst wenn alles angekommen ist, lädt der Eingang neu. Scheitert eine Entscheidung, kommen sie und
-  alle noch nicht gesendeten zurück. Wischen: links weg, rechts lesen, unten Stapel, oben in den
-  Vault (nur wo „Ablegen“ geht); die Richtung steht nach 14 pt fest, ausgelöst wird ab 28 % der
+  alle noch nicht gesendeten zurück. Wischen: links weg, rechts lesen, unten Stapel, oben Ingest
+  (nur wo er geht); die Richtung steht nach 14 pt fest, ausgelöst wird ab 28 % der
   Kartenbreite bzw. 110 pt, ein Schwung reicht (`EingangSwipe`). Beim Ziehen zeigen Stempel,
   Farbschein und der passende Knopf, wohin es geht; an der Schwelle, beim Loslassen und beim
   Rückgängig gibt es Haptik. Die Karte trägt den Vorschlag der Vorsortierung (`InboxSuggestion`:
   Wahl, Anteil, Verteilung als Balken), der vorgeschlagene Knopf einen Ring. Ein Tipp auf die Karte
   öffnet den Text zum Reinlesen, ohne zu entscheiden. Glas-Leiste: Rückgängig, Weg, Stapel, Lesen,
-  Ablegen; mit Tastatur Pfeile, Z und A. Oben der Gruppenfilter als Menü und „x von y heute“ als
+  Ingest; mit Tastatur Pfeile, Z und A. Oben der Gruppenfilter als Menü und „x von y heute“ als
   Ring. Weg, Stapel und Lesen zeigen keine Meldung mehr.
 - **Heute** (`Cockpit/Native/Blatt/`, Stores `SheetStore` und `DictationStore`): Tagesplanung und Tagesabschluss,
   von Claude auf dem Server vorbereitet (`src/sheet/`, `/api/blatt`), dazu Aufgaben und Termine. Vorschläge sind
@@ -93,9 +93,9 @@ make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die 
   oben „Als Nächstes“ (ein Knopf: Prüfen, „Alle
   entwerfen lassen“ oder Sprung auf eine Stufe), darunter Prüfen · Entscheiden · Fehler ·
   Weiterlesen · Läuft mit der Spur je Text (Gelesen · Entwurf · Im Wiki · Eingepflanzt) und
-  den Knöpfen der Stufe (Ins Wiki: entwerfen, Nur in den Vault, Fertig, weg,
-  Erneut entwerfen bzw. einpflanzen). „Fertig, weg“ und „Nur in den Vault“
-  nehmen den Eintrag sofort heraus (bei Ablehnung zurück, Meldung mit „Rückgängig“). Läuft etwas,
+  den Knöpfen der Stufe (Ins Wiki: entwerfen, Fertig, weg,
+  Erneut entwerfen bzw. einpflanzen). „Fertig, weg“
+  nimmt den Eintrag sofort heraus (bei Ablehnung zurück, Meldung mit „Rückgängig“). Läuft etwas,
   lädt der Bildschirm alle 5 s neu. Der Stapel zeigt oben „n Texte sind gelesen – wie
   weiter?“ (`decide`). Fixtures: `lesen-weiter*.json`, `lesen-stapel-weiter.json`,
   erzeugt aus src/lesen/weiter.js.
@@ -116,8 +116,9 @@ make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die 
   (`extended`). „Neu entwerfen“, „Entwurf verwerfen“, „Text lesen“ und „Original“ stehen im Menü.
   Claudes Text kommt vom Server schon als Baum (`view`), die App parst kein Markdown. Der Stapel
   zeigt das Abzeichen („Ingest bereit“ öffnet die Prüfansicht) oder „Ingest entwerfen“, die
-  Leseansicht nur das Abzeichen: Dort entwirft „Ingest entwerfen“ nach dem Lesen (`wiki=1`, Notiz
-  mit Volltext), „Nur in den Vault, ohne Wiki“ steht im Menü. Solange ein Entwurf
+  Leseansicht nur das Abzeichen: Dort entwirft „Ingest entwerfen“ nach dem Lesen (`wiki=1`). In den
+  Vault kommt Gelesenes nur per Ingest; was eine ältere Version noch gepuffert hat, geht unverändert raus
+  (`ReadingOutbox`). Solange ein Entwurf
   entsteht und ein Bildschirm zuschaut, fragt `IngestStore` alle 3 s nach. Ohne Netz meldet jede
   Aktion „Keine Verbindung …“, gepuffert wird nichts. Fixtures: `COCKPIT_FIXTURES=<Ordner> node
   --test test/lesen-ingest-web.test.js` schreibt `lesen-ingest-*.json` (neue Dokument-IDs; die

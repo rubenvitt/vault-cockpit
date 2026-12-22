@@ -13,7 +13,7 @@ extension Theme {
     static let wash = Color(light: 0xF4F0E9, dark: 0x262320)
     /// „Auf den Stapel“.
     static let stack = Color(light: 0x2F6F4E, dark: 0x4ADE80)
-    /// „In den Vault“.
+    /// „Ingest“ im Eingang.
     static let vault = Color(light: 0x3B5B92, dark: 0x93B4EE)
 }
 

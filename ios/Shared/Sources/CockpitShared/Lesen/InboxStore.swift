@@ -40,9 +40,9 @@ public final class InboxStore {
         let card: InboxCard
         let path: String
         let fields: [String: String]
-        /// Meldung nach dem Senden (nur „Im Vault ablegen“; Weg, Stapel und Lesen zeigt die Karte).
+        /// Meldung nach dem Senden (nur „Ingest“; Weg, Stapel und Lesen zeigt die Karte).
         let announce: Bool
-        /// Stand vor der Entscheidung: letzte Entscheidung von heute, ihr Rückgängig, „Ablegen“.
+        /// Stand vor der Entscheidung: letzte Entscheidung von heute, ihr Rückgängig, ob „Ingest“ ging.
         let last: ReadingDocRef?
         let undo: UndoAction?
         let vault: Bool
@@ -108,7 +108,7 @@ public final class InboxStore {
         await advance(ReadingAction.sort, ["ziel": decision.rawValue], announce: false)
     }
 
-    /// „Im Vault ablegen“ (A): Notiz mit Volltext, ungelesen; Rückgängig legt zurück.
+    /// „Ingest“ (A): Claude entwirft, der Text verlässt den Eingang; Rückgängig legt zurück.
     @discardableResult
     public func file() async -> Bool {
         guard let model, let card = model.doc, model.canFile(card) else { return false }
@@ -301,17 +301,14 @@ public final class InboxStore {
     }
 }
 
-/// Stapel: Zeitfenster, Sortierung, Gruppe und „Im Vault ablegen“.
+/// Stapel: Zeitfenster, Sortierung und Gruppe.
 @MainActor
 @Observable
 public final class StackStore {
     public private(set) var query = StackQuery()
-    /// Dokumente (IDs), an denen gerade eine Aktion läuft.
-    public private(set) var busy: Set<String> = []
 
     private let remote: RemoteModel<ReadingStackModel>
     private let context: CockpitContext
-    private var actions: ReadingActions { ReadingActions(context: context) }
 
     public init(context: CockpitContext) {
         self.context = context
@@ -383,38 +380,5 @@ public final class StackStore {
             }
         }
         return loaded
-    }
-
-    // MARK: Ablegen
-
-    /// „Im Vault ablegen“: sofort aus der Liste, mit Rückgängig; lädt danach neu.
-    @discardableResult
-    public func file(_ item: StackItem) async -> Bool {
-        guard let before = remote.model, model?.vault == true, !busy.contains(item.id) else { return false }
-        busy.insert(item.id)
-        defer { busy.remove(item.id) }
-        remote.model?.items.removeAll { $0.id == item.id }
-        remote.model?.count = max(0, before.count - 1)
-        do {
-            let response = try await actions.send(ReadingAction.file, ["id": item.id])
-            context.toasts.signal(.success)
-            actions.show(response) { [weak self] undo in
-                Task { await self?.replay(undo) }
-            }
-            await refresh()
-            return true
-        } catch {
-            if remote.model?.zeit == before.zeit, remote.model?.filter == before.filter { remote.model = before }
-            context.report(error)
-            return false
-        }
-    }
-
-    /// Spielt ein Rückgängig ab und lädt neu.
-    @discardableResult
-    public func replay(_ undo: UndoAction) async -> Bool {
-        guard await actions.run(undo.action, undo.fields) != nil else { return false }
-        await refresh()
-        return true
     }
 }

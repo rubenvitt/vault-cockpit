@@ -241,9 +241,9 @@ public struct ReadingInboxModel: Decodable, Equatable, Sendable {
     public let noFeedCount: Int
     /// Chips zeigen, wenn es Gruppen gibt oder ein Filter aktiv ist.
     public let showGroups: Bool
-    /// „Im Vault ablegen“ geht für die oberste Karte.
+    /// „Ingest“ geht für die oberste Karte.
     public var vault: Bool
-    /// „Im Vault ablegen“ gibt es überhaupt (ohne Blick auf die Karte); nil bei älteren Servern.
+    /// „Ingest“ gibt es überhaupt (ohne Blick auf die Karte); nil bei älteren Servern.
     public let vaultEnabled: Bool?
 
     enum CodingKeys: String, CodingKey {
@@ -274,7 +274,7 @@ public struct ReadingInboxModel: Decodable, Equatable, Sendable {
         today.total > 0 ? min(1, max(0, Double(today.seen) / Double(today.total))) : 0
     }
 
-    /// „Im Vault ablegen“ für `card`: nie aus einem Feed „nur lesen“.
+    /// „Ingest“ für `card`: nie aus einem Feed „nur lesen“.
     public func canFile(_ card: InboxCard) -> Bool {
         (vaultEnabled ?? vault) && !card.doc.isReadOnly
     }
@@ -346,7 +346,7 @@ public struct ReadingStackModel: Decodable, Equatable, Sendable {
     public var count: Int
     public var items: [StackItem]
     public let window: StackWindow?
-    /// „Im Vault ablegen“ geht.
+    /// Ingest geht.
     public let vault: Bool
     /// Ingest ist eingerichtet (dann trägt jeder Eintrag `ingest`); fehlt bei älteren Servern.
     public let ingest: Bool?
@@ -530,7 +530,7 @@ public struct ReaderStackEntry: Decodable, Equatable, Hashable, Identifiable, Se
     public var displayTitle: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? url }
 }
 
-/// Knöpfe nach dem Lesen: „Fertig, weg“, „In den Vault“, „Zurück auf den Stapel“.
+/// Knöpfe nach dem Lesen: „Fertig, weg“, „Ingest entwerfen“, „Zurück auf den Stapel“.
 public struct ReaderDecisions: Decodable, Equatable, Sendable {
     public let fertig: Bool
     public let vault: Bool
@@ -589,6 +589,9 @@ public struct ReadingDocModel: Decodable, Equatable, Sendable {
     public var decisions: ReaderDecisions
     /// Ingest: Stand des Entwurfs und ob „Ingest entwerfen“ geht; nil ohne Ingest-Dienst.
     public var ingest: ReaderIngest?
+
+    /// „Ingest entwerfen“ nach dem Lesen: nur mit Ingest-Dienst, ohne ihn kommt nichts in den Vault.
+    public var canIngest: Bool { vault && ingest != nil }
 }
 
 // MARK: Antworten der Aktionen

@@ -111,7 +111,7 @@ struct LesenActions<Content: View>: View {
     }
 }
 
-/// Knopf „Im Vault ablegen“, „Ingest entwerfen“ usw. (`.btn.quiet`): eine Glas-Kapsel.
+/// Knopf „Ingest entwerfen“, „Fertig, weg“ usw. (`.btn.quiet`): eine Glas-Kapsel.
 struct LesenQuietButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 

@@ -2,10 +2,8 @@ import Foundation
 import Observation
 
 /// „Weiter“ (`/api/lesen/weiter`): wo jeder Text steht und was als Nächstes geht. Die Aktionen
-/// sind die des Lesens (Ingest entwerfen, Nur in den Vault, Fertig, weg,
-/// Erneut entwerfen bzw. einpflanzen); danach lädt die Seite neu, weil ein Text dabei die Stufe
-/// wechselt. Was verschwindet („Fertig, weg“, „Nur in den Vault“), geht
-/// sofort aus der Liste und kommt bei Ablehnung zurück; die Meldung hat „Rückgängig“.
+/// sind die des Lesens (Ingest entwerfen, Fertig, weg, Erneut entwerfen bzw. einpflanzen); danach lädt die Seite neu, weil ein Text dabei die Stufe
+/// wechselt. Was verschwindet („Fertig, weg“), geht sofort aus der Liste und kommt bei Ablehnung zurück; die Meldung hat „Rückgängig“.
 @MainActor
 @Observable
 public final class WeiterStore {
@@ -51,13 +49,6 @@ public final class WeiterStore {
     @discardableResult
     public func plant(_ item: WeiterItem) async -> Bool {
         return await run(item, IngestAction.plant, ["id": item.doc.id])
-    }
-
-    /// „Nur in den Vault“: Lesestapel-Notiz mit Volltext, archiviert. Mit Rückgängig.
-    @discardableResult
-    public func toVault(_ item: WeiterItem) async -> Bool {
-        guard model?.vault == true else { return false }
-        return await run(item, ReadingAction.vault, ["id": item.doc.id, "volltext": "1"], remove: true)
     }
 
     /// „Fertig, weg“: gelesen, ohne Notiz. Mit Rückgängig.
