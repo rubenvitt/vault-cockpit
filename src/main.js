@@ -593,6 +593,7 @@ const sheets = createSheets({
   claude: createClaudeWriter({ model: () => cockpitSettings.get().sheet.model }),
   editor,
   settings: cockpitSettings,
+  state: captureState,
   zunder: () => cockpit.zunder(),
   flameCalendar: () => {
     const { sheet, tz } = cockpitSettings.get();

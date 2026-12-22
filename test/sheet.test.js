@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanAnswers, cleanSheet } from '../src/sheet/blocks.js';
+import { cleanAnswers, cleanSheet, plain } from '../src/sheet/blocks.js';
 import { createCollector } from '../src/sheet/collect.js';
 import { createFlameCalendar } from '../src/sheet/lichtung.js';
 import { createSheets } from '../src/sheet/service.js';
@@ -12,6 +12,7 @@ import { written } from '../src/sheet/apply.js';
 import { createEditor } from '../src/vault/edit.js';
 import { buildIndex, openIndex } from '../src/vault/index.js';
 import { compilePolicy } from '../src/vault/policy.js';
+import { renderMarkdown } from '../src/web/markdown-render.js';
 
 const quiet = { info() {}, warn() {}, error() {} };
 const DAY = '2026-02-10';
@@ -124,10 +125,11 @@ function setup({ tasks = TASKS, notes = {}, claude = null, now = new Date('2026-
   const flames = [];
   const flameCalendar = { create: async (e) => (flames.push(e), `ev${flames.length}`), remove: async () => void flames.pop() };
   const clock = { now };
+  const jots = new Map();
   const store = createSheetStore({ dir });
   const editor = createEditor({ vaultPath: root, index });
   const make = () => createSheets({
-    store, editor, settings, claude: writer, zunder: () => zunder, flameCalendar: () => flameCalendar, now: () => clock.now, logger: quiet,
+    store, editor, settings, state: jots, claude: writer, zunder: () => zunder, flameCalendar: () => flameCalendar, now: () => clock.now, logger: quiet,
     collector: createCollector({ index, settings, zunder: () => zunder, calendars, now: () => clock.now, logger: quiet }),
   });
   return { root, dir, store, zunder, asked, flames, clock, make, sheets: make(), note: (p = NOTE) => readFileSync(join(root, p), 'utf8'), writeNote: (t) => writeFileSync(join(root, NOTE), t), hasNote: (p = NOTE) => existsSync(join(root, p)) };
@@ -419,6 +421,22 @@ test('note: foreign and generated text stays inert, own words keep their links',
   await send(s, sheet, { r: { confirmed: true, value: { items: { shelf: 'partly' } } }, g: { confirmed: true, value: { text: 'siehe [[Werkstatt]]' } }, n: { confirmed: true, value: { text: 'ok' } } });
   await s.sheets.idle();
   assert.equal(s.note().match(/evil/g).length, 4);
-  assert.doesNotMatch(s.note(), /!\[|(?<!\\)</);
+  assert.doesNotMatch(s.note(), /!\[|</);
+  assert.doesNotMatch(JSON.stringify(renderMarkdown(plain(image))), /<img|<a[^>]*>x/);
   assert.match(s.note(), /siehe \[\[Werkstatt\]\]/);
+});
+
+test('jot: lands once in the note of its day and can be taken back', () => {
+  const s = setup();
+  const jot = { text: 'Schnee im Garten\nund Ruhe', cid: 'erfassung-0001', at: '2026-02-09T20:15:00Z' };
+  s.sheets.jot(jot);
+  s.sheets.jot(jot);
+  s.sheets.jot({ text: 'Zweites', cid: 'erfassung-0002', at: '2026-02-09T21:00:00Z' });
+  const path = 'daily-notes/2026-02-09.md';
+  assert.match(s.note(path), /## 📝 Notizen\n- 21:15 Schnee im Garten\n  und Ruhe\n- 22:00 Zweites\n\n## 🔥/);
+  s.sheets.unjot('erfassung-0001');
+  assert.match(s.note(path), /## 📝 Notizen\n- 22:00 Zweites\n\n## 🔥/);
+  assert.throws(() => s.sheets.unjot('erfassung-0001'), { status: 404 });
+  s.sheets.jot(jot);
+  assert.doesNotMatch(s.note(path), /Schnee/);
 });

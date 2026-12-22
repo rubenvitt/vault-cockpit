@@ -24,6 +24,12 @@ export function sheetRoutes({ sheets }) {
         message: 'Angekommen',
         sheet: await sheets.submit({ id: form.get('id'), revision: form.get('fassung'), answers: json(form.get('antworten')), sendId: form.get('sendung') }),
       }),
+      '/aktion/blatt/erlebtes': async (form) => {
+        const cid = form.get('cid');
+        const { path } = sheets.jot({ text: form.get('text'), cid, at: form.get('zeit') });
+        return { message: 'Steht in der Tagesnotiz', path, undo: { action: '/aktion/blatt/erlebtes/zurueck', fields: { cid } } };
+      },
+      '/aktion/blatt/erlebtes/zurueck': async (form) => (sheets.unjot(form.get('cid')), { message: 'Aus der Tagesnotiz genommen' }),
       '/aktion/blatt/nochmal': async (form) => ({ message: 'Noch ein Versuch', sheet: await sheets.retry(form.get('id')) }),
       '/aktion/blatt/rueckfrage': async (form) => ({ message: 'Antwort angekommen', sheet: await sheets.answer(form.get('id'), form.get('antwort')) }),
       '/aktion/blatt/zuruecknehmen': async (form) => ({ message: 'Zurückgenommen', sheet: await sheets.undo(form.get('id'), form.get('eintrag')) }),

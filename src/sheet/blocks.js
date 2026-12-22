@@ -221,8 +221,10 @@ export function cleanAnswers(raw, blocks) {
 /**
  * Fremder oder von Claude geschriebener Text für eine Notiz: Termintitel kommen auch aus
  * Einladungen. Ohne Links, Einbettungen, HTML und Code, damit die Notiz beim Öffnen nichts lädt.
+ * Die Zeichen werden ersetzt statt maskiert, weil nicht jeder Leser Backslashes beachtet.
  */
-export const plain = (text) => line(text, 2000).replace(/[\\[\]<>`]/g, '\\$&');
+const INERT = { '[': '(', ']': ')', '<': '‹', '>': '›', '`': '’', '\\': '/' };
+export const plain = (text) => line(text, 2000).replace(/[\\[\]<>`]/g, (c) => INERT[c]);
 
 /** Antwort als lesbarer Text; `clean` für die Texte der Optionen, Selbstgeschriebenes bleibt. */
 export function answerText(b, v, clean = (t) => t) {
