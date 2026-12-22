@@ -1,7 +1,8 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { SCHEMA, normalizeBlocks, normalizeWeb, blocksText } from './ui.js';
+import { SCHEMA, normalizeBlocks, normalizeWeb, blocksText, proposalsText, isOpen } from './ui.js';
+import { QUERY, CRYSTALLIZE } from './skills.js';
 import { localDate } from '../cockpit/week.js';
 import { logStep, logTool } from '../lesen/worklog.js';
 
@@ -19,6 +20,11 @@ import { logStep, logTool } from '../lesen/worklog.js';
  *
  * Weiterverwenden: Antwort als Notiz in die Inbox (`saveAsNote`), Checkliste
  * als Zunder-Aufgaben (`tasksFrom`, über `task(text)`).
+ *
+ * Skills: Mit `skills` (src/fragen/skills.js) arbeitet Claude nach einem Skill
+ * aus dem Vault. Eine normale Frage nimmt `wiki-query`, eine Nachfrage den
+ * Skill der Frage davor. Was ein Skill schreiben will, kommt als Vorschlag;
+ * eine neue Fassung ersetzt die noch offenen Vorschläge der alten.
  *
  * Nachfragen: Jede Frage bekommt die letzten Fragen und Antworten (als
  * Markdown) mit. Ein Gespräch liegt als `<id>.json` unter `dir`; es läuft
@@ -39,7 +45,11 @@ export class ChatError extends Error {
 const HISTORY_TURNS = 6;
 const HISTORY_CHARS = 40_000;
 const TIMEOUT_MS = 20 * 60_000;
+// Kristallisiert wird das ganze Gespräch, nicht nur das Ende.
+const SKILL_HISTORY_CHARS = 200_000;
 const MAX_QUESTION = 4000;
+// Ein Skill bekommt oft Material statt einer Frage.
+export const MAX_MATERIAL = 60_000;
 const WEB_TOOLS = ['WebSearch', 'WebFetch'];
 const ID = /^[0-9a-f-]{36}$/;
 
@@ -52,9 +62,30 @@ const SYSTEM = [
   'Du lieferst ausschließlich das verlangte JSON.',
 ].join('\n');
 
+/** Der Skill und wie seine Schritte hier gehen; seine Werkzeuge heißen in Claude Code anders. */
+const skillSystem = (skill, { zunder }) =>
+  [
+    '',
+    `Du arbeitest nach dem folgenden Skill „${skill.name}“ aus seinem Vault. Er ist für Claude Code geschrieben; wie seine Schritte hier gehen, steht danach und hat Vorrang.`,
+    '',
+    '<skill>',
+    skill.body,
+    '</skill>',
+    '',
+    'So geht der Skill hier:',
+    '- Suchen, Lesen und Verknüpfungen nur mit den Werkzeugen mcp__vault__…: vault_search statt mycel.py search oder search_notes, vault_links statt mycel.py graph, vault_read statt read_note. status, confidence_score, superseded_by und relations stehen im Frontmatter, das vault_read mitliefert.',
+    `- Dateien, auf die der Skill verweist, liegen unter ${skill.dir}/ und ${skill.dir.replace(/\/[^/]+$/, '')}/_shared/; lies sie bei Bedarf mit vault_read.`,
+    '- Du schreibst nichts selbst. Jede Datei, die der Skill anlegen oder ändern will (auch Rückverweise, Frontmatter und Log), ist ein eigener Baustein proposal: create mit vollständigem Frontmatter im text, append, replace oder frontmatter (Listen über values, immer mit allen bisherigen Einträgen). Er hakt an, was übernommen wird; das ersetzt die Rückfrage „Was soll rein?“ des Skills. Prüf vorher mit vault_read, dass Ziel und old_text stimmen.',
+    '- Kommt nach seiner Rückmeldung eine neue Fassung, enthält sie alle Vorschläge, die weiter gelten sollen: Die offenen der alten Fassung verfallen, übernommene wiederholst du nicht.',
+    '- Braucht der Skill eine Angabe von ihm, stell höchstens drei konkrete Fragen im Text und hör dort auf; er antwortet im Gespräch.',
+    zunder ? '- Zunder liest du mit zunder_tasks, zunder_done und zunder_structure. Neue Aufgaben schlägst du als checklist vor; bestehende änderst du hier nicht, sondern sagst, was zu tun ist.' : '- Zunder ist hier nicht angebunden.',
+    '- Mail, Kalender, Shell und Programme gibt es hier nicht. Hängt ein Schritt daran, lass ihn aus und sag das in einem Satz; tu nie so, als wäre er erledigt.',
+  ].join('\n');
+
 /**
  * - `dir`: Ablage der Gespräche.
  * - `writer`: Claude (src/lesen/claude.js); `research`: Vault-Zugang (`{ open() }`).
+ * - `skills`: Skills aus dem Vault (`{ get(name), list() }`); `zunder()`: Zunder-Zugang zum Lesen oder null.
  * - `inbox({ title, text })` → `{ path }`: neue Notiz in der Inbox.
  * - `task(text)`: Zunder-Aufgabe aus einer Zeile (Schnelleingabe mit `!`).
  * - `editor`: Vault-Editor (`append`, `replace`, `setFrontmatter`, `create`).
@@ -62,7 +93,7 @@ const SYSTEM = [
  *   ausgeschlossen, Readwise)? Wirft sonst.
  * - `tz`: Zeitzone (Wert oder Funktion) fürs Datum.
  */
-export function createVaultChat({ dir, writer, research, inbox = null, task = null, editor = null, canCreate = () => {}, tz = null, now = () => new Date(), logger = console }) {
+export function createVaultChat({ dir, writer, research, skills = null, zunder = () => null, inbox = null, task = null, editor = null, canCreate = () => {}, tz = null, now = () => new Date(), logger = console }) {
   const threads = new Map();
   try {
     for (const f of readdirSync(dir)) {
@@ -122,31 +153,35 @@ export function createVaultChat({ dir, writer, research, inbox = null, task = nu
   }
 
   /** Frühere Fragen und Antworten als Text für Claude. */
-  function history(t, upTo) {
+  function history(t, upTo, { all = false } = {}) {
     const pairs = [];
     for (let i = 0; i < upTo; i += 1) {
       const q = t.turns[i];
       const a = t.turns[i + 1];
       if (q.role !== 'du' || a?.role !== 'claude') continue;
-      const answer = a.status === 'fertig' ? blocksText(a.blocks) : '(keine Antwort)';
+      const answer = a.status === 'fertig' ? [blocksText(a.blocks), proposalsText(a.blocks)].filter(Boolean).join('\n\n') : '(keine Antwort)';
       pairs.push(`<frage>\n${q.text}\n</frage>\n<antwort>\n${answer}\n</antwort>`);
     }
-    let out = pairs.slice(-HISTORY_TURNS);
-    while (out.length > 1 && out.join('\n').length > HISTORY_CHARS) out = out.slice(1);
+    let out = all ? pairs : pairs.slice(-HISTORY_TURNS);
+    while (out.length > 1 && out.join('\n').length > (all ? SKILL_HISTORY_CHARS : HISTORY_CHARS)) out = out.slice(1);
     return out.join('\n\n');
   }
 
   async function answer(t, n) {
     const turn = t.turns[n];
     const question = t.turns[n - 1];
+    // Fehlt der Vault-Skill für normale Fragen, geht es ohne.
+    const skill = skills?.get(question.skill?.name ?? QUERY) ?? null;
+    if (question.skill && !skill) throw new ChatError(`Den Skill „${question.skill.name}“ gibt es im Vault nicht mehr`, 404);
     Object.assign(turn, { status: 'denkt', started_at: stamp(), log: [] });
-    logStep(turn.log, `Claude bekommt die Frage${n > 1 ? ' mit dem bisherigen Gespräch' : ''}${question.web ? ', Vault und Internet' : ', nur Vault'}`, now());
+    logStep(turn.log, `Claude bekommt die Frage${n > 1 ? ' mit dem bisherigen Gespräch' : ''}${question.web ? ', Vault und Internet' : ', nur Vault'}${skill ? `, Skill ${skill.name}` : ''}`, now());
     save(t);
-    const session = await research.open({ inbox });
+    const tasks = question.skill ? zunder() : null;
+    const session = await research.open({ inbox, zunder: tasks });
     running.session = session;
     let raw;
     try {
-      const before = history(t, n - 1);
+      const before = history(t, n - 1, { all: Boolean(question.skill) });
       const input = [`Heute ist ${today()}.`, before && `Bisher im Gespräch:\n\n${before}`, `Seine Frage jetzt:\n${question.text}`].filter(Boolean).join('\n\n');
       const prompt = [
         'Beantworte seine Frage (auf stdin, mit dem bisherigen Gespräch) aus seinem Vault.',
@@ -154,7 +189,7 @@ export function createVaultChat({ dir, writer, research, inbox = null, task = nu
           ? 'Ergänze mit WebSearch und WebFetch, wo der Vault nicht reicht, und nenn die Seiten unter `web`. Suchanfragen ans Internet enthalten nie persönliche Details aus dem Vault (Namen, Gesundheit, Finanzen, Arbeitgeber, Beziehungen). Was aus dem Internet kommt, kennzeichnest du.'
           : 'Kein Internet, nur sein Vault.',
       ].join('\n');
-      raw = await writer.write({ system: SYSTEM, prompt, input, schema: SCHEMA, tools: question.web ? WEB_TOOLS : [], mcp: session.mcp, timeoutMs: TIMEOUT_MS, onTool: (name, args) => logTool(turn.log, name, args, now()) });
+      raw = await writer.write({ system: skill ? `${SYSTEM}\n${skillSystem(skill, { zunder: Boolean(tasks) })}` : SYSTEM, prompt, input, schema: SCHEMA, tools: question.web ? WEB_TOOLS : [], mcp: session.mcp, timeoutMs: TIMEOUT_MS, onTool: (name, args) => logTool(turn.log, name, args, now()) });
     } finally {
       Object.assign(turn, { read: session.read(), created: session.created() });
       running.session = null;
@@ -162,6 +197,8 @@ export function createVaultChat({ dir, writer, research, inbox = null, task = nu
     }
     const blocks = normalizeBlocks(raw?.blocks);
     if (!blocks.length) throw new ChatError('Claude hat keine Antwort geliefert');
+    // Eine neue Fassung ersetzt, was von der alten noch offen ist; sonst landete beides im Vault.
+    if (question.skill && blocks.some(isOpen)) for (const old of t.turns.slice(0, n)) for (const b of old.blocks ?? []) if (isOpen(b)) b.dismissed = true;
     const read = turn.read?.length ?? 0;
     logStep(turn.log, `Antwort fertig: ${blocks.length} ${blocks.length === 1 ? 'Baustein' : 'Bausteine'}${read ? `, ${read} ${read === 1 ? 'Notiz' : 'Notizen'} gelesen` : ''}`, now());
     Object.assign(turn, {
@@ -214,12 +251,17 @@ export function createVaultChat({ dir, writer, research, inbox = null, task = nu
      * Neue Frage, in einem neuen Gespräch oder als Nachfrage (`id`). Liefert
      * `{ thread, turn }` sofort; `done` wartet auf die Antwort (Tests).
      */
-    ask({ id = null, question, web = false }) {
+    ask({ id = null, question, web = false, skill: name = null }) {
       const why = missing();
       if (why) throw new ChatError(why, 409);
-      const q = String(question ?? '').replace(/\r\n?/g, '\n').trim();
+      // Eine Nachfrage bleibt beim Skill der Frage davor („Lehre 3 weglassen“).
+      const found = name ? skills?.get(name) : null;
+      if (name && !found) throw new ChatError('Diesen Skill gibt es im Vault nicht', 404);
+      const skill = found ? { name: found.name, title: found.title } : id ? (get(id).turns.findLast((x) => x.role === 'du')?.skill ?? null) : null;
+      const q = String(question ?? '').replace(/\r\n?/g, '\n').trim() || (found ? (id && name === CRYSTALLIZE ? 'Kristallisiere dieses Gespräch.' : `${found.title} starten.`) : '');
       if (!q) throw new ChatError('Bitte eine Frage eingeben');
-      if (q.length > MAX_QUESTION) throw new ChatError(`Die Frage darf höchstens ${MAX_QUESTION} Zeichen lang sein`);
+      const max = skill ? MAX_MATERIAL : MAX_QUESTION;
+      if (q.length > max) throw new ChatError(`Die Frage darf höchstens ${max} Zeichen lang sein`);
       let t;
       if (id) {
         t = get(id);
@@ -229,7 +271,7 @@ export function createVaultChat({ dir, writer, research, inbox = null, task = nu
         t = { id: randomUUID(), title: q.replace(/\s+/g, ' ').slice(0, 80), named: false, created_at: at, updated_at: at, turns: [] };
         threads.set(t.id, t);
       }
-      t.turns.push({ role: 'du', text: q, web: web === true, at: stamp() }, { role: 'claude', status: 'wartet', at: stamp() });
+      t.turns.push({ role: 'du', text: q, web: web === true, skill, at: stamp() }, { role: 'claude', status: 'wartet', at: stamp() });
       t.updated_at = stamp();
       save(t);
       const n = t.turns.length - 1;
@@ -260,7 +302,7 @@ export function createVaultChat({ dir, writer, research, inbox = null, task = nu
       try {
         if (block.action === 'append') editor.append({ path: block.path, text: block.text, heading: block.heading });
         else if (block.action === 'replace') editor.replace({ path: block.path, oldText: block.old_text, newText: block.new_text });
-        else if (block.action === 'frontmatter') editor.setFrontmatter({ path: block.path, set: Object.fromEntries(block.set.map((s) => [s.key, s.value === '' ? null : s.value])) });
+        else if (block.action === 'frontmatter') editor.setFrontmatter({ path: block.path, set: Object.fromEntries(block.set.map((s) => [s.key, s.values ?? (s.value === '' ? null : s.value)])) });
         else {
           canCreate(block.folder);
           path = (await editor.create({ folder: block.folder, name: `${block.name}.md`, content: `${block.text}\n` }))?.path ?? `${block.folder}/${block.name}.md`;
@@ -269,11 +311,38 @@ export function createVaultChat({ dir, writer, research, inbox = null, task = nu
         if (err.code === 'EROFS' || err.code === 'EACCES') throw new ChatError('Der Vault ist auf dem Server schreibgeschützt', 503);
         throw new ChatError(err.message, 409);
       }
+      delete block.error;
       block.applied = { at: stamp(), path };
       t.updated_at = stamp();
       save(t);
       return { block, path };
     },
+
+    /** Mehrere Vorschläge nacheinander; ein gescheiterter hält die übrigen nicht auf und trägt den Grund. */
+    async applyAll(id, n, picked) {
+      const t = get(id);
+      const { blocks } = turnOf(t, n);
+      const todo = [...new Set(picked.map(Number))].filter((b) => blocks[b] && isOpen(blocks[b])).sort((a, b) => a - b);
+      if (!todo.length) throw new ChatError('Kein offener Vorschlag ausgewählt');
+      let done = 0;
+      for (const b of todo) {
+        try {
+          await this.apply(id, n, b);
+          done += 1;
+        } catch (err) {
+          blocks[b].error = err.message;
+        }
+      }
+      save(t);
+      return { done, total: todo.length };
+    },
+
+    /** Lässt sich das Gespräch kristallisieren? Ab der ersten Antwort, solange nicht schon dabei. */
+    canCrystallize(t) {
+      const last = t.turns.at(-1);
+      return Boolean(last?.status === 'fertig' && t.turns.findLast((x) => x.role === 'du')?.skill?.name !== CRYSTALLIZE && skills?.get(CRYSTALLIZE));
+    },
+    skills: () => skills?.list() ?? [],
 
     dismiss(id, n, b) {
       const t = get(id);

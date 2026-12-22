@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { normalizeBlocks, renderBlocks, blocksText, normalizeWeb, SCHEMA } from '../src/fragen/ui.js';
+import { createSkills } from '../src/fragen/skills.js';
 import { createVaultChat } from '../src/fragen/chat.js';
 import { readingRoutes } from '../src/lesen/http.js';
 import { readingNav } from '../src/lesen/pages.js';
@@ -358,4 +359,105 @@ test('Fragen: Worklog zeigt grob, was Claude tut, live und danach eingeklappt', 
     assert.doesNotMatch(page, /<details class="worklog" data-worklog open/, 'eingeklappt');
     const api = JSON.parse((await routes.pages['/api/fragen'](c(`/api/fragen?id=${r.thread.id}`))).body);
     assert.deepEqual(api.thread.turns[1].worklog.map((w) => w.text), ['Claude bekommt die Frage, nur Vault', 'Sucht im Vault nach „Schlaf“', 'Liest „Hund“ und „2026-10-20“', 'Schreibt das Ergebnis zusammen', 'Antwort fertig: 1 Baustein, 1 Notiz gelesen']);
+  }));
+
+/** Erfundener Vault mit zwei Wiki-Skills und einem übrigen. */
+function skillVault(dir) {
+  const put = (name, text) => {
+    mkdirSync(join(dir, '_System/claude-skills', name), { recursive: true });
+    if (text) writeFileSync(join(dir, '_System/claude-skills', name, 'SKILL.md'), text);
+  };
+  put('wiki-query', '---\ntype: skill\n---\n\n# Nachschlagen — Antworten mit Beleg\n\nREGEL-NACHSCHLAGEN');
+  put('wiki-crystallize', '# Kristallisieren — Arbeit wird Wissen\n\nREGEL-KRISTALL');
+  put('post', '# Post\n\nLies die Mails mit fastmail.\n\n```bash\nls\n```');
+  put('_shared');
+  return createSkills({ vaultPath: dir });
+}
+
+test('Skills: Katalog aus dem Vault mit Titel, Untertitel und Grenzen; kein Weg hinaus', () =>
+  withDir((dir) => {
+    const skills = skillVault(dir);
+    assert.deepEqual(skills.list().map((s) => [s.name, s.title, s.subtitle, s.main]), [
+      ['wiki-crystallize', 'Kristallisieren', 'Arbeit wird Wissen', true],
+      ['wiki-query', 'Nachschlagen', 'Antworten mit Beleg', true],
+      ['post', 'Post', null, false],
+    ]);
+    assert.equal(skills.get('post').limits, 'Hier nicht dabei: Mail, Programme auf dem Mac');
+    for (const bad of ['../wiki-query', 'wiki-query/..', '_shared', '', null, 'fehlt']) assert.equal(skills.get(bad), null);
+    assert.deepEqual(createSkills({ vaultPath: join(dir, 'nichts') }).list(), []);
+  }));
+
+test('Skills: Fragen nimmt wiki-query, ein gewählter Skill bekommt das ganze Gespräch und bleibt bei Nachfragen', () =>
+  withDir(async (dir) => {
+    const skills = skillVault(join(dir, 'vault'));
+    const proposal = (name) => ({ type: 'proposal', action: 'create', folder: 'wiki', name, text: `# ${name}`, why: 'neu' });
+    const plain = { title: 'T', blocks: [{ type: 'text', markdown: 'ok' }], followups: [] };
+    const { chat, calls } = setup(join(dir, 'fragen'), {
+      options: { skills },
+      answers: [...Array(8).fill(plain), { title: 'K', blocks: [proposal('A'), proposal('B')] }, { title: 'K', blocks: [proposal('A2')] }],
+    });
+    const first = chat.ask({ question: 'Frage 1' });
+    await first.done;
+    const id = first.thread.id;
+    assert.match(calls.writes[0].system, /REGEL-NACHSCHLAGEN/);
+    for (let i = 2; i <= 8; i += 1) await chat.ask({ id, question: `Frage ${i}` }).done;
+    assert.doesNotMatch(calls.writes[7].input, /Frage 1\n/, 'normale Nachfrage: nur das Ende');
+    assert.equal(chat.canCrystallize(chat.get(id)), true);
+
+    await chat.ask({ id, question: '', skill: 'wiki-crystallize' }).done;
+    assert.match(calls.writes[8].system, /REGEL-KRISTALL/);
+    assert.doesNotMatch(calls.writes[8].system, /REGEL-NACHSCHLAGEN/);
+    assert.match(calls.writes[8].input, /Frage 1\n[\s\S]*Kristallisiere dieses Gespräch\.$/);
+    assert.equal(chat.canCrystallize(chat.get(id)), false);
+
+    await chat.ask({ id, question: 'B weglassen' }).done;
+    assert.match(calls.writes[9].system, /REGEL-KRISTALL/, 'Nachfrage bleibt beim Skill');
+    assert.match(calls.writes[9].input, /<vorschlag art="create" ziel="wiki\/B\.md" stand="offen">/);
+    assert.ok(chat.get(id).turns[17].blocks.every((b) => b.dismissed), 'neue Fassung ersetzt die offenen Vorschläge');
+
+    assert.throws(() => chat.ask({ question: 'x', skill: 'fehlt' }), (e) => e.status === 404);
+    assert.throws(() => chat.ask({ question: '' }), /Frage eingeben/);
+  }));
+
+test('Skills: mehrere Vorschläge zusammen übernehmen, ein Fehler hält die übrigen nicht auf; Listen im Frontmatter', () =>
+  withDir(async (dir) => {
+    const { chat, calls } = setup(join(dir, 'fragen'), {
+      options: { skills: skillVault(join(dir, 'vault')) },
+      answers: [{
+        title: 'T',
+        blocks: [
+          { type: 'proposal', action: 'frontmatter', path: 'projekte/Hund.md', set: [{ key: 'sources', value: '', values: ['a', 'b'] }], why: 'w' },
+          { type: 'proposal', action: 'replace', path: 'projekte/Hund.md', old_text: 'fehlt', new_text: 'x', why: 'w' },
+          { type: 'proposal', action: 'append', path: 'projekte/Hund.md', text: '- neu', why: 'w' },
+          { type: 'proposal', action: 'append', path: 'projekte/Hund.md', text: '- nicht angehakt', why: 'w' },
+        ],
+      }],
+    });
+    const routes = readingRoutes({ store: createReadingStore({ path: ':memory:' }), fragen: { chat, index: { resolveLink: () => null }, visible }, logger: quiet });
+    const c = (path) => ({ url: new URL(`https://vault.test${path}`), user: 'ruben', tz: 'Europe/Berlin', write: { csrf: 'c', back: path }, flash: null, nav: routes.nav });
+    const start = (await routes.pages['/fragen'](c('/fragen'))).html;
+    assert.match(start, /<a href="\/fragen\?skill=wiki-crystallize">Kristallisieren<\/a>/);
+    assert.match(start, /Weitere Skills \(1\)/);
+    assert.match((await routes.pages['/fragen'](c('/fragen?skill=post'))).html, /name="skill" value="post"[\s\S]*Hier nicht dabei: Mail|Hier nicht dabei: Mail[\s\S]*name="skill" value="post"/);
+
+    const { id } = await routes.actions['/aktion/fragen/frage'](new URLSearchParams({ frage: '', skill: 'wiki-crystallize' }), {});
+    await new Promise((res) => setTimeout(res, 20));
+    const page = (await routes.pages['/fragen'](c(`/fragen?id=${id}`))).html;
+    assert.equal(page.match(/name="bloecke"/g).length, 4);
+    assert.match(page, /Angehakte übernehmen/);
+
+    const form = new URLSearchParams({ id, turn: '1' });
+    for (const b of ['0', '1', '2']) form.append('bloecke', b);
+    assert.equal((await routes.actions['/aktion/fragen/uebernehmen'](form, {})).message, '2 von 3 übernommen');
+    assert.deepEqual(calls.edits[0], ['frontmatter', { path: 'projekte/Hund.md', set: { sources: ['a', 'b'] } }]);
+    assert.equal(calls.edits.length, 2, 'nicht Angehaktes bleibt draußen');
+    const { thread } = JSON.parse((await routes.pages['/api/fragen'](c(`/api/fragen?id=${id}`))).body);
+    assert.equal(thread.turns[1].open, 2);
+    assert.match(thread.turns[1].blocks[1].error, /kommt in der Notiz nicht vor/);
+    assert.deepEqual(thread.turns[0].skill, { name: 'wiki-crystallize', title: 'Kristallisieren' });
+    // Komma-Liste, wie die App sie schickt.
+    assert.equal((await routes.actions['/aktion/fragen/uebernehmen'](new URLSearchParams({ id, turn: '1', bloecke: '1,3' }), {})).message, '1 von 2 übernommen');
+    await assert.rejects(routes.actions['/aktion/fragen/uebernehmen'](new URLSearchParams({ id, turn: '1', bloecke: '3' }), {}), /Kein offener Vorschlag/);
+    const list = JSON.parse((await routes.pages['/api/fragen'](c('/api/fragen'))).body);
+    assert.deepEqual(Object.keys(list.skills[0]).sort(), ['limits', 'main', 'name', 'subtitle', 'title']);
   }));

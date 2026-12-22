@@ -18,7 +18,8 @@ import { toWebRequest, writeWebResponse } from '../http/bridge.js';
  * `read()` die Pfade der Notizen, die Claude gelesen hat (für die Quellen),
  * und `close()`. Mit `open({ inbox })` (`({ title, text }) → { path }`) kommt
  * ein Werkzeug dazu, das eine neue Notiz in der Inbox anlegt; `created()`
- * nennt die angelegten.
+ * nennt die angelegten. `zunder` (src/capture/zunder.js) ergänzt Werkzeuge, die
+ * Aufgaben nur lesen, für Skills.
  */
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }], structuredContent: data });
@@ -27,7 +28,7 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: f
 const MAX_BODY = 1024 * 1024;
 
 /** Die Werkzeuge; `seen` sammelt gelesene Pfade. `semantic` als Wert oder Funktion. */
-export function researchServer({ index, semantic: semanticOrGetter = null, layoutHint = null, seen = new Set(), inbox = null, created = [] }) {
+export function researchServer({ index, semantic: semanticOrGetter = null, layoutHint = null, seen = new Set(), inbox = null, zunder = null, created = [] }) {
   const semantic = typeof semanticOrGetter === 'function' ? semanticOrGetter() : semanticOrGetter;
   const server = new McpServer({ name: 'vault-recherche', version: '1.0.0' });
   const open = () => index.filterPaths({ include: ['core', 'readwise'], includeSensitive: false });
@@ -169,6 +170,34 @@ export function researchServer({ index, semantic: semanticOrGetter = null, layou
     );
   }
 
+  if (zunder) {
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+    const read = (name, title, description, inputSchema, run) =>
+      server.registerTool(name, { title, description, inputSchema, annotations: READ_ONLY }, async (args) => {
+        try {
+          return ok(await run(args));
+        } catch (err) {
+          return fail(`Zunder: ${err.message}`);
+        }
+      });
+    read(
+      'zunder_tasks',
+      'Aufgaben lesen',
+      'Aufgaben aus Zunder: mit query Volltextsuche, sonst nach Filtern. phoenix_role z.B. "flamme", "feuer_schritt", "sturm_ziel", "zyklus_ziel"; phoenix_fire wie "2026-W43".',
+      {
+        query: z.string().optional(),
+        status: z.array(z.enum(['open', 'in_progress', 'feedback', 'review', 'blocked', 'done', 'dropped'])).optional(),
+        planned_on: day.optional(),
+        phoenix_role: z.string().optional(),
+        phoenix_fire: z.string().optional(),
+        include_closed: z.boolean().optional(),
+      },
+      async ({ query, ...filters }) => ({ tasks: (query ? await zunder.search(query) : await zunder.filterTasks(filters)).slice(0, 200) }),
+    );
+    read('zunder_done', 'Erledigtes lesen', 'Logbuch der erledigten Aufgaben je Tag.', { from: day, to: day }, async ({ from, to }) => ({ days: await zunder.doneLog(from, to) }));
+    read('zunder_structure', 'Bereiche und Projekte', 'Bereiche in Zunder mit ihren Projekten.', {}, async () => ({ areas: await zunder.listStructure() }));
+  }
+
   return server;
 }
 
@@ -181,11 +210,11 @@ const same = (a, b) => {
 /** `index`, `semantic` (Wert oder Funktion), `layoutHint` wie beim MCP-Server des Cockpits. */
 export function createResearchVault({ index, semantic = null, layoutHint = null, logger = console }) {
   return {
-    async open({ inbox = null } = {}) {
+    async open({ inbox = null, zunder = null } = {}) {
       const token = randomBytes(24).toString('base64url');
       const seen = new Set();
       const created = [];
-      const handler = createMcpHandler(() => researchServer({ index, semantic, layoutHint, seen, inbox, created }));
+      const handler = createMcpHandler(() => researchServer({ index, semantic, layoutHint, seen, inbox, zunder, created }));
       const http = createServer(async (req, res) => {
         try {
           if (!same(req.headers.authorization ?? '', `Bearer ${token}`)) {
