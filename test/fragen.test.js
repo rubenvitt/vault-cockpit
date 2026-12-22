@@ -462,7 +462,7 @@ test('Skills: mehrere Vorschläge zusammen übernehmen, ein Fehler hält die üb
     assert.deepEqual(Object.keys(list.skills[0]).sort(), ['limits', 'main', 'name', 'subtitle', 'title']);
   }));
 
-test('Skills: Vorschläge ändern keine Skills; Zunder und Internet nie im selben Lauf', () =>
+test('Skills: Vorschläge ändern keine Skills; mit Internet keine Zunder-Werkzeuge', () =>
   withDir(async (dir) => {
     const opened = [];
     const { chat, calls } = setup(join(dir, 'fragen'), {
