@@ -107,11 +107,11 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
   async function buildWeek({ id, date, kind, revision }) {
     const { day, week, top = [], material } = await weeks.collect(kind, date);
     const sheet = { id, date, kind, revision, free: false, state: 'open', createdAt: stamp(), day, week, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
-    const ctx = { tasks: day.tasks, deferred: day.tasks, top, goal: day.goal, goals: week.goals ?? [], days: week.days ?? [] };
+    const ctx = { tasks: day.tasks, deferred: day.tasks, top, goal: day.goal, goals: week.goals ?? [], days: week.days ?? [], today: today(), now: clock(now(), settings.get().tz) };
     let made = null;
     if (claude.available()) {
       try {
-        made = cleanSheet(await claude.write({ ...weekRequest(kind, { sheet, material, recent: store.recent(date, HISTORY, { week: true }), today: today() }), schema: sheetSchema(kind), timeoutMs: TIMEOUT_MS }), kind, ctx);
+        made = cleanSheet(await claude.write({ ...weekRequest(kind, { sheet, material, recent: store.recent(date, HISTORY, { week: true }), today: today(), now: ctx.now }), schema: sheetSchema(kind), timeoutMs: TIMEOUT_MS }), kind, ctx);
       } catch (err) {
         logger.warn?.(`Bogen ${id}: Claude hat keinen Bogen geliefert, Kurzbogen: ${err.message}`);
       }

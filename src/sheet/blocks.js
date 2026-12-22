@@ -141,7 +141,7 @@ function cleanBlock(raw, mode, ctx) {
   if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, 1) } : null;
   if (kind === 'timeslot') {
     if (mode === 'plan' && ctx.hasFlame) return null;
-    if (mode === 'weekPlan' && !ctx.days.includes(raw.date)) return null;
+    if (mode === 'weekPlan' && (!ctx.days.includes(raw.date) || (raw.date === ctx.today && raw.from < ctx.now))) return null;
     if (!TIME.test(raw.from ?? '') || !TIME.test(raw.to ?? '') || minutesOf(raw.to) - minutesOf(raw.from) < 15) return null;
     const known = new Map(ctx.tasks.map((t) => [t.id, t]));
     const options = [...new Set([...(raw.suggestion ?? []), ...(raw.options ?? []).map((o) => o?.id)])].filter((id) => known.has(id)).slice(0, 5).map((id) => taskOption(known.get(id)));

@@ -1,5 +1,5 @@
 import { addDays, describeWeek, localDate, weekId, weekOf } from '../cockpit/week.js';
-import { cell, dayLabel, findFeuer, findFeuersturm } from '../cockpit/feuer.js';
+import { baseName, cell, dayLabel, findFeuer, findFeuersturm } from '../cockpit/feuer.js';
 import { answerText, line, plain, RESULTS } from './blocks.js';
 import { dayStart, sectionText, slim } from './collect.js';
 
@@ -172,10 +172,10 @@ export function weekReviewText(sheet) {
   const open = r.all.filter((o) => ['partly', 'missed'].includes(r.items[o.id]));
   const minutes = week.minutes.filter((d) => d.minutes > 0);
   return `${[
-    '---', `type: ${REVIEW_TYPE}`, `feuersturm: "[[${storm.title}]]"`, `feuer: "[[${day.feuer.title}]]"`, `woche: W${storm.number}`, `zeitraum: "${range}"`,
+    '---', `type: ${REVIEW_TYPE}`, `feuersturm: "[[${storm.title}]]"`, `feuer: "[[${baseName(day.feuer.path)}]]"`, `woche: W${storm.number}`, `zeitraum: "${range}"`,
     ...(r.score === null ? [] : [`score: ${r.score}`]), ...(r.word ? [`ziel_status: ${r.word}`] : []),
     'tags:', '  - phönix-progression', `  - ${REVIEW_TYPE}`, '---', '',
-    `# ${title}`, '', `> Feuersturm: [[${storm.title}]] · Woche **${storm.number}/12** · ${range} · Feuer: [[${day.feuer.title}]]`,
+    `# ${title}`, '', `> Feuersturm: [[${storm.title}]] · Woche **${storm.number}/12** · ${range} · Feuer: [[${baseName(day.feuer.path)}]]`,
     ...section('Strukturelle Outputs', outputs ? outputs.block.options.filter((o) => outputs.value.options.includes(o.id)).map((o) => `- ${plain(o.text)}`).join('\n') : ''),
     ...section('Feuer-Ziel', [day.goal ?? '', r.word ? `→ ${r.icon} ${r.word}` : r.own && `→ ${quote(r.own)}`].filter(Boolean).join('\n\n')),
     ...section('Schritte und Flammen', r.all.length ? [
