@@ -46,7 +46,8 @@ export function shadowItems(shadow, now = Date.now()) {
     return {
       id: `sync-shadow-${dev.device}`,
       name: `Vergleich ${dev.name ?? dev.device}`,
-      state: problems.length ? 'error' : stale ? 'unknown' : 'ok',
+      // Ein alter Vergleich sagt nichts über heute, auch wenn er Abweichungen fand.
+      state: stale ? 'unknown' : problems.length ? 'error' : 'ok',
       summary,
       lastOkAt: problems.length ? null : dev.at,
       lastErrorAt: problems.length ? dev.at : null,
