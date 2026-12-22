@@ -485,12 +485,12 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       }
     },
 
-    /** Nimmt einen Eintrag zurück; das Fazit im selben Abschnitt geht dabei vorher mit. */
+    /** Nimmt einen Eintrag zurück. Was auf seiner Notiz aufbaut (Fazit, Links und Abschluss eines Rituals), geht vorher mit. */
     async undo(sheet, id, save) {
       const e = sheet.entries.find((x) => x.id === id);
       if (!e) throw new Error('Diesen Eintrag gibt es nicht');
       if (e.state !== 'applied') return e;
-      const later = ['note', 'weekNote', 'ritualNote'].includes(e.kind) ? sheet.entries.filter((x) => x.kind === 'evaluation' && x.state === 'applied') : [];
+      const later = ['note', 'weekNote', 'ritualNote'].includes(e.kind) ? sheet.entries.filter((x) => x.state === 'applied' && (x.kind === 'evaluation' || (e.kind === 'ritualNote' && x !== e && x.kind.startsWith('ritual')))).reverse() : [];
       for (const x of [...later, e]) {
         await KIND[x.kind].undo(x, sheet);
         x.state = 'undone';

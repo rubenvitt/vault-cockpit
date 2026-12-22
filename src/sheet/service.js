@@ -138,6 +138,17 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, { top })) };
   }
 
+  /** Zwischen Vorbereiten und Abschicken vergehen Tage: Datum und Kennzahlen gelten vom Abschicken. */
+  function refreshRitual(sheet) {
+    sheet.ritual.today = today();
+    try {
+      const target = rituals.due(today()).find((r) => sheetId(r.date, r.kind) === sheet.id);
+      if (target) sheet.ritual = rituals.collect(target, today()).ritual;
+    } catch (err) {
+      logger.warn?.(`Bogen ${sheet.id}: Kennzahlen vom Vorbereiten, ${err.message}`);
+    }
+  }
+
   /**
    * Große Rituale, die heute anstehen, und abgeschickte noch zwei Tage zum Nachlesen. Ist das
    * Ritual woanders erledigt worden, verschwindet der vorbereitete Bogen.
@@ -146,7 +157,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     return rituals.due(today()).map(({ kind, date, title, ok }) => {
       const id = sheetId(date, kind);
       return { kind, date, title, ok, busy: queues.has(id), sheet: view(store.get(id)) };
-    }).filter(({ ok, sheet }) => ok || (sheet?.submittedAt && (sheet.state !== 'done' || localDate(new Date(sheet.submittedAt), settings.get().tz) >= addDays(today(), -2))));
+    }).filter(({ ok, sheet }) => ok || (sheet?.submittedAt && (sheet.state !== 'done' || sheet.entries.some((e) => e.state === 'failed') || localDate(new Date(sheet.submittedAt), settings.get().tz) >= addDays(today(), -2))));
   }
 
   /** Wochenbögen, die an diesem Tag dran sind; der Sonntag schaut schon auf die nächste Woche. */
@@ -334,7 +345,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         sheet.sendId = sendId;
         sheet.submittedAt = stamp();
         sheet.state = 'working';
-        sheet.entries = sheet.free && !Object.keys(sheet.answers).length ? [] : planEntries(sheet);
+        if (isRitual(sheet.kind)) refreshRitual(sheet);
+        sheet.entries = sheet.free && !isRitual(sheet.kind) && !Object.keys(sheet.answers).length ? [] : planEntries(sheet);
         return store.save(sheet);
       });
       if (saved.state !== 'done') inBackground(id);
@@ -462,10 +474,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
           if (store.get(id)?.state === 'working') inBackground(id);
         }
       }
-      for (const { kind, date } of rituals.due(today())) {
-        const id = sheetId(date, kind);
-        if (store.get(id)?.state === 'working') inBackground(id);
-      }
+      // Auch nach der Frist: Ein angefangenes Ritual soll nicht hängen bleiben.
+      for (const s of store.ofKinds(RITUAL_KINDS)) if (s.state === 'working') inBackground(s.id);
       for (const n of [-14, -7, 0, 7]) {
         for (const kind of WEEK_KINDS) {
           const id = sheetId(addDays(mondayOf(today()), n), kind);
