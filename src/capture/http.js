@@ -42,7 +42,7 @@ function successMessage(result) {
 
 function errorMessage(status, error) {
   if (status === 401) return 'Token abgelehnt. Den Capture-Token im Kurzbefehl prüfen.';
-  if (status === 503) return 'Aufgaben mit ! gehen erst, wenn das Cockpit mit Zunder verbunden ist. Ohne ! vorne wird es eine Notiz.';
+  if (status === 503) return 'Aufgaben mit ! gehen erst, wenn Laterne mit Zunder verbunden ist. Ohne ! vorne wird es eine Notiz.';
   if (status === 502) return `Zunder lehnt ab: ${error}`;
   return `Fehler: ${error}`;
 }

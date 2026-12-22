@@ -19,7 +19,7 @@ test('report header counts', () => {
   assert.ok(r.includes('12 bestätigt · 4 ergänzt · 2 neu · 3 Entwürfe befördert · 5 verblasst · 1 Offen-Punkte erledigt'));
   assert.ok(r.includes('Rückstau: 431 Einträge · Entwürfe im Angebot: 74'));
   assert.ok(r.includes('- neu [[neu-0]]'));
-  assert.ok(r.includes('↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf 2026-12-18-0300'));
+  assert.ok(r.includes('↩️ Rückgängig: Seite „Träume“ in Laterne, Lauf 2026-12-18-0300'));
 });
 
 test('at most two ideas rendered', () => {

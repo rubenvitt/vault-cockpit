@@ -330,7 +330,7 @@ test('Login aus dem Rahmen des Players: Link zur Anmeldung im ganzen Fenster sta
   });
 });
 
-test('CSP: Seiten lassen sich nur vom Cockpit selbst einrahmen (Player beim Seitenwechsel)', async () => {
+test('CSP: Seiten lassen sich nur von Laterne selbst einrahmen (Player beim Seitenwechsel)', async () => {
   await withServer(async ({ call }) => {
     const csp = (await call('/login', { headers: { 'sec-fetch-dest': 'iframe' } })).headers.get('content-security-policy');
     assert.match(csp, /frame-src 'self'/);
@@ -872,7 +872,7 @@ function fakeActions() {
     },
     async move(id, ziel) {
       calls.push(['move', id, ziel]);
-      const location = ziel === 'inbox' ? { kind: 'inbox' } : { kind: 'project', id: 'p1', name: 'Vault Cockpit', area_name: 'Programmieren' };
+      const location = ziel === 'inbox' ? { kind: 'inbox' } : { kind: 'project', id: 'p1', name: 'Laterne', area_name: 'Programmieren' };
       return { id, ref: null, title: 'Zahnarzt', status: 'open', location };
     },
     async setPhoenix(id, fire) {
@@ -1166,7 +1166,7 @@ test('Zuordnen und Phönix: Meldung mit Rückgängig', async () => {
       await login();
       const csrf = csrfFrom(await (await call('/')).text());
       const moved = await (await call('/aktion/zuordnen', { method: 'POST', form: { id: 'z1', ziel: 'project:p1', prev: 'inbox', csrf }, accept: 'application/json' })).json();
-      assert.equal(moved.message, 'Programmieren / Vault Cockpit: Zahnarzt');
+      assert.equal(moved.message, 'Programmieren / Laterne: Zahnarzt');
       assert.deepEqual(moved.undo, { action: '/aktion/zuordnen', fields: { id: 'z1', ziel: 'inbox' } });
       const back = await (await call('/aktion/zuordnen', { method: 'POST', form: { id: 'z1', ziel: 'inbox', csrf }, accept: 'application/json' })).json();
       assert.equal(back.message, 'Inbox: Zahnarzt');
@@ -1221,7 +1221,7 @@ function fakeNotes() {
     archiveFolder: () => '40-archiv',
     move(p, folder, name = null) {
       calls.push(['move', p, folder, ...(name ? [name] : [])]);
-      if (folder === 'privat') throw new ActionError('„privat“ ist vertraulich oder ausgeschlossen; dorthin legt das Cockpit nichts ab', 403);
+      if (folder === 'privat') throw new ActionError('„privat“ ist vertraulich oder ausgeschlossen; dorthin legt Laterne nichts ab', 403);
       if (name) return { path: `${folder}/${name}.md`, from: p, changed: true, updated: [{ path: 'a.md' }, { path: 'b.md' }], left: [{ path: 'c.md', title: 'C' }], hidden: 1 };
       return { path: `${folder}/Idee.md`, from: p, changed: true };
     },
@@ -1240,7 +1240,7 @@ function fakeNotes() {
     },
     link(p, target) {
       calls.push(['link', p, target]);
-      if (target === 'privat/geheim.md') throw new ActionError('Das Ziel gibt es nicht oder das Cockpit darf es nicht verlinken', 404);
+      if (target === 'privat/geheim.md') throw new ActionError('Das Ziel gibt es nicht oder Laterne darf es nicht verlinken', 404);
       return { path: p, target, title: 'B', changed: target !== 'wiki/c.md' };
     },
     createFeuer(week, goal, firstMove) {

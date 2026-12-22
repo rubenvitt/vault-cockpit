@@ -1,4 +1,7 @@
-# Vault Cockpit
+# Laterne
+
+Laterne ist die Oberfläche; Repo, Paket, Container, Bundle-ID (`dev.rubeen.cockpit`), URL-Schema und MCP-Server heißen
+technisch weiter `vault-cockpit`, `cockpit` und `vault-mcp`. So bleiben Anmeldungen, Sync und Verknüpfungen gültig.
 
 Remote-MCP-Server, der Claude (claude.ai, Claude Desktop, Claude Code) Zugriff
 auf einen Obsidian-Vault gibt: lesen, neue Notizen im Posteingang anlegen und

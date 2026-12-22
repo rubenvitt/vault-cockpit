@@ -62,7 +62,7 @@ test('Sicherung: falsche Passphrase, geänderter Kopf und Inhalt fallen auf', as
   data[0] ^= 1;
   await assert.rejects(open(JSON.stringify({ ...doc, data: data.toString('base64') }), PASS), /Passphrase falsch oder Datei beschädigt/);
 
-  await assert.rejects(open('{"format":"etwas anderes"}', PASS), /Keine Sicherung des Cockpits/);
+  await assert.rejects(open('{"format":"etwas anderes"}', PASS), /Keine Sicherung von Laterne/);
   await assert.rejects(open('kein json', PASS), /kein JSON/);
   await assert.rejects(open(JSON.stringify({ ...doc, version: 2 }), PASS), /Format 2/);
   // Parameter aus der Datei dürfen den Dienst nicht lahmlegen.

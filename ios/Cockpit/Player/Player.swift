@@ -106,7 +106,7 @@ final class Player {
     func start() async {
         guard !isStarted else { return }
         guard service != nil else {
-            message = "Bitte in der Cockpit-App neu anmelden."
+            message = "Bitte in Laterne neu anmelden."
             return
         }
         isStarted = true

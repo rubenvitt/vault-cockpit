@@ -469,7 +469,7 @@ test('App-API: MP3 einer fertigen Folge mit Range für den nativen Player; Seite
   }
 });
 
-test('Geräte-Token: JSON und Aktionen des Cockpits ohne Cookie und CSRF, Seiten und Einstellungen nicht', async () => {
+test('Geräte-Token: JSON und Aktionen von Laterne ohne Cookie und CSRF, Seiten und Einstellungen nicht', async () => {
   await withServer(async ({ base, call, tokens, store }) => {
     const app = tokens.create('Rubens iPhone', 'app').token;
     const search = tokens.create('Suche', 'search').token;

@@ -97,7 +97,7 @@ ${appHeader({ current: 'woche' })}
 <main>
 <section class="offline-shell">
   <h2>Offline</h2>
-  <p>Das Cockpit ist gerade nicht erreichbar, und diese Seite liegt nicht auf dem Gerät.</p>
+  <p>Laterne ist gerade nicht erreichbar, und diese Seite liegt nicht auf dem Gerät.</p>
   <p>Die Schnelleingabe geht trotzdem: Notizen und Aufgaben mit <code>!</code> warten auf dem Gerät und gehen raus, sobald wieder Netz da ist.</p>
   <p>Die Woche, der Eingang, Inbox-Notizen, Artikel vom Stapel und Synthesen liegen auch auf dem Gerät, sofern sie schon geladen wurden. Was du dort einsortierst, wartet ebenfalls und geht später raus.</p>
   <p><a href="/" class="btn">Zur gespeicherten Woche</a> <a href="/lesen/eingang" class="btn quiet">Zum Eingang</a> <a href="/lesen/stapel" class="btn quiet">Zum Stapel</a> <a href="/wissen" class="btn quiet">Zu den Synthesen</a></p>

@@ -262,7 +262,7 @@ function fakeZunder(tasks, { fail = null } = {}) {
         { id: 'a2', name: 'Zuhause', state: 'active', projects: [{ id: 'p9', name: 'Alt', status: 'done' }] },
         { id: 'a1', name: 'Arbeitnehmer', state: 'active', projects: [{ id: 'p1', name: 'Odoo', status: 'active' }] },
         { id: 'a3', name: 'Weg', state: 'archived', projects: [] },
-        { id: 'a4', name: 'Programmieren', state: 'active', projects: [{ id: 'pdev', name: 'Vault Cockpit', status: 'active', kind: 'dev' }] },
+        { id: 'a4', name: 'Programmieren', state: 'active', projects: [{ id: 'pdev', name: 'Laterne', status: 'active', kind: 'dev' }] },
       ];
     },
   };
@@ -276,8 +276,8 @@ const TASKS = [
   { id: 'x1', title: 'Verworfen', status: 'dropped', due: '2026-10-15', location: loc('Arbeitnehmer') },
   { id: 'o1', title: 'Seite für Personalentwicklung', status: 'open', due: '2026-07-05', location: loc('Arbeitnehmer') },
   { id: 'p1', title: 'Zunder läuft', status: 'in_progress', due: null, location: loc('Programmieren', 'Zunder') },
-  { id: 'v1', title: 'Dev läuft', status: 'in_progress', due: null, location: { ...loc('Programmieren', 'Vault Cockpit'), id: 'pdev' } },
-  { id: 'v2', title: 'Dev überfällig', status: 'open', due: '2026-10-01', location: { ...loc('Programmieren', 'Vault Cockpit'), id: 'pdev' } },
+  { id: 'v1', title: 'Dev läuft', status: 'in_progress', due: null, location: { ...loc('Programmieren', 'Laterne'), id: 'pdev' } },
+  { id: 'v2', title: 'Dev überfällig', status: 'open', due: '2026-10-01', location: { ...loc('Programmieren', 'Laterne'), id: 'pdev' } },
   { id: 'i1', title: 'Neu erfasst', status: 'open', due: null, location: { kind: 'inbox' } },
 ];
 
@@ -325,7 +325,7 @@ test('Wochenmodell: Big Rocks je Bereich, Flammen mit gemessener Zeit, Aufgaben 
   // Ziele für „Zuordnen“: sortiert, ohne archivierte Bereiche und abgeschlossene Projekte.
   assert.deepEqual(m.inbox.targets, [
     { id: 'a1', name: 'Arbeitnehmer', projects: [{ id: 'p1', name: 'Odoo' }] },
-    { id: 'a4', name: 'Programmieren', projects: [{ id: 'pdev', name: 'Vault Cockpit' }] },
+    { id: 'a4', name: 'Programmieren', projects: [{ id: 'pdev', name: 'Laterne' }] },
     { id: 'a2', name: 'Zuhause', projects: [] },
   ]);
   assert.deepEqual(m.inbox.vault.data, [{ path: 'inbox/a.md', title: 'A' }]);

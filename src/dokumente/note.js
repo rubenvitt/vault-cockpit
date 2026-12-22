@@ -160,7 +160,7 @@ export function renderDocumentNote({
     body.push('');
   }
   const base = String(publicUrl ?? '').replace(/\/+$/, '');
-  body.push('## Original', '', `Verschlüsselt abgelegt. Öffnen im Cockpit: ${base}/dokumente#${id}`, '');
+  body.push('## Original', '', `Verschlüsselt abgelegt. Öffnen in Laterne: ${base}/dokumente#${id}`, '');
   return [...fm, ...body].join('\n');
 }
 

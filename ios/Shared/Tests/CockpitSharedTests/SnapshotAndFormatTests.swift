@@ -73,7 +73,7 @@ final class CockpitFormatTests: XCTestCase {
         XCTAssertFalse(CaptureText.wantsPreview("!   "))
         XCTAssertFalse(CaptureText.wantsPreview("Notiz"))
         XCTAssertEqual(CaptureText.firstLine("! Erste Zeile\nZweite"), "Erste Zeile")
-        XCTAssertEqual(CaptureText.noteLabel(path: "inbox/2026-10-24 1427 - Web-Cockpit.md"), "Web-Cockpit")
+        XCTAssertEqual(CaptureText.noteLabel(path: "inbox/2026-10-24 1427 - Laterne im Web.md"), "Laterne im Web")
         XCTAssertEqual(CaptureText.noteLabel(path: "inbox/Idee.md"), "Idee")
     }
 }

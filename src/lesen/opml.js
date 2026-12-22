@@ -54,7 +54,7 @@ export function toOpml(feeds, { groups = [], now = new Date() } = {}) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <opml version="2.0">
   <head>
-    <title>Feeds aus dem Vault Cockpit</title>
+    <title>Feeds aus Laterne</title>
     <dateCreated>${now.toUTCString()}</dateCreated>
   </head>
   <body>

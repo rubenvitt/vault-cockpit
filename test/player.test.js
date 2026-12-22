@@ -44,7 +44,7 @@ FakeAudio.all = [];
  * eigenen Lauschern, damit Klicks und Absenden den Weg bis zum `window` nehmen.
  */
 function run(body, { scripts = [], parent = null, path = '/lesen/folgen' } = {}) {
-  const { document } = parseHTML(`<!doctype html><html><head><title>Folgen · Cockpit</title></head><body>${body}</body></html>`);
+  const { document } = parseHTML(`<!doctype html><html><head><title>Folgen · Laterne</title></head><body>${body}</body></html>`);
   const view = document.defaultView;
   const on = {};
   const storage = new Map();
@@ -92,7 +92,7 @@ const ctx = { tz: 'Europe/Berlin', write: { csrf: 'c' } };
 const episode = { id: 'f1', status: 'fertig', kind: 'podcast', title: 'Vom Lesen', created_at: Date.parse('2026-10-24T10:00:00Z'), bytes: 1000 };
 const folgenPage = `<ul class="folgen">${episodeCard(episode, { ctx })}</ul>`;
 
-test('Player: Folge spielt über den Player des Cockpits, Karte und Leiste zeigen sie', () => {
+test('Player: Folge spielt über den Player von Laterne, Karte und Leiste zeigen sie', () => {
   FakeAudio.all = [];
   const { document, player, storage } = run(folgenPage, { scripts: ['lesen-folgen.js'] });
   const li = document.querySelector('.folge');
@@ -138,7 +138,7 @@ test('Player: während der Wiedergabe laden Links und Formulare im Rahmen, Anmel
 
   document.querySelector('[data-play]').click();
   assert.equal(click(window, a('sprung')), false, 'Sprung in der Seite bleibt');
-  assert.equal(click(window, a('raus')), false, 'Abmelden verlässt das Cockpit');
+  assert.equal(click(window, a('raus')), false, 'Abmelden verlässt Laterne');
   assert.equal(click(window, a('fremd')), false, 'fremde Seiten nicht im Rahmen');
   assert.equal(document.querySelector('iframe'), null);
 

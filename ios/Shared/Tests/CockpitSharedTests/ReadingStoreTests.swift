@@ -216,7 +216,7 @@ final class ReadingStoreTests: XCTestCase {
         let cid = store.saveCID
         let offline = await store.save(url: " https://blatt.example.org/neu ")
         XCTAssertNil(offline)
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Keine Verbindung zum Cockpit. Nichts gespeichert.")
+        XCTAssertEqual(context.toasts.toasts.last?.message, "Keine Verbindung zu Laterne. Nichts gespeichert.")
         XCTAssertEqual(store.saveCID, cid)
 
         transport.respond { request in

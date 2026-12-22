@@ -167,7 +167,7 @@ struct FolgenTranscriptCard: View {
             }
             .disabled(isBusy)
             if episode.note?.isEmpty ?? true {
-                Text("Das Transkript ließ sich nicht im Vault anlegen; das Skript liegt im Cockpit.")
+                Text("Das Transkript ließ sich nicht im Vault anlegen; das Skript liegt in Laterne.")
                     .font(.footnote)
                     .foregroundStyle(Theme.text3)
                     .fixedSize(horizontal: false, vertical: true)

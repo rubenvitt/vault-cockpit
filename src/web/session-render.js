@@ -30,6 +30,6 @@ export function renderDraftRescue(text, loginHref) {
   return `<!doctype html>
 <html lang="de">
 ${head('Anmeldung abgelaufen')}
-<body class="page-message"><main class="message"><a href="/" class="brand" aria-label="Cockpit">${icon('flame', 'brand-mark')}<span class="brand-name">Cockpit</span></a><h1>Anmeldung abgelaufen</h1><p>Nichts gespeichert. Kopiere den Text, melde dich neu an und füge ihn wieder ein.</p><textarea readonly rows="8" aria-label="Dein Text">${esc(text)}</textarea><p><a href="${esc(loginHref)}" class="btn primary">Neu anmelden</a></p></main></body>
+<body class="page-message"><main class="message"><a href="/" class="brand" aria-label="Laterne">${icon('flame', 'brand-mark')}<span class="brand-name">Laterne</span></a><h1>Anmeldung abgelaufen</h1><p>Nichts gespeichert. Kopiere den Text, melde dich neu an und füge ihn wieder ein.</p><textarea readonly rows="8" aria-label="Dein Text">${esc(text)}</textarea><p><a href="${esc(loginHref)}" class="btn primary">Neu anmelden</a></p></main></body>
 </html>`;
 }

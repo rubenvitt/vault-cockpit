@@ -189,7 +189,7 @@ function formSections(stored, d) {
       ],
     },
     lesestapel: {
-      intro: 'Gelesene Texte mit Markierungen kommen als Notiz in diesen Ordner, jede Markierung mit Block-ID zum Verlinken. Das Cockpit schreibt danach nur den Bereich „Markierungen“ neu; in vertraulichen und Readwise-Ordnern legt es nichts an. Verworfenes, das ungelesen auf „Weg“ steht, löscht es nach so vielen Tagen (0 = nie); Gelesenes und Markiertes bleibt.',
+      intro: 'Gelesene Texte mit Markierungen kommen als Notiz in diesen Ordner, jede Markierung mit Block-ID zum Verlinken. Laterne schreibt danach nur den Bereich „Markierungen“ neu; in vertraulichen und Readwise-Ordnern legt es nichts an. Verworfenes, das ungelesen auf „Weg“ steht, löscht es nach so vielen Tagen (0 = nie); Gelesenes und Markiertes bleibt.',
       fields: [
         field('readingNotes.folder', 'Ordner im Vault', { value: stored.readingNotes?.folder, placeholder: d.readingNotesFolder ?? '30-ressourcen/lesestapel' }),
         field('readingNotes.trashDays', 'Verworfenes löschen nach Tagen', { kind: 'number', hint: '0 = nie, Gelesenes bleibt', value: stored.readingNotes?.trashDays, placeholder: d.readingTrashDays ?? 30 }),
@@ -230,7 +230,7 @@ function formSections(stored, d) {
       },
     },
     embeddings: {
-      intro: 'Ollama-Server für die semantische Suche und ähnliche Notizen. Fehlt das Modell, lädt das Cockpit es selbst. Ein neues Modell bettet den Vault neu ein.',
+      intro: 'Ollama-Server für die semantische Suche und ähnliche Notizen. Fehlt das Modell, lädt Laterne es selbst. Ein neues Modell bettet den Vault neu ein.',
       fields: [
         field('embed.url', 'Adresse', { value: stored.embed.url, placeholder: d.embedUrl ?? 'http://ollama:11434' }),
         field('embed.model', 'Modell', { value: stored.embed.model, placeholder: d.embedModel }),
@@ -306,10 +306,10 @@ export const scopesJson = () => Object.entries(SCOPE_LABELS).map(([value, label]
 /** Texte der Abschnitte außerhalb des großen Formulars, wie auf der Seite. */
 export const shortcutsIntro = (captureEnabled) =>
   `Auf dem iPhone antippen und importieren. Beim Import fragt iOS nach einem Token: „Zum Lesestapel“ braucht das Recht „Lesestapel“, die übrigen das Recht „Capture“${captureEnabled ? '' : ' (noch keiner angelegt, siehe API-Tokens)'}.`;
-const TOKENS_INTRO = 'Für Kurzbefehle, Raycast und Funke. Jeder Token hat genau ein Recht; den Klartext zeigt das Cockpit nur einmal direkt nach dem Anlegen.';
+const TOKENS_INTRO = 'Für Kurzbefehle, Raycast und Funke. Jeder Token hat genau ein Recht; den Klartext zeigt Laterne nur einmal direkt nach dem Anlegen.';
 const backupIntro = (status) => ({
-  intro: 'Index und Vektoren baut das Cockpit nach einem Verlust von /data selbst neu, diese Dateien nicht. Die Sicherung enthält sie mit einer Passphrase verschlüsselt (scrypt und AES-256-GCM); ohne die Passphrase lässt sie sich nicht öffnen, auch nicht vom Cockpit. Einfacher ist ein Backup des Volumes auf dem Host.',
-  restore: `${status.empty ? 'Das Cockpit ist noch leer (keine Einstellungen, keine API-Tokens): Sicherung wählen, Passphrase eingeben, fertig.' : 'Ersetzt Einstellungen, API-Tokens und Merkzettel durch den Stand der Sicherung.'} Danach startet das Cockpit neu; weil das Sitzungs-Secret mit zurückkommt, meldet man sich anschließend neu an.`,
+  intro: 'Index und Vektoren baut Laterne nach einem Verlust von /data selbst neu, diese Dateien nicht. Die Sicherung enthält sie mit einer Passphrase verschlüsselt (scrypt und AES-256-GCM); ohne die Passphrase lässt sie sich nicht öffnen, auch nicht von Laterne. Einfacher ist ein Backup des Volumes auf dem Host.',
+  restore: `${status.empty ? 'Laterne ist noch leer (keine Einstellungen, keine API-Tokens): Sicherung wählen, Passphrase eingeben, fertig.' : 'Ersetzt Einstellungen, API-Tokens und Merkzettel durch den Stand der Sicherung.'} Danach startet Laterne neu; weil das Sitzungs-Secret mit zurückkommt, meldet man sich anschließend neu an.`,
 });
 
 /** Kurzbefehle zum Laden; `file` ist die Adresse der Datei (mit Geräte-Token ladbar). */

@@ -137,7 +137,7 @@ export function createZunderBridge({ index, editor, zunder, state, tag = 'zunder
     if (vaultName) {
       lines.push(`[In Obsidian öffnen](obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(name)})`);
     }
-    lines.push('', '_Übertragen von der Zunder-Brücke (Vault Cockpit)_');
+    lines.push('', '_Übertragen von der Zunder-Brücke (Laterne)_');
     return lines.join('\n');
   }
 

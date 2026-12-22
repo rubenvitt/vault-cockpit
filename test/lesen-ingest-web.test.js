@@ -356,7 +356,7 @@ test('Ingest: Prüfansicht mit Digest, „Zu entscheiden“, „Wird übernommen
     // Digest
     assert.match(page, /<ul class="ingest-kern"><li>Erste Aussage über <strong>Agenten mit Gedächtnis<\/strong><\/li>[^]*Vierte Aussage/);
     assert.match(page, /<h3>Neu für dich<\/h3><ul><li>Agenten brauchen ein Gedächtnis/);
-    assert.match(page, /<h3>Widerspricht<\/h3><div class="problem"><p><a href="\/notiz\?pfad=wiki%2Fconcepts%2Frag\.md" class="ingest-ref">RAG<\/a>: RAG sei überholt<\/p><p class="meta">Vorschlag: Als Gegenposition aufnehmen<\/p><p class="meta">Das Cockpit ändert die Seite nicht\. Auflösung per <code>\/wiki-lint<\/code>/);
+    assert.match(page, /<h3>Widerspricht<\/h3><div class="problem"><p><a href="\/notiz\?pfad=wiki%2Fconcepts%2Frag\.md" class="ingest-ref">RAG<\/a>: RAG sei überholt<\/p><p class="meta">Vorschlag: Als Gegenposition aufnehmen<\/p><p class="meta">Laterne ändert die Seite nicht\. Auflösung per <code>\/wiki-lint<\/code>/);
     // „Bestätigt“ steht als Bestätigung zum Abhaken da (b1): im Digest nur noch gezählt. „Dockt an“ bleibt, weil es dazu keine Verknüpfung gibt.
     assert.ok(!page.includes('<h3>Bestätigt</h3>'), 'kein eigener Block, wenn es den Vorschlag gibt');
     assert.match(page, /<p class="meta ingest-d-kurz">Der Text stützt 1 Seite; das steht bei den Vorschlägen zum Abhaken\.<\/p>/);

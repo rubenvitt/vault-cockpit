@@ -22,7 +22,7 @@ const project = (id, name, areaId, areaName) => ({ kind: 'project', id, name, ar
 const STRUCTURE = [
   { id: 'a1', name: 'Finanzen', state: 'active', projects: [{ id: 'p1', name: 'Steuer 2026', status: 'active', kind: 'standard' }] },
   { id: 'a2', name: 'Gesundheit', state: 'active', projects: [] },
-  { id: 'a4', name: 'Programmieren', state: 'active', projects: [{ id: 'pdev', name: 'Vault Cockpit', status: 'active', kind: 'dev' }] },
+  { id: 'a4', name: 'Programmieren', state: 'active', projects: [{ id: 'pdev', name: 'Laterne', status: 'active', kind: 'dev' }] },
   { id: 'a9', name: 'Alt', state: 'archived', projects: [] },
 ];
 
@@ -30,7 +30,7 @@ const seed = () => [
   { id: 't1', ref: null, title: 'Belege sortieren', status: 'open', due: null, location: project('p1', 'Steuer 2026', 'a1', 'Finanzen') },
   { id: 't2', ref: null, title: 'Steuererklärung abgeben', status: 'open', due: '2026-10-16', location: area('a1', 'Finanzen') },
   { id: 't3', ref: null, title: 'Steuerberater anrufen', status: 'done', due: null, location: area('a1', 'Finanzen') },
-  { id: 't4', ref: 'VCP-47', title: 'Planen im Cockpit', status: 'in_progress', due: null, location: project('pdev', 'Vault Cockpit', 'a4', 'Programmieren') },
+  { id: 't4', ref: 'VCP-47', title: 'Planen in Laterne', status: 'in_progress', due: null, location: project('pdev', 'Laterne', 'a4', 'Programmieren') },
   { id: 't5', ref: null, title: 'Zahnarzt Termin', status: 'open', due: null, location: area('a2', 'Gesundheit') },
   { id: 't6', ref: null, title: 'Laufschuhe', status: 'open', due: null, location: area('a2', 'Gesundheit'), phoenix: { role: 'feuer_schritt', fire: '2026-W42' } },
   { id: 't7', ref: null, title: 'Steuer-Flamme', status: 'open', due: '2026-10-13', location: area('a1', 'Finanzen'), phoenix: { role: 'flamme', fire: '2026-W42' } },
@@ -152,8 +152,8 @@ test('Planen: Woche wie in der Wochenansicht, Vorschläge je Bereich der Big Roc
 
 test('Planen: Vorschläge lassen Dev-Projekte aus und zeigen höchstens fünf je Bereich', async () => {
   const tasks = [
-    { id: 'r1', title: 'Dev-Schritt', status: 'open', due: null, location: project('pdev', 'Vault Cockpit', 'a4', 'Programmieren'), phoenix: { role: 'feuer_schritt', fire: '2026-W42' } },
-    { id: 'r2', title: 'Noch ein Dev-Ding', status: 'open', due: null, location: project('pdev', 'Vault Cockpit', 'a4', 'Programmieren') },
+    { id: 'r1', title: 'Dev-Schritt', status: 'open', due: null, location: project('pdev', 'Laterne', 'a4', 'Programmieren'), phoenix: { role: 'feuer_schritt', fire: '2026-W42' } },
+    { id: 'r2', title: 'Noch ein Dev-Ding', status: 'open', due: null, location: project('pdev', 'Laterne', 'a4', 'Programmieren') },
     ...Array.from({ length: 7 }, (_, i) => ({ id: `g${i}`, title: `Gesund ${i}`, status: 'open', due: null, location: area('a2', 'Gesundheit') })),
     { id: 'g9', title: 'Schritt', status: 'open', due: null, location: area('a2', 'Gesundheit'), phoenix: { role: 'feuer_schritt', fire: '2026-W42' } },
   ];

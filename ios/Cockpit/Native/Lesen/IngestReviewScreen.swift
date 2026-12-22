@@ -91,7 +91,7 @@ struct IngestReview: View {
                 ContentUnavailableView {
                     Label("Ingest ist nicht eingerichtet", systemImage: "books.vertical")
                 } description: {
-                    Text("Ingest ins Wiki braucht Claude im Cockpit.")
+                    Text("Ingest ins Wiki braucht Claude in Laterne.")
                 }
                 .toasts(toasts)
             } else if doc.isReady, let view = doc.view {

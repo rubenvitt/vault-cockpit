@@ -69,8 +69,8 @@ test('Eingang: Warum hier? nennt die Herkunft in einem Satz', () => {
   assert.equal(why('mail'), 'Per Mail');
   assert.equal(why('feed:f1'), 'Feed Blatt, abonniert im März 2026');
   assert.equal(why('feed:weg'), 'Aus einem Feed');
-  assert.equal(why('formular'), 'Im Cockpit gespeichert');
-  assert.equal(why('schnelleingabe'), 'Im Cockpit gespeichert');
+  assert.equal(why('formular'), 'In Laterne gespeichert');
+  assert.equal(why('schnelleingabe'), 'In Laterne gespeichert');
   assert.equal(why('import'), 'Importiert');
 });
 

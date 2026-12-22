@@ -337,7 +337,7 @@ test('vault_journal ohne vault:edit und mit ungültiger Eingabe', async () => {
   assert.match(bad.body.result.content[0].text, /Journal-Eintrag wurde nicht geschrieben: „from“/);
 });
 
-test('ohne Dokumente-Dienst gibt es keine dokument_*-Werkzeuge (Agent des Cockpits)', async () => {
+test('ohne Dokumente-Dienst gibt es keine dokument_*-Werkzeuge (Agent von Laterne)', async () => {
   const res = await plainHandler.fetch(new Request(RESOURCE, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${editToken}` },

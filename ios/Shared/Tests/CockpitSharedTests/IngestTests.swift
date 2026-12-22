@@ -329,7 +329,7 @@ final class IngestTests: XCTestCase {
         let next = await store.apply()
         XCTAssertNil(next)
         XCTAssertEqual(transport.requests.count, before + 1, "ohne Netz kein Neuladen")
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Keine Verbindung zum Cockpit. Nichts gespeichert.")
+        XCTAssertEqual(context.toasts.toasts.last?.message, "Keine Verbindung zu Laterne. Nichts gespeichert.")
         XCTAssertEqual(context.toasts.toasts.last?.kind, .error)
         XCTAssertEqual(store.model?.status, IngestStatus.ready)
         XCTAssertEqual(store.selection, ["v1", "b1", "r1"])

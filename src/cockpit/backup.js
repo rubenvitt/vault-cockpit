@@ -63,9 +63,9 @@ const MAX_SCRYPT_MEM = 256 * 1024 * 1024;
 const derive = promisify(scrypt);
 const b64 = (buf) => buf.toString('base64');
 const unb64 = (s, what, bytes = null) => {
-  if (typeof s !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) throw new BackupError(`Keine Sicherung des Cockpits (${what} fehlt)`);
+  if (typeof s !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) throw new BackupError(`Keine Sicherung von Laterne (${what} fehlt)`);
   const buf = Buffer.from(s, 'base64');
-  if (bytes !== null && buf.length !== bytes) throw new BackupError(`Keine Sicherung des Cockpits (${what} hat die falsche Länge)`);
+  if (bytes !== null && buf.length !== bytes) throw new BackupError(`Keine Sicherung von Laterne (${what} hat die falsche Länge)`);
   return buf;
 };
 
@@ -107,19 +107,19 @@ export async function open(text, passphrase) {
   try {
     doc = JSON.parse(Buffer.isBuffer(text) ? text.toString('utf8') : String(text));
   } catch {
-    throw new BackupError('Keine Sicherung des Cockpits (kein JSON)');
+    throw new BackupError('Keine Sicherung von Laterne (kein JSON)');
   }
-  if (doc?.format !== FORMAT) throw new BackupError('Keine Sicherung des Cockpits');
-  if (doc.version !== VERSION) throw new BackupError(`Sicherung im Format ${doc.version} kennt dieses Cockpit nicht (erwartet ${VERSION})`);
+  if (doc?.format !== FORMAT) throw new BackupError('Keine Sicherung von Laterne');
+  if (doc.version !== VERSION) throw new BackupError(`Sicherung im Format ${doc.version} kennt diese Version nicht (erwartet ${VERSION})`);
   const { N, r, p } = doc.kdf ?? {};
   const pow2 = Number.isInteger(N) && N >= 2 ** 10 && (N & (N - 1)) === 0;
   if (doc.kdf?.name !== 'scrypt' || !pow2 || !Number.isInteger(r) || r < 1 || r > 32 || !Number.isInteger(p) || p < 1 || p > 16 || 128 * N * r > MAX_SCRYPT_MEM) {
     throw new BackupError('Sicherung mit unbekannten oder zu großen Schlüsselparametern');
   }
   if (doc.cipher?.name !== 'aes-256-gcm') throw new BackupError('Sicherung mit unbekannter Verschlüsselung');
-  if (typeof doc.createdAt !== 'string') throw new BackupError('Keine Sicherung des Cockpits (Zeitpunkt fehlt)');
+  if (typeof doc.createdAt !== 'string') throw new BackupError('Keine Sicherung von Laterne (Zeitpunkt fehlt)');
   const salt = unb64(doc.kdf.salt, 'Salt');
-  if (salt.length < 16) throw new BackupError('Keine Sicherung des Cockpits (Salt zu kurz)');
+  if (salt.length < 16) throw new BackupError('Keine Sicherung von Laterne (Salt zu kurz)');
   const iv = unb64(doc.cipher.iv, 'IV', 12);
   const tag = unb64(doc.cipher.tag, 'Tag', 16);
   const data = unb64(doc.data, 'Inhalt');
@@ -221,9 +221,9 @@ export function createBackup({ dir, paths = {}, live = {}, files = DATA_FILES, c
      */
     async restore(text, passphrase, { replace = false } = {}) {
       if (!text?.length) throw new BackupError('Bitte eine Sicherungsdatei wählen');
-      if (Buffer.byteLength(text) > MAX_BACKUP) throw new BackupError('Die Datei ist zu groß für eine Sicherung des Cockpits');
+      if (Buffer.byteLength(text) > MAX_BACKUP) throw new BackupError('Die Datei ist zu groß für eine Sicherung von Laterne');
       if (!replace && !isEmpty()) {
-        throw new BackupError('Das Cockpit ist schon eingerichtet. Zum Überschreiben „Vorhandenes ersetzen“ ankreuzen.');
+        throw new BackupError('Laterne ist schon eingerichtet. Zum Überschreiben „Vorhandenes ersetzen“ ankreuzen.');
       }
       const { createdAt, files } = await open(text, passphrase);
       const known = Object.keys(files).filter((n) => byName.has(n));

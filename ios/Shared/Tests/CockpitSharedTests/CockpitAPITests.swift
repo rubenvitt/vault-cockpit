@@ -113,7 +113,7 @@ final class CockpitAPITests: XCTestCase {
             _ = try await api(offline).action("/aktion/erfassen", fields: ["text": "x"])
             XCTFail("Fehler erwartet")
         } catch {
-            XCTAssertEqual(error as? CockpitError, .offline(message: "Keine Verbindung zum Cockpit. Nichts gespeichert."))
+            XCTAssertEqual(error as? CockpitError, .offline(message: "Keine Verbindung zu Laterne. Nichts gespeichert."))
         }
         // Proxy während eines Deploys: 502 ohne Meldung vom Cockpit.
         let gateway = FakeTransport { _ in (502, json("<html>Bad Gateway</html>")) }

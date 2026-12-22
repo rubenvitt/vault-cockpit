@@ -525,7 +525,7 @@ function chapterJob(ep, research, i, before) {
   }
   return {
     system: topicSystem(ep.language),
-    prompt: [...common, 'Eine Stimme erzählt, ruhig und klar, wie ein guter Radiobeitrag. Ohne den Kapiteltitel am Anfang, den sagt das Cockpit an.'].join('\n\n'),
+    prompt: [...common, 'Eine Stimme erzählt, ruhig und klar, wie ein guter Radiobeitrag. Ohne den Kapiteltitel am Anfang, den sagt Laterne an.'].join('\n\n'),
     schema: { type: 'object', additionalProperties: false, required: ['spoken'], properties: { spoken: { type: 'string' } } },
   };
 }
@@ -726,7 +726,7 @@ export function createEpisodes({
     if (ep.note || !createNote) return;
     const date = today();
     const sources = docs.map((d) => ({ title: d.title || d.url, path: sourceNote?.(d.id) ?? null, url: d.url }));
-    const line = `${KINDS[ep.kind]} aus dem Lesestapel, ${date}, ${docs.length} ${docs.length === 1 ? 'Text' : 'Texte'} (Cockpit)`;
+    const line = `${KINDS[ep.kind]} aus dem Lesestapel, ${date}, ${docs.length} ${docs.length === 1 ? 'Text' : 'Texte'} (Laterne)`;
     await saveNote(ep, { title, date, line, body, sources });
   }
 
@@ -739,7 +739,7 @@ export function createEpisodes({
     const date = today();
     const { vault, web } = research.sources;
     const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-    const line = `${KINDS[ep.kind]} zum Thema, ${date}, ${count(chapters.length, 'Kapitel', 'Kapitel')}, Recherche in ${count(vault.length, 'Notiz', 'Notizen')}${ep.web ? ` und ${count(web.length, 'Webquelle', 'Webquellen')}` : ''} (Cockpit)`;
+    const line = `${KINDS[ep.kind]} zum Thema, ${date}, ${count(chapters.length, 'Kapitel', 'Kapitel')}, Recherche in ${count(vault.length, 'Notiz', 'Notizen')}${ep.web ? ` und ${count(web.length, 'Webquelle', 'Webquellen')}` : ''} (Laterne)`;
     const body = [
       ep.goal && `> [!note] Ziele und Anlass\n${ep.goal.split(/\r?\n/).map((l) => `> ${l}`).join('\n')}`,
       research.summary && `## Überblick\n\n${research.summary}`,

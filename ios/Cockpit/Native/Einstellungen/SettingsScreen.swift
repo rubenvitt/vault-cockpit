@@ -89,7 +89,7 @@ struct SettingsScreen: View {
             if let backup = settings.backup, backup.empty {
                 Section {
                     NavigationLink(value: PageRoute.settings(section: SettingsSection.backup)) {
-                        Label("Das Cockpit ist noch leer. Sicherung einspielen?", systemImage: "externaldrive.badge.plus")
+                        Label("Laterne ist noch leer. Sicherung einspielen?", systemImage: "externaldrive.badge.plus")
                             .foregroundStyle(Theme.accent)
                     }
                 }
@@ -101,7 +101,7 @@ struct SettingsScreen: View {
                     }
                 }
             } header: {
-                Text("Cockpit")
+                Text("Laterne")
             }
             Section {
                 NavigationLink(value: PageRoute.health) {

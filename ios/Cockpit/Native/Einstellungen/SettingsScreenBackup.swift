@@ -130,7 +130,7 @@ struct SettingsBackupView: View {
         } header: {
             Text("Sicherung erstellen")
         } footer: {
-            Text("Mindestens \(status.minPassphrase) Zeichen. Ohne die Passphrase lässt sich die Sicherung nicht öffnen, auch nicht vom Cockpit.")
+            Text("Mindestens \(status.minPassphrase) Zeichen. Ohne die Passphrase lässt sich die Sicherung nicht öffnen, auch nicht von Laterne.")
         }
     }
 
@@ -179,7 +179,7 @@ struct SettingsBackupView: View {
                 Toggle(isOn: $replace) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Vorhandenes ersetzen")
-                        Text("Nötig, weil das Cockpit schon eingerichtet ist.")
+                        Text("Nötig, weil Laterne schon eingerichtet ist.")
                             .font(.caption)
                             .foregroundStyle(Theme.text3)
                     }
@@ -259,7 +259,7 @@ struct SettingsBackupView: View {
                         .foregroundStyle(Theme.text3)
                 }
                 if result.restart {
-                    Text("Das Cockpit startet jetzt neu; in ein paar Sekunden ist es wieder da.")
+                    Text("Laterne startet jetzt neu; in ein paar Sekunden ist es wieder da.")
                         .font(.footnote)
                         .foregroundStyle(Theme.text2)
                 }

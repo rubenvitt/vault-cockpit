@@ -826,7 +826,7 @@ ${backupHint(backup)}
 </section>
 <section id="lesestapel">
   ${head2('Lesestapel', reading)}
-  <p class="meta">Gelesene Texte mit Markierungen kommen als Notiz in diesen Ordner, jede Markierung mit Block-ID zum Verlinken. Das Cockpit schreibt danach nur den Bereich „Markierungen“ neu; in vertraulichen und Readwise-Ordnern legt es nichts an. Verworfenes, das ungelesen auf „Weg“ steht, löscht es nach so vielen Tagen (0 = nie); Gelesenes und Markiertes bleibt.</p>
+  <p class="meta">Gelesene Texte mit Markierungen kommen als Notiz in diesen Ordner, jede Markierung mit Block-ID zum Verlinken. Laterne schreibt danach nur den Bereich „Markierungen“ neu; in vertraulichen und Readwise-Ordnern legt es nichts an. Verworfenes, das ungelesen auf „Weg“ steht, löscht es nach so vielen Tagen (0 = nie); Gelesenes und Markiertes bleibt.</p>
   <div class="grid">
     <label>Ordner im Vault<input name="readingNotes.folder" value="${esc(stored.readingNotes?.folder ?? '')}" placeholder="${esc(d.readingNotesFolder ?? 'raw')}"></label>
     <label>Verworfenes löschen nach Tagen<input name="readingNotes.trashDays" inputmode="numeric" value="${esc(stored.readingNotes?.trashDays ?? '')}" placeholder="${esc(d.readingTrashDays ?? 30)}"></label>
@@ -894,7 +894,7 @@ ${backupHint(backup)}
 </section>
 <section id="embeddings">
   ${head2('Embeddings', embed)}
-  <p class="meta">Ollama-Server für die semantische Suche und ähnliche Notizen. Fehlt das Modell, lädt das Cockpit es selbst. Ein neues Modell bettet den Vault neu ein.</p>
+  <p class="meta">Ollama-Server für die semantische Suche und ähnliche Notizen. Fehlt das Modell, lädt Laterne es selbst. Ein neues Modell bettet den Vault neu ein.</p>
   <div class="grid">
     <label>Adresse<input name="embed.url" value="${esc(stored.embed.url ?? '')}" placeholder="${esc(d.embedUrl ?? 'http://ollama:11434')}"></label>
     <label>Modell<input name="embed.model" value="${esc(stored.embed.model ?? '')}" placeholder="${esc(d.embedModel)}"></label>
@@ -970,6 +970,6 @@ export function renderMessage(title, text, { link = null } = {}) {
   return `<!doctype html>
 <html lang="de">
 ${head(title)}
-<body class="page-message"><main class="message"><a href="/" class="brand" aria-label="Cockpit">${icon('flame', 'brand-mark')}<span class="brand-name">Cockpit</span></a><h1>${esc(title)}</h1><p>${esc(text)}</p>${link ? `<p><a href="${esc(link.href)}" class="btn primary"${link.top ? ' target="_top"' : ''}>${esc(link.label)}</a></p>` : ''}</main></body>
+<body class="page-message"><main class="message"><a href="/" class="brand" aria-label="Laterne">${icon('flame', 'brand-mark')}<span class="brand-name">Laterne</span></a><h1>${esc(title)}</h1><p>${esc(text)}</p>${link ? `<p><a href="${esc(link.href)}" class="btn primary"${link.top ? ' target="_top"' : ''}>${esc(link.label)}</a></p>` : ''}</main></body>
 </html>`;
 }

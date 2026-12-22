@@ -157,7 +157,7 @@ test('flame: Start und Stopp über Zunder, Timing-Ergebnis wird mitgegeben', asy
 test('capture: Notiz landet im Inbox-Ordner aus den Einstellungen und sofort im Index', async () => {
   const r = await actions().capture({ text: 'Idee für den Hundeplatz\nmit Details', captureId: 'c-1' });
   assert.equal(r.kind, 'note');
-  assert.match(r.path, /^00-inbox\/\d{4}-\d{2}-\d{2} \d{4} - Web-Cockpit\.md$/);
+  assert.match(r.path, /^00-inbox\/\d{4}-\d{2}-\d{2} \d{4} - Laterne im Web\.md$/);
   const body = readFileSync(join(root, r.path), 'utf8');
   assert.match(body, /source: cockpit/);
   assert.match(body, /\n---\nIdee für den Hundeplatz\nmit Details\n$/);
@@ -176,7 +176,7 @@ test('capture: mit ! eine Aufgabe in der Zunder-Inbox, einmal je Erfassungs-ID',
   assert.equal(r.kind, 'task');
   assert.equal(r.ref, 'ZUN-1');
   assert.equal(calls[0][1].title, 'Steuererklärung abgeben');
-  assert.match(calls[0][1].description, /Belege liegen im Ordner[\s\S]*Web-Cockpit/);
+  assert.match(calls[0][1].description, /Belege liegen im Ordner[\s\S]*Laterne im Web/);
   assert.equal((await a.capture({ text: '! Steuererklärung abgeben', captureId: 'c-2' })).duplicate, true);
   assert.equal(calls.length, 1);
   assert.equal(existsSync(join(root, '00-inbox')), false);

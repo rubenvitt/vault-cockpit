@@ -171,7 +171,7 @@ export function createVaultMcpHandler({
       },
       read(async (args) => {
         if (isDenied(args.path)) return deniedFail(args.path);
-        if (!semantic) return fail('Die semantische Suche ist auf dem Server nicht eingerichtet (Cockpit → Einstellungen → Embeddings).');
+        if (!semantic) return fail('Die semantische Suche ist auf dem Server nicht eingerichtet (Laterne → Einstellungen → Embeddings).');
         const allowed = index.filterPaths({ includeSensitive: sensitive(args.include_sensitive) });
         if (!allowed.has(args.path)) return fail(`Notiz "${args.path}" wurde nicht gefunden.`);
         const limit = args.limit ?? 10;
@@ -564,7 +564,7 @@ function registerDocumentTools(server, documents, scopes) {
       title: 'Dokument einsortieren',
       description:
         'Sortiert ein gelesenes Dokument ein: Das Original wird mit dem Schlüssel des Nutzers verschlüsselt (danach kann es nur noch ' +
-        'Ruben im Cockpit mit seinem Passkey öffnen), es entsteht eine Notiz mit type "dokument" im gewählten Ordner, und jede Frist wird ' +
+        'Ruben in Laterne mit seinem Passkey öffnen), es entsteht eine Notiz mit type "dokument" im gewählten Ordner, und jede Frist wird ' +
         'eine Zunder-Aufgabe. Ordner: vorher mit vault_list den passenden Lebensbereich finden und dort den Unterordner "Dokumente" nehmen ' +
         '(z. B. "<Bereich>/Dokumente"); er wird bei Bedarf angelegt. Vertrauliche und Readwise-Ordner sind gesperrt. ' +
         'summary: die Kerninfos als knappe Fakten in Markdown (Stichpunkte), so konkret, dass spätere Fragen allein aus der Notiz ' +

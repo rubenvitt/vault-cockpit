@@ -30,13 +30,13 @@ export function head(title, { script = false, scripts = [] } = {}) {
   return `<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${esc(title)} · Cockpit</title>
+<title>${esc(title)} · Laterne</title>
 <meta name="theme-color" content="${THEME.light}" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="${THEME.dark}" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Cockpit">
+<meta name="apple-mobile-web-app-title" content="Laterne">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
@@ -126,7 +126,7 @@ export function appHeader({ current = null, user = null, links = {}, alert = '' 
   const link = (i, cls) =>
     `<a href="${esc(i.href)}" class="${cls}"${i.key === current ? ' aria-current="page"' : ''}>${icon(i.ic)}<span>${i.label}</span>${badge(i.n)}</a>`;
   return `<header class="app-header">
-  <a href="/" class="brand" aria-label="Cockpit, zur Woche">${icon('flame', 'brand-mark')}<span class="brand-name">Cockpit</span></a>
+  <a href="/" class="brand" aria-label="Laterne, zur Woche">${icon('flame', 'brand-mark')}<span class="brand-name">Laterne</span></a>
   <a href="/graph" class="palette-open" data-palette>${icon('search')}<span>Suchen</span><kbd hidden></kbd></a>
   <nav class="app-nav" aria-label="Hauptnavigation">${items.map((i) => link(i, 'nav-link')).join('')}</nav>${alert}
   <form method="post" action="/logout" class="logout"><button type="submit" class="nav-link quiet" title="${esc(user ? `Abmelden (${user})` : 'Abmelden')}">${icon('logout')}<span>Abmelden</span></button></form>

@@ -103,7 +103,7 @@ test('PDF über den Endpunkt: application/pdf mit Lesestapel-Token, Titel und ID
   }
 });
 
-test('PDF im Cockpit: Seite /lesen/hinzufuegen und Upload über /aktion/lesen/pdf', async () => {
+test('PDF in Laterne: Seite /lesen/hinzufuegen und Upload über /aktion/lesen/pdf', async () => {
   const store = createReadingStore({ path: ':memory:' });
   const webHttp = createWebHttp({
     cockpit: { week: async () => null },

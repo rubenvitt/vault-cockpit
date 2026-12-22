@@ -780,7 +780,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
   /** Seite anlegen; gibt es den Pfad schon, bleibt sie und es kommt ein Fehler. */
   function createPage(path, content) {
     const folder = path.split('/').slice(0, -1).join('/');
-    if (!folderAllowed(folder)) throw new IngestError(`${folder} ist vertraulich oder ausgeschlossen; dort schreibt das Cockpit nicht`, 409);
+    if (!folderAllowed(folder)) throw new IngestError(`${folder} ist vertraulich oder ausgeschlossen; dort schreibt Laterne nicht`, 409);
     editor.create({ folder, name: path.split('/').pop(), content });
   }
 
@@ -860,7 +860,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
     try {
       fd = openSync(abs, constants.O_RDWR | constants.O_APPEND | constants.O_NOFOLLOW);
     } catch (err) {
-      if (err.code === 'ELOOP') throw new IngestError(`${LOG} ist ein Symlink; dorthin schreibt das Cockpit nicht`, 409);
+      if (err.code === 'ELOOP') throw new IngestError(`${LOG} ist ein Symlink; dorthin schreibt Laterne nicht`, 409);
       if (err.code !== 'ENOENT') throw err;
       // `wx` legt nur neu an, auch nicht über einen inzwischen untergeschobenen Symlink.
       writeFileSync(abs, `# Log\n\n${entry}\n`, { encoding: 'utf8', flag: 'wx' });
@@ -966,7 +966,7 @@ export function createIngest({ store, writer, search, index, exporter, editor, p
     if (row.status === 'uebernommen' && row.applied?.result) return { ...row.applied.result, plant: row.applied.plant?.status ?? null };
     if (row.status !== 'bereit' || !row.draft) throw new IngestError('Dieser Entwurf ist nicht bereit zum Übernehmen', 409);
     if (applying.has(id)) throw new IngestError('Wird gerade übernommen', 409);
-    if (!folderAllowed(WIKI_FOLDERS.source)) throw new IngestError(`${WIKI_FOLDERS.source} ist vertraulich oder ausgeschlossen; dort schreibt das Cockpit nicht`, 409);
+    if (!folderAllowed(WIKI_FOLDERS.source)) throw new IngestError(`${WIKI_FOLDERS.source} ist vertraulich oder ausgeschlossen; dort schreibt Laterne nicht`, 409);
 
     const draft = row.draft;
     const byId = new Map(draft.items.map((i) => [i.id, i]));

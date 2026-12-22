@@ -37,7 +37,7 @@
       });
     } catch {
       // `offline`: Die Anfrage kam nicht durch; die Schnelleingabe gibt dann an den Puffer ab (offline.js).
-      throw Object.assign(new Error('Keine Verbindung zum Cockpit. Nichts gespeichert.'), { offline: true });
+      throw Object.assign(new Error('Keine Verbindung zu Laterne. Nichts gespeichert.'), { offline: true });
     }
     let data = null;
     try {

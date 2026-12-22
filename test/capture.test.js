@@ -88,9 +88,9 @@ test('Text ohne ! wird eine Notiz im Capture-Ordner', async () => {
 
 test('Notiz ohne Titel: Text steht im Inhalt, nicht in Dateiname oder Titel', async () => {
   const r = await router.route({ text: 'Ein langer Gedanke, der kein Titel ist\nmit zweiter Zeile', source: 'cockpit' });
-  assert.equal(r.path, 'inbox/2026-10-13 1430 - Web-Cockpit.md');
+  assert.equal(r.path, 'inbox/2026-10-13 1430 - Laterne im Web.md');
   const note = readInbox(inbox()[0]);
-  assert.match(note, /^title: Web-Cockpit, 13\.10\.2026 14:30$/m);
+  assert.match(note, /^title: Laterne im Web, 13\.10\.2026 14:30$/m);
   assert.doesNotMatch(note.split('\n---\n')[0], /langer Gedanke/);
   assert.match(note, /---\nEin langer Gedanke, der kein Titel ist\nmit zweiter Zeile\n$/);
 });
@@ -228,9 +228,9 @@ test('Capture-ID geht als client_ref mit, ohne Marker in der Beschreibung; ohne 
   await r.route({ text: '!Mit ID', source: 'api', captureId: 'a1' });
   await r.route({ text: '!Ohne ID', source: 'api' });
   assert.equal(zunder.tasks[0].clientRef, 'cockpit-capture:api:a1');
-  assert.equal(zunder.tasks[0].description, '_Erfasst über Capture-Endpunkt (Vault Cockpit)_');
+  assert.equal(zunder.tasks[0].description, '_Erfasst über Capture-Endpunkt (Laterne)_');
   assert.equal(zunder.tasks[1].clientRef, null);
-  assert.equal(zunder.tasks[1].description, '_Erfasst über Capture-Endpunkt (Vault Cockpit)_');
+  assert.equal(zunder.tasks[1].description, '_Erfasst über Capture-Endpunkt (Laterne)_');
 });
 
 test('Lange Capture-IDs werden für client_ref gehasht und bleiben gültig (VCP-141)', () => {

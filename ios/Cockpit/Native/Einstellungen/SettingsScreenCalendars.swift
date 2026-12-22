@@ -85,7 +85,7 @@ struct SettingsCalendarList: View {
                 .accessibilityLabel("Kalender prüfen")
             }
         } footer: {
-            Text("iCal-Abos (Outlook, Google) und CalDAV (Fastmail, iCloud). Adresse und Passwort zeigt das Cockpit nie wieder an; leer lassen heißt unverändert.")
+            Text("iCal-Abos (Outlook, Google) und CalDAV (Fastmail, iCloud). Adresse und Passwort zeigt Laterne nie wieder an; leer lassen heißt unverändert.")
         }
     }
 }

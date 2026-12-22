@@ -73,8 +73,8 @@ versionAssets(VERSION);
 
 /** Web-App-Manifest: Das Cockpit startet auf dem iPhone und unter Android wie eine App. */
 const MANIFEST = JSON.stringify({
-  name: 'Vault Cockpit',
-  short_name: 'Cockpit',
+  name: 'Laterne',
+  short_name: 'Laterne',
   description: 'Woche führen, Gedanken festhalten, Vault durchsuchen.',
   lang: 'de',
   start_url: '/',
@@ -677,7 +677,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
               },
               async '/aktion/synthese/aufgaben'(form, session) {
                 const note = notes.get(form.get('pfad'));
-                if (note?.frontmatter.type !== SYNTHESIS) throw new ActionError('Diese Synthese gibt es nicht oder das Cockpit darf sie nicht zeigen', 404);
+                if (note?.frontmatter.type !== SYNTHESIS) throw new ActionError('Diese Synthese gibt es nicht oder Laterne darf sie nicht zeigen', 404);
                 const points = openPoints(note.body);
                 if (!points.length) throw new ActionError('Die Synthese hat keine offenen Punkte');
                 const r = await actions.synthesisTasks({ path: note.path, points });
@@ -1353,7 +1353,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       }
       // Ohne Anmeldung: Apple holt die Datei für Universal Links; `/app/angemeldet` sieht nur, wer den Link im Browser öffnet, der Code darin bleibt unbenutzt.
       if (appAccess && method === 'GET' && path === SITE_ASSOCIATION_PATH) return json(res, 200, appAccess.siteAssociation);
-      if (appAccess && method === 'GET' && path === APP_CALLBACK_PATH) return send(res, 200, renderMessage('Zurück zur App …', 'Die Anmeldung ist fertig. Die Cockpit-App übernimmt sie, dieses Fenster kann zu.'));
+      if (appAccess && method === 'GET' && path === APP_CALLBACK_PATH) return send(res, 200, renderMessage('Zurück zur App …', 'Die Anmeldung ist fertig. Laterne übernimmt sie, dieses Fenster kann zu.'));
       if (path === '/login' && method === 'GET') return login(req, res, url);
       if (path === '/auth/callback' && method === 'GET') return callback(req, res, url);
       // Mit Geräte-Token statt Sitzung (src/web/app-access.js).

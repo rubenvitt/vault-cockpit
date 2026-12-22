@@ -107,7 +107,7 @@ final class EpisodePlayer {
         let file = Self.file(for: id)
         if !Self.isCached(file, bytes: knownBytes) {
             guard let api else {
-                message = "Bitte in der Cockpit-App neu anmelden."
+                message = "Bitte in Laterne neu anmelden."
                 return
             }
             isLoading = true
@@ -332,7 +332,7 @@ final class EpisodePlayer {
         guard player != nil else { return }
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
-            MPMediaItemPropertyArtist: "Cockpit · \(kind)",
+            MPMediaItemPropertyArtist: "Laterne · \(kind)",
             MPMediaItemPropertyAlbumTitle: "Folgen aus dem Lesestapel",
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,

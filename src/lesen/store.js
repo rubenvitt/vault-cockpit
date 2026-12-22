@@ -229,7 +229,7 @@ const bindable = (v) => (typeof v === 'boolean' ? Number(v) : v === undefined ? 
 
 function migrate(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
-  if (version > MIGRATIONS.length) throw new ReadingError(`lesestapel.db hat Fassung ${version}, dieses Cockpit kennt nur ${MIGRATIONS.length}`);
+  if (version > MIGRATIONS.length) throw new ReadingError(`lesestapel.db hat Fassung ${version}, diese Version kennt nur ${MIGRATIONS.length}`);
   for (let v = version; v < MIGRATIONS.length; v++) {
     db.exec('BEGIN');
     db.exec(MIGRATIONS[v]);

@@ -71,7 +71,7 @@ export function createSynthesisEvidence({ notes, index, store, exporter, embedCa
   /** Pfad der Synthese, wenn `/notiz` sie zeigen darf; sonst ActionError. */
   function mustSynthesis(path) {
     const note = notes.get(path);
-    if (note?.frontmatter?.type !== SYNTHESIS) throw new ActionError('Diese Synthese gibt es nicht oder das Cockpit darf sie nicht zeigen', 404);
+    if (note?.frontmatter?.type !== SYNTHESIS) throw new ActionError('Diese Synthese gibt es nicht oder Laterne darf sie nicht zeigen', 404);
     return note.path;
   }
 
@@ -115,7 +115,7 @@ export function createSynthesisEvidence({ notes, index, store, exporter, embedCa
     // Von der Platte, nicht aus dem Index: dieselbe Fassung, auf der `expect` unten prüft.
     const found = findSection(readFileSync(join(vaultPath, path), 'utf8'), SECTION);
     if (found?.broken || found?.edited) {
-      throw new ActionError(found.broken ? 'Die Marker des Bereichs „Aus dem Lesestapel“ sind kaputt; bitte in Obsidian aufräumen' : 'Im Bereich „Aus dem Lesestapel“ wurde von Hand geschrieben; das Cockpit lässt ihn stehen', 409);
+      throw new ActionError(found.broken ? 'Die Marker des Bereichs „Aus dem Lesestapel“ sind kaputt; bitte in Obsidian aufräumen' : 'Im Bereich „Aus dem Lesestapel“ wurde von Hand geschrieben; Laterne lässt ihn stehen', 409);
     }
     const blocks = found?.inner ? found.inner.split(/\n{2,}/) : [];
     const next = change(blocks);
@@ -156,7 +156,7 @@ export function createSynthesisEvidence({ notes, index, store, exporter, embedCa
         const id = blockId(h.id);
         // Ohne Lesestapel-Notiz zeigte der Link ins Leere; also anlegen.
         const note = exporter.ensureNote(h.doc_id);
-        if (!note.path || note.state === 'übersprungen' || !notes.visible(note.path)) throw new ActionError(note.reason ?? 'Zu dieser Markierung gibt es keine Notiz im Vault, die das Cockpit verlinken darf', 409);
+        if (!note.path || note.state === 'übersprungen' || !notes.visible(note.path)) throw new ActionError(note.reason ?? 'Zu dieser Markierung gibt es keine Notiz im Vault, die Laterne verlinken darf', 409);
         const r = rewrite(p, (blocks) => (blocks.some((b) => refs(b).includes(id)) ? null : [...blocks, evidenceEntry(h.quote, `${linkName(note.path)}#^${id}`, doc)]));
         return { ...r, path: p, highlightId: h.id, label: doc?.title || doc?.url || 'Markierung' };
       });

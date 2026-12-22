@@ -99,7 +99,7 @@ struct IngestScreen: View {
                 ContentUnavailableView {
                     Label("Ingest ist nicht eingerichtet", systemImage: "books.vertical")
                 } description: {
-                    Text("Ingest ins Wiki braucht Claude im Cockpit (CLAUDE_CODE_OAUTH_TOKEN im Deployment).")
+                    Text("Ingest ins Wiki braucht Claude in Laterne (CLAUDE_CODE_OAUTH_TOKEN im Deployment).")
                 }
             } else if overview.isEmpty {
                 empty(overview)

@@ -78,7 +78,7 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
     if (denied) out.push(`${denied} aus \`arbeit/\` per Policy (nur Zahl)`);
   }
 
-  if (undo) out.push('', `↩️ Rückgängig: Seite „Träume“ im Cockpit, Lauf ${oneLine(runId)}`);
+  if (undo) out.push('', `↩️ Rückgängig: Seite „Träume“ in Laterne, Lauf ${oneLine(runId)}`);
   out.push('');
   return out.join('\n');
 }

@@ -197,12 +197,12 @@ export function createConnections({ store, index, semantic = null, policy, expor
         if (!o || o.id === h.id) throw new ActionError('Diese Markierung gibt es nicht', 404);
         // Ohne Notiz zum anderen Text zeigte der Link ins Leere; also anlegen.
         const r = exporter.ensureNote(o.doc_id);
-        if (!r.path || r.state === 'übersprungen' || !listed(r.path)) throw new ActionError(r.reason ?? 'Zu dieser Markierung gibt es keine Notiz im Vault, die das Cockpit verlinken darf', 409);
+        if (!r.path || r.state === 'übersprungen' || !listed(r.path)) throw new ActionError(r.reason ?? 'Zu dieser Markierung gibt es keine Notiz im Vault, die Laterne verlinken darf', 409);
         target = `${linkName(r.path)}#^${blockId(o.id)}`;
         label = store.get(o.doc_id)?.title ?? noteName(r.path);
       } else {
         const row = listed(path);
-        if (!row) throw new ActionError('Das Ziel gibt es nicht oder das Cockpit darf es nicht verlinken', 404);
+        if (!row) throw new ActionError('Das Ziel gibt es nicht oder Laterne darf es nicht verlinken', 404);
         if (row.path === exporter.notePath(h.doc_id)) throw new ActionError('Die Lesestapel-Notiz verlinkt sich nicht selbst');
         const section = String(heading ?? '').trim();
         target = `${linkName(row.path)}${section && HEADING_OK.test(section) ? `#${section}` : ''}`;

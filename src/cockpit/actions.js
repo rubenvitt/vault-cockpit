@@ -172,7 +172,7 @@ export function createCockpitActions({ vaultPath, settings, policy, state, zunde
       // ausgeschlossenen Ordner schreibt das Cockpit trotzdem nicht.
       const probe = `${inboxFolder}/_.md`;
       if (policy.isExcluded(probe) || policy.sensitivityOf(probe)) {
-        throw new ActionError(`Der Inbox-Ordner „${inboxFolder}“ ist vertraulich oder ausgeschlossen; dort legt das Cockpit nichts an`, 403);
+        throw new ActionError(`Der Inbox-Ordner „${inboxFolder}“ ist vertraulich oder ausgeschlossen; dort legt Laterne nichts an`, 403);
       }
       const router = createCaptureRouter({
         capture: createCapture({ vaultPath, folder: inboxFolder }),
@@ -228,7 +228,7 @@ export function createCockpitActions({ vaultPath, settings, policy, state, zunde
           }
           let task;
           try {
-            task = await z.createTask({ title: point, description: `Offener Punkt aus der Synthese [[${name}]] (\`${path}\`).\n\n_Angelegt im Vault Cockpit_`, vaultLinks: [path] });
+            task = await z.createTask({ title: point, description: `Offener Punkt aus der Synthese [[${name}]] (\`${path}\`).\n\n_Angelegt in Laterne_`, vaultLinks: [path] });
           } catch (err) {
             throw new ActionError(`${created ? `${created} angelegt, dann: ` : ''}${err.message}`, 502);
           }

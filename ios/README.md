@@ -1,6 +1,6 @@
-# Cockpit für iOS
+# Laterne für iOS
 
-Native Hülle ums Cockpit (Epic VCP-89). Das Xcode-Projekt entsteht aus `project.yml` mit
+Native App zum Server (technisch weiter `Cockpit`, Epic VCP-89). Das Xcode-Projekt entsteht aus `project.yml` mit
 [xcodegen](https://github.com/yonaskolb/XcodeGen) und wird nicht eingecheckt.
 
 ## Bauen und testen
