@@ -712,13 +712,17 @@ export function createReadingStore({ path, now = () => Date.now(), secrets = nul
     /** Neueste zuerst, mit `status` nur diese; samt Titel, Adresse, Quelle, Lesezeit und Status des Dokuments (`doc_*`). */
     listIngests({ status = null, limit = 500 } = {}) {
       const statuses = status == null ? null : [status].flat().map(String);
-      const where = statuses ? `WHERE i.status IN (${statuses.map(() => '?').join(', ')})` : '';
+      const only = statuses ? `status IN (${statuses.map(() => '?').join(', ')})` : '1 = 1';
+      // Die Grenze gilt nur für Abgeschlossenes: Offene Texte liegen oft in keiner anderen Liste mehr.
       return db
         .prepare(
           `SELECT i.*, d.title AS doc_title, d.url AS doc_url, d.site AS doc_site, d.reading_minutes AS doc_reading_minutes, d.status AS doc_status
-             FROM ingests i JOIN documents d ON d.id = i.doc_id ${where} ORDER BY i.updated_at DESC, i.rowid DESC LIMIT ?`,
+             FROM ingests i JOIN documents d ON d.id = i.doc_id
+            WHERE i.doc_id IN (SELECT doc_id FROM ingests WHERE ${only} AND status NOT IN ('uebernommen', 'verworfen'))
+               OR i.doc_id IN (SELECT doc_id FROM ingests WHERE ${only} ORDER BY updated_at DESC, rowid DESC LIMIT ?)
+            ORDER BY i.updated_at DESC, i.rowid DESC`,
         )
-        .all(...(statuses ?? []), limit)
+        .all(...(statuses ?? []), ...(statuses ?? []), limit)
         .map(ingestRow);
     },
     /** Anzahl je Ingest-Status. */
