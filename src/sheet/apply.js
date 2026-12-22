@@ -299,6 +299,8 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       async prepare(e, sheet) {
         const { storm, monday, sunday } = sheet.week;
         if (sheet.kind === 'weekPlan') {
+          // Die Notiz nennt die Aufgaben-IDs der Schritte; ein zweiter Versuch holt beides nach.
+          if (sheet.entries.some((x) => x.kind === 'step' && x.state === 'failed')) throw new Error('Erst müssen die Schritte in Zunder stehen');
           const made = planFeuer(collector.index, { monday, sunday }, feuerInput(sheet));
           return { path: `${made.folder}/${made.name}`, content: made.content };
         }
