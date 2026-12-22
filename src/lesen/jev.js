@@ -195,7 +195,7 @@ const MAX_ATTEMPTS = 3;
 export function createFeedTriage({ store, decider, batch = 20, now = () => Date.now(), logger = console }) {
   let timer = null;
   let running = null;
-  let last = { okAt: null, errorAt: null, error: null };
+  let last = { okAt: null, errorAt: null, error: null, failing: false };
   const iso = () => new Date(now()).toISOString();
 
   async function judge(d, doc) {
@@ -207,10 +207,10 @@ export function createFeedTriage({ store, decider, batch = 20, now = () => Date.
     try {
       const row = triageFromAnswers(await d.decide({ state, questions: QUESTIONS }));
       store.saveTriage(doc.id, { ...row, prompt: TRIAGE_PROMPT, error: null, judged_at: iso() });
-      last = { ...last, okAt: iso() };
+      last = { ...last, okAt: iso(), failing: false };
       return true;
     } catch (err) {
-      last = { ...last, errorAt: iso(), error: String(err?.message ?? err) };
+      last = { ...last, errorAt: iso(), error: String(err?.message ?? err), failing: true };
       logger.warn?.(`Vorsortieren: ${doc.title ?? doc.url} ohne Urteil: ${err?.message ?? err}`);
       // Schlüssel falsch oder Kontingent leer: nicht weiter anfragen in diesem Durchgang.
       // Der Eintrag kann nichts dafür, also zählt das nicht als Versuch.
@@ -247,7 +247,6 @@ export function createFeedTriage({ store, decider, batch = 20, now = () => Date.
     if (!d) return { ...base, state: 'off', summary: 'aus, kein API-Key', facts: [] };
     const s = store.triageStats();
     const rate = s.decided ? Math.round((100 * s.followed) / s.decided) : null;
-    const failing = last.errorAt && (!last.okAt || last.errorAt > last.okAt);
     // Je Fassung der Anfrage: Fassung 1 ohne Beispiele, ab 2 mit früheren Entscheidungen.
     const follow = (rows) => {
       const [decided, followed] = [rows.reduce((n, r) => n + r.decided, 0), rows.reduce((n, r) => n + r.followed, 0)];
@@ -256,7 +255,7 @@ export function createFeedTriage({ store, decider, batch = 20, now = () => Date.
     const byPrompt = store.triageFollowByPrompt();
     return {
       ...base,
-      state: failing ? 'error' : last.okAt || s.judged ? 'ok' : 'unknown',
+      state: last.failing ? 'error' : last.okAt || s.judged ? 'ok' : 'unknown',
       summary: rate == null ? `${s.judged} beurteilt, noch keine Entscheidung` : `Vorschlag ${rate} % befolgt (${s.followed} von ${s.decided})`,
       lastOkAt: last.okAt,
       lastErrorAt: last.errorAt,
