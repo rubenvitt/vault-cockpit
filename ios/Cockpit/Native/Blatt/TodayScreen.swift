@@ -117,17 +117,35 @@ struct TodayScreen: View {
         return Calendar.current.component(.hour, from: .now) >= day.reviewHour ? .review : .plan
     }
 
+    /// Sonntag und Montag: Die Woche wechselt, da stehen ihre Bögen oben.
+    private func isTurnOfWeek(_ day: SheetDay) -> Bool {
+        guard let date = CockpitFormat.day(from: day.date, in: .current) else { return false }
+        return [1, 2].contains(Calendar.current.component(.weekday, from: date))
+    }
+
+    /// Rückblick vor Planung; Fertiges verschwindet, sobald die Woche läuft.
+    private func weeklyKinds(_ day: SheetDay) -> [SheetKind] {
+        guard let weekly = day.weekly else { return [] }
+        return [(SheetKind.weekReview, weekly.review), (.weekPlan, weekly.plan)]
+            .filter { $1.ok && (isTurnOfWeek(day) || $1.sheet?.state != .done) }
+            .map(\.0)
+    }
+
     @ViewBuilder private func sheets(_ day: SheetDay) -> some View {
         let kind = current(day)
+        let isTurn = isTurnOfWeek(day)
+        let weekly = weeklyKinds(day)
+        ForEach(weekly, id: \.self) { SheetCard(kind: $0, store: store, model: model, isMain: isTurn && $0 == weekly.first && store.sheet($0)?.state != .done) }
+        if isTurn, let hint = day.weekly?.plan.hint { Text(verbatim: hint).font(.footnote).foregroundStyle(Ink.muted) }
         // Am freien Tag drängt sich nichts auf.
         SheetCard(kind: kind, store: store, model: model, isMain: !day.free)
         if !day.free, kind == .review || day.review != nil {
             SheetCard(kind: kind == .review ? .plan : .review, store: store, model: model, isMain: false)
         }
-        ForEach(store.unfinished + store.rejected.filter { $0.sheet.date != day.date }) { draft in
+        ForEach(store.unfinished + store.rejected.filter { store.openingDay($0.sheet) != day.date }) { draft in
             Button {
                 Task {
-                    await store.load(draft.sheet.date)
+                    await store.load(store.openingDay(draft.sheet))
                     model.todayPath.append(.sheet(draft.sheet.kind))
                 }
             } label: {
@@ -297,7 +315,8 @@ private struct SheetCard: View {
         }
     }
 
-    private var isFree: Bool { store.sheet(kind)?.free ?? store.day?.free ?? false }
+    private var isFree: Bool { !kind.isWeekly && isFreeDay }
+    private var isFreeDay: Bool { store.sheet(kind)?.free ?? store.day?.free ?? false }
     private var isPreparing: Bool { store.isPreparing(kind) }
 
     private func open(_ sheet: DaySheet?) {
@@ -320,6 +339,12 @@ private struct SheetCard: View {
         guard let sheet else { return isPreparing ? "Wird vorbereitet" : "Vorbereiten" }
         if sheet.state != .open || draft?.isSubmitted == true { return "Ansehen" }
         if (draft?.confirmedCount ?? 0) > 0 { return "Weiter ausfüllen" }
-        return sheet.free ? "Ein Satz für heute" : kind == .plan ? "Tag planen" : "Tag abschließen"
+        if sheet.free { return "Ein Satz für heute" }
+        switch kind {
+        case .plan: return "Tag planen"
+        case .review: return "Tag abschließen"
+        case .weekPlan: return "Woche planen"
+        case .weekReview: return "Woche abschließen"
+        }
     }
 }

@@ -19,8 +19,35 @@ public struct SheetDay: Decodable, Equatable, Sendable {
     /// Bögen, an denen der Server gerade arbeitet (`plan`, `review`).
     public let busy: [String]
     public let reviewHour: Int
+    /// Wochenbögen, die an diesem Tag dran sind; nil am freien Tag und bei älteren Servern.
+    public var weekly: SheetWeek?
 
-    public func sheet(_ kind: SheetKind) -> DaySheet? { kind == .plan ? plan : review }
+    public func sheet(_ kind: SheetKind) -> DaySheet? {
+        switch kind {
+        case .plan: plan
+        case .review: review
+        case .weekPlan: weekly?.plan.sheet
+        case .weekReview: weekly?.review.sheet
+        }
+    }
+
+    public func isBusy(_ kind: SheetKind) -> Bool {
+        switch kind {
+        case .plan, .review: busy.contains(kind.rawValue)
+        case .weekPlan: weekly?.plan.busy == true
+        case .weekReview: weekly?.review.busy == true
+        }
+    }
+
+    /// Setzt einen Bogen vom Server ein, sofern er zu diesem Tag gehört.
+    mutating func show(_ sheet: DaySheet) {
+        switch sheet.kind {
+        case .plan: if date == sheet.date { plan = sheet }
+        case .review: if date == sheet.date { review = sheet }
+        case .weekPlan: if weekly?.plan.date == sheet.date { weekly?.plan.sheet = sheet }
+        case .weekReview: if weekly?.review.date == sheet.date { weekly?.review.sheet = sheet }
+        }
+    }
     /// Quellen, die gerade nicht gelesen wurden, in Worten.
     public var missingSources: [String] {
         let names = ["zunder": "Zunder", "calendar": "Kalender", "vault": "Wochenziel"]
@@ -29,8 +56,32 @@ public struct SheetDay: Decodable, Equatable, Sendable {
 }
 
 public enum SheetKind: String, Codable, CaseIterable, Sendable {
-    case plan, review
-    public var title: String { self == .plan ? "Tagesplanung" : "Tagesabschluss" }
+    case plan, review, weekPlan, weekReview
+    public var title: String {
+        switch self {
+        case .plan: "Tagesplanung"
+        case .review: "Tagesabschluss"
+        case .weekPlan: "Wochenplanung"
+        case .weekReview: "Wochenrückblick"
+        }
+    }
+    public var isWeekly: Bool { self == .weekPlan || self == .weekReview }
+}
+
+/// Rückblick auf die alte und Planung der neuen Woche.
+public struct SheetWeek: Decodable, Equatable, Sendable {
+    public struct Slot: Decodable, Equatable, Sendable {
+        /// Montag der Woche, um die es geht.
+        public let date: String
+        public var sheet: DaySheet?
+        public let busy: Bool
+        /// Ob sich der Bogen erstellen lässt oder schon da ist; sonst sagt `hint`, was fehlt.
+        public let ok: Bool
+        public let hint: String?
+    }
+
+    public var plan: Slot
+    public var review: Slot
 }
 
 public struct SheetSource: Decodable, Equatable, Sendable {
