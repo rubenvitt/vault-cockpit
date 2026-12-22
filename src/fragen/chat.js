@@ -176,7 +176,8 @@ export function createVaultChat({ dir, writer, research, skills = null, zunder =
     Object.assign(turn, { status: 'denkt', started_at: stamp(), log: [] });
     logStep(turn.log, `Claude bekommt die Frage${n > 1 ? ' mit dem bisherigen Gespräch' : ''}${question.web ? ', Vault und Internet' : ', nur Vault'}${skill ? `, Skill ${skill.name}` : ''}`, now());
     save(t);
-    // Aufgaben und offenes Internet nie im selben Lauf: Eine fremde Seite könnte sie sonst hinauslocken.
+    // Mit Internet keine Zunder-Werkzeuge: Eine fremde Seite soll keine Aufgaben abfragen können.
+    // Der Vault und frühere Antworten (auch mit Aufgaben) bleiben dabei; Internet wählt man je Frage selbst.
     const tasks = question.skill && !question.web ? zunder() : null;
     const session = await research.open({ inbox, zunder: tasks });
     running.session = session;
