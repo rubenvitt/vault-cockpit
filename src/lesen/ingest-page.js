@@ -45,6 +45,8 @@ export const ingestLink = (id) => `/lesen/ingest/doc?id=${encodeURIComponent(id)
 const STAND = '/lesen/ingest/stand';
 export const ENTWERFEN = '/aktion/lesen/ingest/entwerfen';
 const UEBERNEHMEN = '/aktion/lesen/ingest/uebernehmen';
+/** Feld je offenem Vorschlag: `wahl-<id>` = `aufnehmen` oder `weglassen`. */
+const CHOICE = 'wahl-';
 const VERWERFEN = '/aktion/lesen/ingest/verwerfen';
 export const EINPFLANZEN = '/aktion/lesen/ingest/einpflanzen';
 const DOC_STATUS = '/aktion/lesen/doc/status';
@@ -587,7 +589,7 @@ function sourceBlock(draft, applied) {
 export const bodyLabel = (item, featured) => (item.action === 'ergaenzen' ? 'Was ergänzt wird' : featured ? 'Ganzen Text lesen' : 'Text der Seite ansehen');
 
 /**
- * Ein Vorschlag zum Abhaken. Eine bestehende Seite öffnet ein eigenes Symbol
+ * Ein Vorschlag: Vorausgewähltes zum Abhaken, Offenes mit „Weglassen“ und „Aufnehmen“. Eine bestehende Seite öffnet ein eigenes Symbol
  * „↗“ neben dem `<label>` (nicht der Titel: ein Tipp darauf soll das Häkchen
  * umschalten); Aufklappbares steht ebenfalls daneben, sonst schaltete jeder
  * Tipp darauf das Häkchen um. `tagged`: Kennzeichen auch für Relationen und
@@ -595,7 +597,8 @@ export const bodyLabel = (item, featured) => (item.action === 'ergaenzen' ? 'Was
  */
 function itemRow(item, featured, view, { tagged = false } = {}) {
   const id = esc(item.id);
-  const box = `<input type="checkbox" name="item" value="${id}"${item.default === true ? ' checked' : ''}>`;
+  const pending = item.default !== true;
+  const box = `<input type="checkbox" name="item" value="${id}" checked>`;
   const pill = `<span class="ingest-pill${featured ? ' is-offer' : ''}">${esc(kindLabel(item))}</span>`;
   const why = item.warum ? `<span class="ingest-why">${view.inline(item.warum)}</span>` : '';
   const target = item.path ?? item.to;
@@ -621,9 +624,21 @@ function itemRow(item, featured, view, { tagged = false } = {}) {
     item.body ? `<details class="ingest-body"><summary>${esc(bodyLabel(item, featured))}</summary><div class="md ingest-md">${view.block(item.body)}</div></details>` : '',
   ].filter(Boolean).join('');
   const where = item.action === 'neu' && item.slug ? `<span class="ingest-path">neu: ${esc(item.slug)}</span>` : item.action === 'ergaenzen' && wikiPath(item.path) ? `<span class="ingest-path">ergänzt: ${esc(slugOf(item.path))}</span>` : '';
+  const text = `<span class="ingest-pick-text"><span class="ingest-item-head">${head}${main}</span>${why}${where}</span>`;
+  const more = extra ? `<div class="ingest-item-more">${extra}</div>` : '';
+  if (pending) {
+    // Keine Vorauswahl: Unentschiedenes hält das Übernehmen auf, auch ohne JavaScript (`required`).
+    const choice = (value, label) => `<label class="ingest-choice"><input type="radio" name="${CHOICE}${id}" value="${value}" required><span>${label}${item.empfehlung === value ? ' <small>empfohlen</small>' : ''}</span></label>`;
+    const advice = item.empfehlung ? `<p class="ingest-rat"><b>Claude rät: ${item.empfehlung}.</b> ${esc(item.empfehlung_grund ?? '')}</p>` : '';
+    return `<li class="ingest-item is-pending${featured ? ' is-featured' : ''}${open ? ' has-open' : ''}" data-item="${id}">
+    ${open}<div class="ingest-pick">${text}</div>
+    ${more}${advice}
+    <fieldset class="ingest-choices"><legend class="sr-only">${esc(titleText)}</legend>${choice('weglassen', 'Weglassen')}${choice('aufnehmen', 'Aufnehmen')}</fieldset>
+  </li>`;
+  }
   return `<li class="ingest-item${featured ? ' is-featured' : ''}${open ? ' has-open' : ''}" data-item="${id}">
-    ${open}<label class="ingest-pick">${box}<span class="ingest-pick-text"><span class="ingest-item-head">${head}${main}</span>${why}${where}</span></label>
-    ${extra ? `<div class="ingest-item-more">${extra}</div>` : ''}
+    ${open}<label class="ingest-pick">${box}${text}</label>
+    ${more}
   </li>`;
 }
 
@@ -708,7 +723,7 @@ function nextAfter(ids, id) {
 
 const KEYS = [
   ['J / K', 'nächster / voriger Entwurf'],
-  ['Leertaste', 'Häkchen umschalten'],
+  ['Leertaste', 'auswählen'],
   ['Enter', 'übernehmen (zweimal)'],
   ['E', 'ohne Wiki erledigen'],
 ];
@@ -761,7 +776,7 @@ function reviewForm(e, ctx, worklog = '') {
   const view = pageView(e);
   const body = draft.source?.body;
   return `<form method="post" action="${UEBERNEHMEN}" class="ingest-form" data-ingest-form>
-    ${hidden({ csrf: ctx.write.csrf, back, id: e.doc_id })}
+    ${hidden({ csrf: ctx.write.csrf, back, id: e.doc_id, pruefung: '1' })}
     <button type="submit" class="ingest-guard" disabled hidden aria-hidden="true" tabindex="-1"></button>
     <div class="ingest-lesen">
       ${haltedBlock(e)}
@@ -913,6 +928,7 @@ function itemJson(item, t) {
     claim: item.claim ? t.inline(item.claim) : null,
     summary: item.summary ? t.inline(item.summary) : null,
     warum: item.warum ? t.inline(item.warum) : null,
+    empfehlung: item.empfehlung ? { aufnehmen: item.empfehlung === 'aufnehmen', grund: item.empfehlung_grund || null } : null,
     body: item.body ? t.block(item.body) : null,
     beteiligte: list(item.beteiligte).filter((p) => typeof p === 'string' && p).map((p) => refJson(p, t.title(p))),
   };
@@ -1133,7 +1149,14 @@ export function ingestRoutes({ store, ingest = null, planter = null, logger = co
       async [UEBERNEHMEN](form) {
         const id = form.get('id') ?? '';
         const e = must(id);
-        const items = form.getAll('item').filter(Boolean);
+        // Über jeden offenen Vorschlag muss entschieden sein. `pruefung` schicken Web und App, eine ältere App noch nicht.
+        const pending = pendingOf(e.draft).map((i) => i.id);
+        const choice = (item) => form.get(`${CHOICE}${item}`);
+        if (form.get('pruefung') === '1') {
+          const open = pending.filter((i) => !['aufnehmen', 'weglassen'].includes(choice(i))).length;
+          if (open) throw new ActionError(`${open === 1 ? 'Ein Vorschlag ist' : `${open} Vorschläge sind`} noch offen: erst aufnehmen oder weglassen`, 409);
+        }
+        const items = [...new Set([...form.getAll('item').filter(Boolean).filter((i) => choice(i) !== 'weglassen'), ...pending.filter((i) => choice(i) === 'aufnehmen')])];
         const source = {};
         for (const key of ['title', 'summary', 'slug']) {
           const v = form.get(key);

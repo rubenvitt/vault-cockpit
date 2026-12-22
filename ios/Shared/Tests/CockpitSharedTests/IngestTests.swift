@@ -223,6 +223,7 @@ final class IngestTests: XCTestCase {
         XCTAssertEqual([store.title, store.slug, store.tags], ["Bereit", "glaser-agenten-gedaechtnis", "agents, memory"])
         XCTAssertEqual(store.summaryCount, "Wie Agenten sich erinnern, ohne den Kontext zu füllen".utf16.count)
         XCTAssertFalse(store.isSummaryOver)
+        decideAll(store)
         XCTAssertTrue(store.canApply)
 
         let featured = try XCTUnwrap(store.model?.groups.first { $0.featured })
@@ -254,6 +255,38 @@ final class IngestTests: XCTestCase {
         store.title = "  "
         XCTAssertFalse(store.canApply)
         XCTAssertTrue(store.sourceNeedsAttention)
+    }
+
+    @MainActor
+    private func decideAll(_ store: IngestReviewStore) {
+        for id in store.undecided { store.decide(id, take: false) }
+    }
+
+    /// Unentschiedenes hält das Übernehmen auf; ein neuer Entwurf beginnt wieder offen.
+    @MainActor
+    func testApplyWaitsForEveryDecision() async throws {
+        let transport = server(actions: [IngestAction.apply: "lesen-ingest-aktion-uebernehmen"])
+        let store = IngestReviewStore(context: try context(transport), docID: ready)
+        await store.load()
+        XCTAssertEqual(store.undecided, ["s1", "q1", "e1", "n1"])
+        XCTAssertFalse(store.canApply)
+        let sent = await store.apply()
+        XCTAssertNil(sent)
+        XCTAssertFalse(transport.requests.contains { path(of: $0) == IngestAction.apply })
+
+        XCTAssertEqual(store.view?.item("s1")?.recommendation, IngestRecommendation(take: true, reason: "Verbindet zwei Quellen"))
+        XCTAssertNil(store.view?.item("q1")?.recommendation)
+        XCTAssertFalse(store.isSelected("s1"), "der Rat wählt nichts vor")
+
+        store.decide("s1", take: true)
+        store.decide("q1", take: false)
+        store.decide("e1", take: false)
+        XCTAssertEqual(store.undecided, ["n1"])
+        XCTAssertFalse(store.canApply)
+        store.decide("n1", take: true)
+        store.decide("n1", take: false)
+        XCTAssertTrue(store.canApply)
+        XCTAssertEqual(store.chosen, ["v1", "b1", "s1", "r1"])
     }
 
     /// „Zu entscheiden“ zuerst, das Vorausgewählte gruppiert dahinter (VCP-145, VCP-148).
@@ -288,7 +321,8 @@ final class IngestTests: XCTestCase {
         let overview = IngestStore(context: context)
         let store = IngestReviewStore(context: context, docID: ready, overview: overview)
         await store.load()
-        store.toggle("s1")
+        decideAll(store)
+        store.decide("s1", take: true)
         store.title = " Bereit, besser "
         store.tags = "agents, memory, neu"
 
@@ -298,6 +332,7 @@ final class IngestTests: XCTestCase {
         let sent = pairs(request)
         XCTAssertEqual(sent.filter { $0.0 == "item" }.map(\.1), ["v1", "b1", "s1", "r1"], "Reihenfolge des Entwurfs")
         let fields = Dictionary(sent.filter { $0.0 != "item" }, uniquingKeysWith: { a, _ in a })
+        XCTAssertEqual([fields["pruefung"], fields["wahl-s1"], fields["wahl-n1"]], ["1", "aufnehmen", "weglassen"])
         XCTAssertEqual(fields["id"], ready)
         XCTAssertEqual(fields["title"], "Bereit, besser")
         XCTAssertEqual(fields["slug"], "glaser-agenten-gedaechtnis")
@@ -321,6 +356,7 @@ final class IngestTests: XCTestCase {
         let context = try context(transport)
         let store = IngestReviewStore(context: context, docID: ready)
         await store.load()
+        decideAll(store)
         transport.respond { request in
             if path(of: request) == IngestAction.apply { throw URLError(.notConnectedToInternet) }
             return (200, try fixture("lesen-ingest-doc"))
@@ -341,6 +377,7 @@ final class IngestTests: XCTestCase {
         let context = try context(transport)
         let store = IngestReviewStore(context: context, docID: ready)
         await store.load()
+        decideAll(store)
         store.title = "Mein Titel"
         transport.respond { request in
             switch path(of: request) {
@@ -356,6 +393,9 @@ final class IngestTests: XCTestCase {
         XCTAssertTrue(store.fieldsLocked)
         XCTAssertTrue(store.slugLocked)
         XCTAssertEqual(store.slug, "halb-1234")
+        // Die Probe liefert dabei einen anderen Entwurf: Der beginnt wieder offen.
+        XCTAssertFalse(store.canApply)
+        decideAll(store)
         XCTAssertTrue(store.canApply)
     }
 
@@ -365,6 +405,7 @@ final class IngestTests: XCTestCase {
         let context = try context(transport)
         let store = IngestReviewStore(context: context, docID: halted)
         await store.load()
+        decideAll(store)
         store.title = "Wird ignoriert"
         store.slug = "anders"
         _ = await store.apply()

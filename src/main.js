@@ -467,6 +467,8 @@ const planter = createPlanter({
   log: (entry) => ingest.log(entry),
   agentLock,
 });
+// Entwürfe von früher bekommen ihre Empfehlungen einmal nachgetragen.
+setTimeout(() => ingest.adviseMissing(), 30_000).unref();
 const ingestClock = createNightlyClock({ ingest, settings: cockpitSettings, file: join(dirname(COCKPIT_SETTINGS_FILE), 'ingest-nacht.txt') });
 setInterval(() => ingestClock.tick(), 10 * 60_000).unref();
 

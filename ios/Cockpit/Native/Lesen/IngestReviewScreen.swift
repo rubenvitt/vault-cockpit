@@ -36,8 +36,6 @@ struct IngestReview: View {
     @State private var store: IngestReviewStore
     @State private var confirmsRedraft = false
     @State private var confirmsDiscard = false
-    /// Offene Vorschläge, über die in dieser Ansicht schon entschieden wurde („noch n offen“).
-    @State private var decided: Set<String> = []
     @Environment(\.scenePhase) private var scenePhase
 
     init(model: AppModel, session: CockpitSession, docID: String) {
@@ -131,7 +129,7 @@ struct IngestReview: View {
                 // Entscheidungen, zuletzt die Routine zugeklappt.
                 IngestNewSection(view: view)
                 IngestTouchesSection(view: view)
-                IngestDecisionsSection(doc: doc, view: view, store: store, decided: $decided, actions: blockActions, openNote: { openNote($0) })
+                IngestDecisionsSection(doc: doc, view: view, store: store, actions: blockActions, openNote: { openNote($0) })
                 VStack(alignment: .leading, spacing: 10) {
                     IngestFocusHeading(title: "Läuft automatisch mit")
                     if !doc.routineGroups.isEmpty {
@@ -164,7 +162,7 @@ struct IngestReview: View {
         let applying = store.busy.contains("uebernehmen")
         let finishing = store.busy.contains("erledigen")
         let doc = store.model
-        let open = doc.map { current in current.pendingGroup.items.filter { item in !decided.contains(item.id) }.count } ?? 0
+        let open = store.undecided.count
         let more = doc?.next != nil
         return VStack(spacing: 8) {
             // Eigene Flächen statt `.bordered`/`.borderedProminent`: Deren Glas gab „Ohne Wiki“
@@ -224,8 +222,9 @@ struct IngestReview: View {
                 .disabled(!store.canApply)
                 .opacity(store.canApply ? 1 : 0.5)
                 .accessibilityLabel("Ins Wiki übernehmen: \(store.applySummary)")
+                .accessibilityHint(open > 0 ? "Erst über \(open) offene Vorschläge entscheiden" : "")
             }
-            Text(open > 0 ? "\(store.applySummary) · noch \(open) offen" : store.applySummary)
+            Text(open > 0 ? "Noch \(open) zu entscheiden" : store.applySummary)
                 .font(.footnote)
                 .foregroundStyle(Theme.text2)
                 .contentTransition(.numericText())

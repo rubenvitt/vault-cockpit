@@ -88,9 +88,9 @@ const CLAUDE = () => ({
   },
   neu: [
     { kind: 'entity', slug: 'robert-glaser', title: 'Robert Glaser', summary: 'Autor', entity_type: 'person', body: 'Autor.', warum: 'Autor des Texts' },
-    { kind: 'concept', slug: 'elastischer-loop', title: 'Elastischer Loop', summary: 'Loop mit Checkpoints', body: 'Siehe [[backpressure]] und [[nirgends]].', warum: 'Kernbegriff', tags: ['loops'] },
+    { kind: 'concept', slug: 'elastischer-loop', title: 'Elastischer Loop', summary: 'Loop mit Checkpoints', body: 'Siehe [[backpressure]] und [[nirgends]].', warum: 'Kernbegriff', empfehlung: 'aufnehmen', empfehlung_grund: 'Trägt  über den\nText hinaus', tags: ['loops'] },
     { kind: 'synthesis', slug: 'synthese-loops', title: 'Loops im Vergleich', summary: 'Vergleich', art: 'quatsch', beteiligte: ['wiki/concepts/backpressure.md', 'wiki/x.md', 'loops-und-widerstand'], body: 'Text.', warum: 'trägt' },
-    { kind: 'question', slug: 'wie-weit-strecken', title: 'Wie weit lässt sich der Loop strecken?', summary: 'Frage', body: 'Offen.', warum: 'offen' },
+    { kind: 'question', slug: 'wie-weit-strecken', title: 'Wie weit lässt sich der Loop strecken?', summary: 'Frage', body: 'Offen.', warum: 'offen', empfehlung: 'vielleicht', empfehlung_grund: 'x' },
     { kind: 'entity', slug: 'geheimer-mensch', title: 'Geheim', summary: 'x', entity_type: 'alien', body: '', warum: 'x' },
     { kind: 'stub', slug: 'x', title: 'x', summary: 'x', body: '', warum: 'x' },
   ],
@@ -196,6 +196,10 @@ test('Entwurf: Text, Markierungen und Kandidaten gehen an Claude; die Antwort wi
   assert.equal(d.items.find((i) => i.id === 'n2').entity_type, undefined);
   assert.equal(d.items.find((i) => i.id === 'n1').body, 'Siehe [[backpressure]] und nirgends.');
   assert.deepEqual(d.items.find((i) => i.id === 'n1').tags, ['loops']);
+  // Rat nur in den zwei erlaubten Formen; Vorausgewähltes braucht keinen.
+  assert.equal(d.items.find((i) => i.id === 'n1').empfehlung, 'aufnehmen');
+  assert.equal(d.items.find((i) => i.id === 'n1').empfehlung_grund, 'Trägt über den Text hinaus');
+  assert.deepEqual(d.items.filter((i) => 'empfehlung' in i).map((i) => i.id), ['n1']);
   assert.equal(d.items.find((i) => i.id === 'r1').title, 'Backpressure');
   assert.deepEqual(d.digest.dockt_an.map((x) => x.path), ['wiki/concepts/backpressure.md', 'wiki/concepts/backpressure.md']);
   assert.deepEqual(d.digest.bestaetigt, [{ path: 'wiki/questions/widerstand.md', title: 'Hilft Widerstand?', claim: 'Widerstand hilft' }]);
@@ -1145,4 +1149,26 @@ test('Nur per Ingest: Verwerfen holt den Text zurück auf den Stapel, mit „don
   }
   exporter.flush();
   assert.deepEqual(files(), before);
+});
+
+test('Empfehlungen nachtragen: nur wo sie fehlen, der Entwurf bleibt sonst gleich, Überholtes wird nicht überschrieben', async () => {
+  const { ingest, row } = await drafted();
+  const before = structuredClone(row.draft);
+  answer = { items: [{ id: 's1', empfehlung: 'weglassen', empfehlung_grund: 'Schon abgedeckt' }, { id: 'q1', empfehlung: 'aufnehmen', empfehlung_grund: 'Offen' }, { id: 'n2', empfehlung: 'weglassen', empfehlung_grund: 'Randfigur' }, { id: 'v1', empfehlung: 'weglassen', empfehlung_grund: 'x' }] };
+  calls.length = 0;
+  assert.equal(await ingest.adviseMissing(), 1);
+  assert.deepEqual(JSON.parse(calls[0].input).items.map((i) => i.id), ['s1', 'q1', 'n2'], 'n1 hat schon einen Rat');
+  const after = ingest.get(doc.id).draft;
+  assert.deepEqual(after.items.map((i) => i.empfehlung ?? null), [null, null, 'aufnehmen', 'weglassen', 'aufnehmen', 'weglassen', null, null]);
+  const bare = (d) => ({ ...d, items: d.items.map(({ empfehlung, empfehlung_grund, ...i }) => i) });
+  assert.deepEqual(bare(after), bare(before));
+  assert.equal(await ingest.adviseMissing(), 0);
+  assert.equal(calls.length, 1, 'kein zweiter Aufruf');
+
+  // Während Claude überlegt, wird der Entwurf verworfen.
+  store.saveIngest(doc.id, { draft: before });
+  const run = ingest.adviseMissing();
+  ingest.discard(doc.id);
+  assert.equal(await run, 0);
+  assert.equal(store.getIngest(doc.id).status, 'verworfen');
 });

@@ -53,7 +53,7 @@ const draftFor = (title, { evil = false } = {}) => ({
   items: [
     { id: 'v1', kind: 'concept', action: 'verknuepfen', path: 'wiki/concepts/context-engineering.md', title: 'Context Engineering', warum: 'Kernthema', default: true },
     { id: 'b1', kind: 'bestaetigung', path: 'wiki/concepts/context-engineering.md', title: 'Context Engineering', claim: 'Kontext ist knapp', default: true },
-    { id: 's1', kind: 'synthesis', action: 'neu', slug: 'gedaechtnis-vs-rag', title: 'Gedächtnis statt RAG?', summary: 'Zwei Wege, Wissen nachzuladen', art: 'vergleich', body: `Ein **Vergleich**.${evil ? EVIL : ''}`, beteiligte: ['wiki/concepts/rag.md'], warum: 'Zwei Seiten treffen sich', default: false },
+    { id: 's1', kind: 'synthesis', action: 'neu', slug: 'gedaechtnis-vs-rag', title: 'Gedächtnis statt RAG?', summary: 'Zwei Wege, Wissen nachzuladen', art: 'vergleich', body: `Ein **Vergleich**.${evil ? EVIL : ''}`, beteiligte: ['wiki/concepts/rag.md'], empfehlung: 'aufnehmen', empfehlung_grund: 'Verbindet zwei <b>Quellen</b>', warum: 'Zwei Seiten treffen sich', default: false },
     { id: 'q1', kind: 'question', action: 'neu', slug: 'wann-vergessen', title: 'Wann sollen Agenten vergessen?', summary: 'Offene Frage', body: 'Noch offen.', warum: 'Der Text lässt es offen', default: false },
     { id: 'n1', kind: 'entity', action: 'neu', slug: 'robert-glaser', title: 'Robert Glaser', summary: 'Autor', entity_type: 'person', body: 'Schreibt über Agenten.', warum: 'Autor des Textes', default: false },
     { id: 'r1', kind: 'relation', type: 'authored-by', to: 'wiki/entities/robert-glaser.md', title: 'Robert Glaser', default: true },
@@ -378,7 +378,12 @@ test('Ingest: Prüfansicht mit Digest, „Zu entscheiden“, „Wird übernommen
     // Erst „Zu entscheiden“ (nicht vorausgewählt), dann das Vorausgewählte in Gruppen in Vertragsreihenfolge; Häkchen nach `default`.
     assert.deepEqual([...page.matchAll(/data-ingest-group="(\w+)"/g)].map((m) => m[1]), ['offen', 'verknuepfen', 'bestaetigung', 'relation']);
     const boxes = [...page.matchAll(/<input type="checkbox" name="item" value="(\w+)"( checked)?>/g)].map((m) => [m[1], Boolean(m[2])]);
-    assert.deepEqual(boxes, [['s1', false], ['q1', false], ['e1', false], ['n1', false], ['v1', true], ['b1', true], ['r1', true]]);
+    assert.deepEqual(boxes, [['v1', true], ['b1', true], ['r1', true]]);
+    // Offenes: zwei Knöpfe ohne Vorauswahl, Pflicht auch ohne JavaScript, dazu Claudes Rat.
+    const radios = [...page.matchAll(/<input type="radio" name="wahl-(\w+)" value="(\w+)" required>/g)].map((m) => `${m[1]} ${m[2]}`);
+    assert.deepEqual(radios, ['s1', 'q1', 'e1', 'n1'].flatMap((id) => [`${id} weglassen`, `${id} aufnehmen`]));
+    assert.match(page, /<b>Claude rät: aufnehmen\.<\/b> Verbindet zwei &lt;b&gt;Quellen/);
+    assert.equal(page.match(/<small>empfohlen<\/small>/g).length, 1, 'ohne Rat keine Kennzeichnung');
     const offen = page.match(/<section class="ingest-offen"[^]*?<\/section>/)[0];
     assert.match(offen, /<h2 id="ingest-offen">Zu entscheiden <span class="hint">4<\/span><\/h2>/);
     assert.deepEqual([...offen.matchAll(/data-item="(\w+)"/g)].map((m) => m[1]), ['s1', 'q1', 'e1', 'n1']);
@@ -397,7 +402,7 @@ test('Ingest: Prüfansicht mit Digest, „Zu entscheiden“, „Wird übernommen
     assert.match(page, /<span class="ingest-rel" title="authored-by">verfasst von<\/span> Robert Glaser/);
     assert.match(page, /<span class="ingest-all" data-ingest-all hidden><button type="button" class="chip quiet" data-select="all">alle<\/button>/);
     // Aktionen: ein Formular, Enter in einem Feld schickt nichts ab, die Nebenaktionen über formaction.
-    assert.match(page, new RegExp(`<form method="post" action="/aktion/lesen/ingest/uebernehmen" class="ingest-form" data-ingest-form>\\s*<input type="hidden" name="csrf" value="[^"]+"><input type="hidden" name="back" value="/lesen/ingest/doc\\?id=${d.id}"><input type="hidden" name="id" value="${d.id}">\\s*<button type="submit" class="ingest-guard" disabled hidden`));
+    assert.match(page, new RegExp(`<form method="post" action="/aktion/lesen/ingest/uebernehmen" class="ingest-form" data-ingest-form>\\s*<input type="hidden" name="csrf" value="[^"]+"><input type="hidden" name="back" value="/lesen/ingest/doc\\?id=${d.id}"><input type="hidden" name="id" value="${d.id}"><input type="hidden" name="pruefung" value="1">\\s*<button type="submit" class="ingest-guard" disabled hidden`));
     assert.match(page, /<b data-ingest-sum>Source-Page und 3 Vorschläge<\/b>/);
     assert.match(page, /<button type="submit" class="btn primary" data-ingest-apply>Ins Wiki übernehmen <span class="ingest-n" data-ingest-n>4<\/span><\/button>/);
     assert.match(page, /formaction="\/aktion\/lesen\/ingest\/entwerfen" formnovalidate name="force" value="1"[^>]*>Neu entwerfen/);
@@ -955,8 +960,8 @@ test('Ingest: „Synthese ergänzen“ steht bei den Synthesen, mit Öffnen-Symb
     const page = await html(`/lesen/ingest/doc?id=${d.id}`);
     noInline(page);
     const item = page.match(/<li class="ingest-item[^"]*" data-item="e1">[^]*?<\/li>/)[0];
-    assert.match(item, /^<li class="ingest-item is-featured has-open" data-item="e1">/);
-    assert.match(item, /<a href="\/notiz\?pfad=wiki%2Fsynthesis%2Fgedaechtnis-und-kontext\.md" class="ingest-item-open" title="Seite öffnen" aria-label="„Gedächtnis und Kontext“ öffnen">↗<\/a><label class="ingest-pick">/);
+    assert.match(item, /^<li class="ingest-item is-pending is-featured has-open" data-item="e1">/);
+    assert.match(item, /<a href="\/notiz\?pfad=wiki%2Fsynthesis%2Fgedaechtnis-und-kontext\.md" class="ingest-item-open" title="Seite öffnen" aria-label="„Gedächtnis und Kontext“ öffnen">↗<\/a><div class="ingest-pick">/);
     assert.match(item, /<span class="ingest-item-head"><span class="ingest-pill is-offer">Synthese ergänzen<\/span><span class="ingest-item-title">Gedächtnis und Kontext<\/span><\/span><span class="ingest-why">Neuer Beleg für die Synthese<\/span><span class="ingest-path">ergänzt: gedaechtnis-und-kontext<\/span>/);
     assert.ok(!item.match(/<label[^]*<\/label>/)[0].includes('<a '), 'Link außerhalb des Labels');
     assert.match(item, /<details class="ingest-body"><summary>Was ergänzt wird<\/summary><div class="md ingest-md"><p>Der Text <strong>stützt<\/strong> die These mit <a href="\/notiz\?pfad=wiki%2Fconcepts%2Fcontext-engineering\.md" class="wikilink"/);
@@ -1027,4 +1032,23 @@ test('Ingest: Einpflanzen nach dem Übernehmen in Übersicht, Prüfansicht, Live
     },
     { plant: true },
   );
+});
+
+test('Ingest: Übernehmen erst, wenn über jeden offenen Vorschlag entschieden ist', async () => {
+  await withIngest(async ({ html, call, add, ingest }) => {
+    const a = add('Offen');
+    ingest.put(a.id, 'bereit', { draft: draftFor('Offen') });
+    const page = await html(`/lesen/ingest/doc?id=${a.id}`);
+    const csrf = csrfFrom(page);
+    assert.match(page, /<input type="hidden" name="pruefung" value="1">/);
+    const send = (more) => call('/aktion/lesen/ingest/uebernehmen', { method: 'POST', form: { csrf, id: a.id, pruefung: '1', item: 'v1', ...more }, accept: 'application/json' });
+    const applies = () => ingest.calls.filter((c) => c[0] === 'apply');
+    const halted = await send({ 'wahl-s1': 'aufnehmen', 'wahl-q1': 'weglassen', 'wahl-e1': 'vielleicht' });
+    assert.equal(halted.status, 409);
+    assert.match(JSON.stringify(await halted.json()), /2 Vorschläge sind noch offen/);
+    assert.equal(applies().length, 0, 'nichts geschrieben');
+    const done = await send({ 'wahl-s1': 'aufnehmen', 'wahl-q1': 'weglassen', 'wahl-e1': 'weglassen', 'wahl-n1': 'aufnehmen' });
+    assert.equal(done.status, 200);
+    assert.deepEqual(applies()[0][2].items, ['v1', 's1', 'n1']);
+  });
 });

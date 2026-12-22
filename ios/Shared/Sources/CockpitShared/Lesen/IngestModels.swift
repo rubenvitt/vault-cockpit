@@ -332,6 +332,22 @@ public struct IngestSourceView: Decodable, Equatable, Sendable {
     }
 }
 
+/// Claudes Rat: aufnehmen oder weglassen, mit einem Satz dazu.
+public struct IngestRecommendation: Decodable, Equatable, Sendable {
+    public let take: Bool
+    public let reason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case take = "aufnehmen"
+        case reason = "grund"
+    }
+
+    public init(take: Bool, reason: String?) {
+        self.take = take
+        self.reason = reason
+    }
+}
+
 /// Ein Vorschlag zum Abhaken (`itemRow` im Web): Kennzeichen, Titel, Texte, `open` nur für
 /// bestehende Seiten.
 public struct IngestItemView: Decodable, Equatable, Identifiable, Sendable {
@@ -356,9 +372,12 @@ public struct IngestItemView: Decodable, Equatable, Identifiable, Sendable {
     public let warum: [NoteInline]?
     public let body: [NoteBlock]?
     public let beteiligte: [IngestPageRef]
+    /// Claudes Rat zu einem offenen Vorschlag; nil bei Vorausgewähltem und älteren Entwürfen.
+    public let recommendation: IngestRecommendation?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, action, label, title, open, slug, relation, claim, summary, warum, body, beteiligte
+        case recommendation = "empfehlung"
         case isDefault = "default"
     }
 
@@ -378,6 +397,7 @@ public struct IngestItemView: Decodable, Equatable, Identifiable, Sendable {
         warum = try c.decodeIfPresent([NoteInline].self, forKey: .warum)
         body = try c.decodeIfPresent([NoteBlock].self, forKey: .body)
         beteiligte = try c.decodeIfPresent([IngestPageRef].self, forKey: .beteiligte) ?? []
+        recommendation = try c.decodeIfPresent(IngestRecommendation.self, forKey: .recommendation)
     }
 
     /// Relationen und Bestätigungen tragen ihr Kennzeichen nicht als Pille (wie im Web).

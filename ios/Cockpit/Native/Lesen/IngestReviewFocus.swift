@@ -360,14 +360,13 @@ struct IngestTouchesSection: View {
 
 // MARK: Du entscheidest
 
-/// Die offenen Vorschläge als Karten mit „Weglassen“ und „Aufnehmen“. `decided` merkt sich, was in
-/// dieser Ansicht schon entschieden ist (für „noch n offen“); abgehakt bleibt, was der Store hält.
+/// Die offenen Vorschläge als Karten mit „Weglassen“ und „Aufnehmen“. Solange einer
+/// offen ist, lässt sich der Entwurf nicht übernehmen.
 @MainActor
 struct IngestDecisionsSection: View {
     let doc: IngestDocModel
     let view: IngestDraftView
     let store: IngestReviewStore
-    @Binding var decided: Set<String>
     let actions: NoteScreenActions
     let openNote: (String) -> Void
 
@@ -381,7 +380,7 @@ struct IngestDecisionsSection: View {
     }
 
     var body: some View {
-        let open = pending.filter { !decided.contains($0.item.id) }.count
+        let open = store.undecided.count
         VStack(alignment: .leading, spacing: 10) {
             IngestFocusHeading(title: "Du entscheidest", trailing: pending.isEmpty ? nil : (open == 0 ? "alles entschieden" : "\(open) offen"))
             if pending.isEmpty {
@@ -395,18 +394,13 @@ struct IngestDecisionsSection: View {
                     item: entry.item,
                     featured: entry.group.featured,
                     selected: store.isSelected(entry.item.id),
-                    decided: decided.contains(entry.item.id),
+                    decided: store.decided.contains(entry.item.id),
                     actions: actions,
-                    choose: { take in choose(entry.item.id, take) },
+                    choose: { take in store.decide(entry.item.id, take: take) },
                     open: openNote
                 )
             }
         }
-    }
-
-    private func choose(_ id: String, _ take: Bool) {
-        if store.isSelected(id) != take { store.toggle(id) }
-        decided.insert(id)
     }
 }
 
@@ -472,6 +466,12 @@ struct IngestDecisionCard: View {
                 }
                 .tint(Theme.text2)
             }
+            if let advice = item.recommendation {
+                (Text("Claude rät: \(advice.take ? "aufnehmen" : "weglassen"). ").fontWeight(.semibold).foregroundColor(Theme.text)
+                    + Text(advice.reason ?? "").foregroundColor(Theme.text2))
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8) {
                 choice(take: false)
                 choice(take: true)
@@ -515,6 +515,8 @@ struct IngestDecisionCard: View {
     /// „Weglassen“ bzw. „Aufnehmen“; gewählt (nach einer Entscheidung) ist der Knopf gefüllt.
     private func choice(take: Bool) -> some View {
         let active = decided && selected == take
+        // Ohne Rat sehen beide gleich aus: Die Farbe soll nichts nahelegen, was niemand empfohlen hat.
+        let recommended = !decided && item.recommendation?.take == take
         return Button {
             choose(take)
         } label: {
@@ -524,19 +526,25 @@ struct IngestDecisionCard: View {
                         .font(.subheadline.weight(.bold))
                         .accessibilityHidden(true)
                 }
-                Text(take ? "Aufnehmen" : "Weglassen")
+                VStack(spacing: 0) {
+                    Text(take ? "Aufnehmen" : "Weglassen")
+                    if item.recommendation?.take == take {
+                        Text("empfohlen")
+                            .font(.caption2)
+                    }
+                }
             }
             .font(.subheadline.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 44)
-            .foregroundStyle(active ? (take ? Theme.onAccent : Theme.text) : (take ? Theme.accent : Theme.text))
+            .foregroundStyle(active ? (take ? Theme.onAccent : Theme.text) : (recommended ? Theme.accent : Theme.text))
             .background(
-                active ? (take ? Theme.accent : Theme.lineStrong) : (take ? Theme.accentSoft : Theme.surface2),
+                active ? (take ? Theme.accent : Theme.lineStrong) : (recommended ? Theme.accentSoft : Theme.surface2),
                 in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleButtonStyle(scale: 0.97))
-        .accessibilityLabel("\(item.title): \(take ? "aufnehmen" : "weglassen")")
+        .accessibilityLabel("\(item.title): \(take ? "aufnehmen" : "weglassen")\(item.recommendation?.take == take ? ", empfohlen" : "")")
         .accessibilityAddTraits(active ? [.isSelected] : [])
     }
 }
