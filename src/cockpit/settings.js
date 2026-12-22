@@ -57,6 +57,7 @@ const EMPTY = {
   episodes: { host: null, guest: null, model: null, language: null },
   ingest: { nightly: null, hour: null, model: null, limit: null, agent: null },
   traum: { nightly: null, hour: null, model: null, quota: null, maxPages: null, conflicts: null },
+  sheet: { enabled: null, planHour: null, reviewHour: null, model: null, notesFolder: null, lichtungUrl: null, lichtungToken: null, flameCalendar: null },
   jev: { key: null, model: null },
   calendars: [],
   hiddenEvents: null,
@@ -277,6 +278,22 @@ export function validateSettings(input) {
     conflicts: typeof input.traum?.conflicts === 'boolean' ? input.traum.conflicts : null,
   };
 
+  // Tagesbogen (src/sheet): `lichtung*` und `flameCalendar` nur für Flammen im Kalender.
+  const sheetModel = text(input.sheet?.model, 64, 'Bogen-Modell', 'sheet.model');
+  if (sheetModel && !MODEL_ID.test(sheetModel)) throw new SettingsError('Bogen-Modell: ein Alias wie sonnet oder opus oder ein voller Modellname', 'sheet.model');
+  const notesFolder = text(input.sheet?.notesFolder, 200, 'Ordner der Tagesnotizen', 'sheet.notesFolder')?.replace(/^\/+|\/+$/g, '') || null;
+  if (notesFolder && notesFolder.split('/').some((p) => p.startsWith('.') || !p.trim())) throw new SettingsError('Ordner der Tagesnotizen muss ein Pfad im Vault sein', 'sheet.notesFolder');
+  const sheet = {
+    enabled: typeof input.sheet?.enabled === 'boolean' ? input.sheet.enabled : null,
+    planHour: whole(input.sheet?.planHour, 0, 23, 'Uhrzeit der Tagesplanung', 'sheet.planHour'),
+    reviewHour: whole(input.sheet?.reviewHour, 0, 23, 'Uhrzeit des Tagesabschlusses', 'sheet.reviewHour'),
+    model: sheetModel,
+    notesFolder,
+    lichtungUrl: httpUrl(input.sheet?.lichtungUrl, 'Lichtung-Adresse', { field: 'sheet.lichtungUrl' }),
+    lichtungToken: text(input.sheet?.lichtungToken, 500, 'Lichtung-Token', 'sheet.lichtungToken'),
+    flameCalendar: text(input.sheet?.flameCalendar, 100, 'Kalender für Flammen', 'sheet.flameCalendar'),
+  };
+
   // Vorsortieren mit Jev (VCP-136): ohne Key aus. Nur feste Versionen, keine Aliase, die Antworten still verschieben.
   const jevModel = text(input.jev?.model, 64, 'Jev-Version', 'jev.model');
   if (jevModel && (!MODEL_ID.test(jevModel) || JEV_ALIASES.includes(jevModel.toLowerCase()))) throw new SettingsError(`Jev-Version: eine feste Version wie ${JEV_DEFAULT_MODEL}, kein Alias wie jev-latest`, 'jev.model');
@@ -317,7 +334,7 @@ export function validateSettings(input) {
     .filter((name) => name && !seenAreas.has(areaKey(name)) && seenAreas.add(areaKey(name)))
     .slice(0, 100);
 
-  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow }, mail, embed, tts, episodes, ingest, traum, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
+  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow }, mail, embed, tts, episodes, ingest, traum, sheet, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
 }
 
 const days = (v, what, field) => {
@@ -397,6 +414,11 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
     traumQuota: 40,
     traumMaxPages: 30,
     traumConflicts: false,
+    sheetEnabled: false,
+    sheetPlanHour: 5,
+    sheetReviewHour: 18,
+    sheetModel: 'sonnet',
+    sheetNotesFolder: 'daily-notes',
     jevModel: JEV_DEFAULT_MODEL,
     sessionIdleDays: 30,
     sessionMaxDays: 90,
@@ -471,6 +493,18 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
           quota: stored.traum?.quota ?? d.traumQuota,
           maxPages: stored.traum?.maxPages ?? d.traumMaxPages,
           conflicts: stored.traum?.conflicts ?? d.traumConflicts,
+        },
+        // Tagesbogen: Flammen landen nur mit Adresse, Token und Kalender auch in Lichtung.
+        sheet: {
+          enabled: stored.sheet?.enabled ?? d.sheetEnabled ?? false,
+          planHour: stored.sheet?.planHour ?? d.sheetPlanHour ?? 5,
+          reviewHour: stored.sheet?.reviewHour ?? d.sheetReviewHour ?? 18,
+          model: stored.sheet?.model ?? d.sheetModel ?? 'sonnet',
+          notesFolder: stored.sheet?.notesFolder ?? d.sheetNotesFolder ?? 'daily-notes',
+          lichtung:
+            stored.sheet?.lichtungUrl && stored.sheet.lichtungToken && stored.sheet.flameCalendar
+              ? { url: stored.sheet.lichtungUrl, token: stored.sheet.lichtungToken, calendarId: stored.sheet.flameCalendar }
+              : null,
         },
         // Vorsortieren des Feed-Eingangs (VCP-136): nur mit eigenem Key, keine Umgebungsvariable.
         jev: stored.jev?.key ? { key: stored.jev.key, model: stored.jev.model ?? d.jevModel, source: 'einstellungen' } : null,

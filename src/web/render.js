@@ -866,6 +866,23 @@ ${backupHint(backup)}
       <option value="aus"${stored.traum?.conflicts === false ? ' selected' : ''}>aus</option>
     </select></label>
   </div>
+  <h3>Tagesbogen</h3>
+  <p class="meta">Claude bereitet Planung und Abschluss des Tages vor und wertet die Antworten aus. Dafür gehen Aufgaben, Termine und Auszüge der Tagesnotiz an Claude. Ausgefüllt wird in der App. Braucht <code>CLAUDE_CODE_OAUTH_TOKEN</code>, sonst gibt es einen festen Kurzbogen.</p>
+  <div class="grid">
+    <label>Tagesbogen<select name="sheet.enabled">
+      <option value=""${stored.sheet?.enabled == null ? ' selected' : ''}>Standard (${(d.sheetEnabled ?? false) ? 'an' : 'aus'})</option>
+      <option value="an"${stored.sheet?.enabled === true ? ' selected' : ''}>an</option>
+      <option value="aus"${stored.sheet?.enabled === false ? ' selected' : ''}>aus</option>
+    </select></label>
+    <label><span>Planung bereit ab <span class="hint">volle Stunde, 0–23</span></span><input name="sheet.planHour" inputmode="numeric" value="${esc(stored.sheet?.planHour ?? '')}" placeholder="${esc(d.sheetPlanHour ?? 5)}"></label>
+    <label><span>Abschluss bereit ab <span class="hint">volle Stunde, 0–23</span></span><input name="sheet.reviewHour" inputmode="numeric" value="${esc(stored.sheet?.reviewHour ?? '')}" placeholder="${esc(d.sheetReviewHour ?? 18)}"></label>
+    <label><span>Modell <span class="hint">sonnet schont das Abo</span></span><input name="sheet.model" value="${esc(stored.sheet?.model ?? '')}" placeholder="${esc(d.sheetModel ?? 'sonnet')}"></label>
+    <label>Ordner der Tagesnotizen<input name="sheet.notesFolder" value="${esc(stored.sheet?.notesFolder ?? '')}" placeholder="${esc(d.sheetNotesFolder ?? 'daily-notes')}"></label>
+    <label><span>Lichtung-Adresse <span class="hint">für Flammen im Kalender, leer = aus</span></span><input name="sheet.lichtungUrl" type="url" value="${esc(stored.sheet?.lichtungUrl ?? '')}"></label>
+    <label>Lichtung-Token<input name="sheet.lichtungToken" type="password" autocomplete="new-password" placeholder="${stored.sheet?.lichtungToken ? 'gesetzt (leer lassen = unverändert)' : ''}"></label>
+    <label><span>Kalender für Flammen <span class="hint">ID aus Lichtung; nur dorthin wird geschrieben</span></span><input name="sheet.flameCalendar" value="${esc(stored.sheet?.flameCalendar ?? '')}"></label>
+  </div>
+  ${stored.sheet?.lichtungToken ? '<label class="checkline"><input type="checkbox" name="sheet.clear" value="1"> Lichtung-Token löschen</label>' : ''}
   <h3>Eingang vorsortieren</h3>
   <p class="meta">${esc(JEV_INTRO)}</p>
   <div class="grid">

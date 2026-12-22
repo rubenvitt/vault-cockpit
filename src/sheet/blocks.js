@@ -1,0 +1,228 @@
+/**
+ * Bausteine eines Bogens. Claude wählt aus diesem festen Satz und liefert nur Daten; die App
+ * zeichnet sie. `use` sagt dem Server, was eine Antwort bewirkt (src/sheet/apply.js).
+ */
+
+export const KINDS = ['timeslot', 'sort', 'choice', 'checks', 'compare', 'scale', 'text'];
+
+/** Zweck → erlaubte Arten, je Bogen. Alles außer `note` gibt es höchstens einmal. */
+export const USES = {
+  plan: { flame: ['timeslot'], tasks: ['sort'], note: ['choice', 'checks', 'scale', 'text'] },
+  review: {
+    results: ['compare'],
+    leftover: ['sort'],
+    good: ['text', 'choice', 'checks'],
+    blocked: ['text', 'choice', 'checks'],
+    tomorrow: ['text', 'choice', 'checks'],
+    note: ['choice', 'checks', 'scale', 'text'],
+  },
+  free: { note: ['choice', 'scale', 'text'] },
+};
+
+/** Die Fächer legt der Server fest: Jedes löst eine bestimmte Änderung in Zunder aus. */
+export const BUCKETS = {
+  tasks: [{ id: 'today', text: 'Heute' }, { id: 'tomorrow', text: 'Morgen' }, { id: 'drop', text: 'Streichen' }],
+  leftover: [{ id: 'tomorrow', text: 'Morgen' }, { id: 'later', text: 'Nächste Woche' }, { id: 'done', text: 'Erledigt' }, { id: 'drop', text: 'Streichen' }],
+};
+export const RESULTS = [{ id: 'reached', text: 'Erreicht' }, { id: 'partly', text: 'Teilweise' }, { id: 'missed', text: 'Nicht' }];
+
+const MAX_BLOCKS = { plan: 6, review: 6, free: 2 };
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+const str = { type: 'string' };
+const int = { type: 'integer' };
+const list = (items) => ({ type: 'array', items });
+const obj = (required, properties) => ({ type: 'object', additionalProperties: false, required, properties });
+
+/** JSON Schema für Claude: ein flaches Objekt je Baustein, die Feinprüfung macht `cleanSheet`. */
+export const sheetSchema = (mode) =>
+  obj(['situation', 'blocks'], {
+    situation: str,
+    blocks: list(
+      obj(['id', 'kind', 'use', 'question', 'reason'], {
+        id: str,
+        kind: { type: 'string', enum: KINDS },
+        use: { type: 'string', enum: Object.keys(USES[mode]) },
+        question: str,
+        reason: str,
+        options: list(obj(['id', 'text'], { id: str, text: str, hint: str })),
+        suggestion: list(str),
+        from: str,
+        to: str,
+        min: int,
+        max: int,
+      }),
+    ),
+  });
+
+export const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+export const line = (v, max = 300) => {
+  const s = String(v ?? '').replace(/\s+/g, ' ').trim();
+  return s.length > max ? `${s.slice(0, max - 1).trim()}…` : s;
+};
+
+const taskOption = (t, hint = '') => ({ id: t.id, text: t.title, hint: line(hint || taskHint(t), 80) });
+export function taskHint(t) {
+  return [t.deferrals >= 2 ? `${t.deferrals}-mal verschoben` : '', t.forWhom === 'andere' ? 'jemand wartet' : '', t.goal ?? ''].filter(Boolean).join(', ');
+}
+
+/** Vorschlag `aufgabe:fach` auf bekannte Aufgaben und Fächer begrenzt; jede Aufgabe genau einmal. */
+function sortSuggestion(raw, tasks, buckets) {
+  const out = Object.fromEntries(buckets.map((b) => [b.id, []]));
+  const open = new Set(tasks.map((t) => t.id));
+  for (const s of Array.isArray(raw) ? raw : []) {
+    const [id, bucket] = String(s).split(':');
+    if (!out[bucket] || !open.has(id) || (bucket === 'drop' && tasks.find((t) => t.id === id).recurring)) continue;
+    out[bucket].push(id);
+    open.delete(id);
+  }
+  for (const id of open) out[buckets[0].id].push(id);
+  return out;
+}
+
+function sortBlock(use, tasks, { id = use, question, reason, suggestion = [], options = [] }) {
+  const hints = new Map((options ?? []).map((o) => [String(o?.id), line(o?.hint, 80)]));
+  return {
+    id, kind: 'sort', use, question, reason,
+    options: tasks.map((t) => ({ ...taskOption(t, hints.get(t.id)), ...(t.recurring ? { keep: true } : {}) })),
+    buckets: BUCKETS[use],
+    suggestion: sortSuggestion(suggestion, tasks, BUCKETS[use]),
+  };
+}
+
+const compareBlock = (top, { id = 'results', question, reason, suggestion = [] }) => {
+  const items = Object.fromEntries((suggestion ?? []).map((s) => String(s).split(':')).filter(([t, r]) => top.some((x) => x.id === t) && RESULTS.some((x) => x.id === r)));
+  return { id, kind: 'compare', use: 'results', question, reason, options: top.map((t) => ({ id: t.id, text: t.title, hint: t.done ? 'in Zunder erledigt' : '' })), buckets: RESULTS, suggestion: items };
+};
+
+/** Ein Baustein von Claude → sicherer Baustein oder null. Titel von Aufgaben kommen immer aus Zunder. */
+function cleanBlock(raw, mode, ctx) {
+  const use = String(raw?.use ?? '');
+  const kind = String(raw?.kind ?? '');
+  if (!USES[mode][use]?.includes(kind)) return null;
+  const base = { id: ID.test(raw.id) ? raw.id : use, question: line(raw.question, 160), reason: line(raw.reason, 240) };
+  if (!base.question) return null;
+  if (kind === 'sort') {
+    const tasks = use === 'tasks' ? ctx.tasks : ctx.leftover;
+    return tasks.length ? sortBlock(use, tasks, { ...raw, ...base }) : null;
+  }
+  if (kind === 'compare') return ctx.top.length ? compareBlock(ctx.top, { ...raw, ...base }) : null;
+  if (kind === 'timeslot') {
+    if (!TIME.test(raw.from ?? '') || !TIME.test(raw.to ?? '') || minutesOf(raw.to) - minutesOf(raw.from) < 15) return null;
+    const known = new Map(ctx.tasks.map((t) => [t.id, t]));
+    const options = [...new Set([...(raw.suggestion ?? []), ...(raw.options ?? []).map((o) => o?.id)])].filter((id) => known.has(id)).slice(0, 5).map((id) => taskOption(known.get(id)));
+    return options.length ? { ...base, kind, use, options, suggestion: { from: raw.from, to: raw.to, task: options[0].id } } : null;
+  }
+  if (kind === 'scale') {
+    const min = Number.isInteger(raw.min) ? raw.min : 1;
+    const max = Number.isInteger(raw.max) ? raw.max : 5;
+    return max > min && max - min <= 10 ? { ...base, kind, use, min, max } : null;
+  }
+  if (kind === 'text') return { ...base, kind, use };
+  const seen = new Set();
+  const options = (raw.options ?? [])
+    .map((o) => ({ id: String(o?.id ?? ''), text: line(o?.text, 120), hint: line(o?.hint, 80) }))
+    .filter((o) => ID.test(o.id) && o.text && !seen.has(o.id) && seen.add(o.id))
+    .slice(0, 6);
+  if (options.length < 2) return null;
+  const suggestion = (raw.suggestion ?? []).map(String).filter((id) => seen.has(id) && options.some((o) => o.id === id)).slice(0, kind === 'choice' ? 1 : 6);
+  return { ...base, kind, use, options, suggestion };
+}
+
+/** Bausteine, ohne die ein Bogen seinen Zweck verfehlt; zugleich der ganze Kurzbogen ohne Claude. */
+function required(mode, ctx) {
+  const text = (use, question) => ({ id: use, kind: 'text', use, question, reason: '' });
+  if (mode === 'plan') return ctx.tasks.length ? [sortBlock('tasks', ctx.tasks, { question: 'Was kommt heute dran?', reason: 'Die Reihenfolge gilt danach in Zunder.' })] : [];
+  if (mode === 'free') return [text('note', 'Möchtest du etwas festhalten?')];
+  return [
+    ...(ctx.top.length ? [compareBlock(ctx.top, { question: 'Was ist aus den ersten drei geworden?', reason: '', suggestion: ctx.top.filter((t) => t.done).map((t) => `${t.id}:reached`) })] : []),
+    ...(ctx.leftover.length ? [sortBlock('leftover', ctx.leftover, { question: 'Wohin mit dem, was offen ist?', reason: '' })] : []),
+    text('good', 'Was lief gut?'),
+    text('blocked', 'Was hat gebremst?'),
+    text('tomorrow', 'Was steht morgen an?'),
+  ];
+}
+
+/** Prüft, was Claude liefert, und ergänzt fehlende Pflichtbausteine. */
+export function cleanSheet(raw, mode, ctx) {
+  const uses = new Set();
+  const ids = new Set();
+  const blocks = [];
+  const add = (b) => {
+    if (!b || (b.use !== 'note' && uses.has(b.use))) return;
+    let id = b.id;
+    for (let n = 2; ids.has(id); n += 1) id = `${b.id}-${n}`;
+    ids.add(id);
+    uses.add(b.use);
+    blocks.push({ ...b, id });
+  };
+  for (const b of Array.isArray(raw?.blocks) ? raw.blocks : []) add(cleanBlock(b, mode, ctx));
+  const must = mode === 'free' ? [] : required(mode, ctx).filter((b) => !uses.has(b.use));
+  // Freie Fragen weichen den Pflichtbausteinen, nie umgekehrt.
+  while (blocks.length + must.length > MAX_BLOCKS[mode]) {
+    const i = blocks.findLastIndex((b) => b.use === 'note');
+    if (i === -1) break;
+    blocks.splice(i, 1);
+  }
+  must.forEach(add);
+  return { situation: line(raw?.situation, 500), blocks: blocks.length ? blocks : required(mode, ctx) };
+}
+
+export const fallbackSheet = (mode, ctx) => ({ situation: '', blocks: required(mode, ctx) });
+
+/**
+ * Antworten der App gegen die Bausteine prüfen. Nur bestätigte Felder zählen (`confirmed`):
+ * Ein Vorschlag, den niemand angetippt hat, ist keine Antwort. Unbekanntes fällt weg.
+ */
+export function cleanAnswers(raw, blocks) {
+  const out = {};
+  for (const b of blocks) {
+    const a = raw?.[b.id];
+    if (!a || a.confirmed !== true) continue;
+    const v = a.value ?? {};
+    const known = new Set((b.options ?? []).map((o) => o.id));
+    if (b.kind === 'text') {
+      const text = String(v.text ?? '').trim().slice(0, 5000);
+      if (text) out[b.id] = { text };
+    } else if (b.kind === 'scale') {
+      if (Number.isInteger(v.number) && v.number >= b.min && v.number <= b.max) out[b.id] = { number: v.number };
+    } else if (b.kind === 'choice') {
+      const own = String(v.text ?? '').trim().slice(0, 1000);
+      if (own) out[b.id] = { text: own };
+      else if (known.has(v.option)) out[b.id] = { option: v.option };
+    } else if (b.kind === 'checks') {
+      out[b.id] = { options: [...new Set(v.options ?? [])].filter((id) => known.has(id)) };
+    } else if (b.kind === 'timeslot') {
+      if (v.none === true) out[b.id] = { none: true };
+      else if (TIME.test(v.from ?? '') && TIME.test(v.to ?? '') && minutesOf(v.to) > minutesOf(v.from) && known.has(v.task)) out[b.id] = { from: v.from, to: v.to, task: v.task };
+    } else {
+      // sort: Fach → IDs in Reihenfolge; compare: ID → Ergebnis.
+      const buckets = new Set(b.buckets.map((x) => x.id));
+      if (b.kind === 'compare') {
+        const items = Object.fromEntries(Object.entries(v.items ?? {}).filter(([id, r]) => known.has(id) && buckets.has(r)));
+        if (Object.keys(items).length) out[b.id] = { items };
+      } else {
+        const left = new Set(known);
+        const sorted = Object.fromEntries([...buckets].map((k) => [k, (Array.isArray(v.buckets?.[k]) ? v.buckets[k] : []).filter((id) => left.delete(id))]));
+        out[b.id] = { buckets: sorted };
+      }
+    }
+  }
+  return out;
+}
+
+/** Antwort als lesbarer Text, für die Notiz und für die Auswertung durch Claude. */
+export function answerText(b, v) {
+  const name = (id) => b.options?.find((o) => o.id === id)?.text ?? id;
+  if (!v) return '';
+  if (v.none) return 'keine';
+  if (v.text) return v.text;
+  if (v.number !== undefined) return `${v.number} von ${b.max}`;
+  if (v.option) return name(v.option);
+  if (v.options) return v.options.map(name).join(', ') || 'nichts davon';
+  if (v.from) return `${v.from}–${v.to} ${name(v.task)}`;
+  if (v.items) return Object.entries(v.items).map(([id, r]) => `${name(id)}: ${RESULTS.find((x) => x.id === r).text}`).join('; ');
+  if (v.buckets) return b.buckets.filter((k) => v.buckets[k.id]?.length).map((k) => `${k.text}: ${v.buckets[k.id].map(name).join(', ')}`).join('; ');
+  return '';
+}
