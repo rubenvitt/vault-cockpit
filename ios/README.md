@@ -522,6 +522,11 @@ App Group `group.dev.rubeen.cockpit` und Keychain-Gruppe
 und Keychain-Zugriffe mit Zugriffsgruppe scheitern. Keychain-Code daher nicht in den CI-Tests
 gegen die echte Keychain prüfen.
 
+## Zählung für die Probewoche
+
+Das Menü auf „Heute“ zeigt, an wie vielen der letzten sieben Tage die App offen war und ein Tag oder eine Woche auf
+diesem Gerät geplant wurde (`UsageDays`). Die Zahlen bleiben auf dem Gerät. Das Widget zählt nicht mit.
+
 ## Widget und Aufnahmeknopf
 
 > Noch nicht in der ausgelieferten App: Der API-Key darf die App-ID nicht anlegen. Einmalig im
