@@ -454,7 +454,7 @@ struct EingangScreen: View {
         if move == .vault, store.model?.canFile(card) != true { return }
         committed += 1
         if move == .lesen {
-            model.readingPath.append(.reader(id: card.id, highlight: nil, resume: card.isStarted))
+            model.libraryPath.append(.reader(id: card.id, highlight: nil, resume: card.isStarted))
         }
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .easeIn(duration: 0.2)) {
             flight = EingangFlight(id: card.id, move: move)
@@ -478,7 +478,7 @@ struct EingangScreen: View {
     private func peek(_ card: InboxCard) {
         guard flight == nil, swipe == nil else { return }
         toasts.signal(.selection)
-        model.readingPath.append(.reader(id: card.id, highlight: nil, resume: card.isStarted))
+        model.libraryPath.append(.reader(id: card.id, highlight: nil, resume: card.isStarted))
     }
 
     private func offset(for card: InboxCard) -> CGSize {

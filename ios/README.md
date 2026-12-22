@@ -33,28 +33,27 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   Keychain-Gruppe; ein noch vorhandener alter Token geht als `replaces` mit und wird dabei
   widerrufen (ein Token je Gerät). Gerätename: „iPhone · iPhone17,1 · 23.10.2026“ (`UIDevice.name` ist nur „iPhone“).
 - **Rahmen** (`Cockpit/Native/MainView.swift`, `AppModel.swift`, docs/ios-nativ.md): nach dem Login
-  die Reiter **Heute · Sichten · Lesen · Weiter** und die **Suche** als eigener Reiter rechts in der
-  Tableiste, alle nativ; es gibt keinen WKWebView mehr. Die App
-  beginnt mit dem Blatt, die Woche liegt auf dessen Stapel (`AppModel.todayPath`). Mindest-iOS ist 26.1:
-  Tableiste, Leisten und Knöpfe sind Liquid Glass, die Tableiste zieht sich beim Scrollen zusammen
-  (`tabBarMinimizeBehavior`). Jeder Lese-Reiter hat seinen eigenen Stapel (`inboxPath`,
-  `libraryPath`, `weiterPath`; `AppModel.readingPath` ist der des sichtbaren Reiters). Die
+  die Reiter **Heute · Lesen**, beide nativ; es gibt keinen WKWebView mehr. Die App beginnt mit dem
+  Blatt. Mindest-iOS ist 26.1: Tableiste, Leisten und Knöpfe sind Liquid Glass, die Tableiste zieht
+  sich beim Scrollen zusammen (`tabBarMinimizeBehavior`). Jeder Reiter hat einen Stapel
+  (`AppModel.todayPath`, `AppModel.libraryPath`). Die
   Bildschirme nehmen die Stores aus `CockpitShared` (`CockpitSession`: API mit dem Geräte-Token,
   Zwischenspeicher, Meldungen); 401 von der API startet den nativen Login und kehrt danach zum
   Reiter zurück. Links aus nativen Inhalten (Notiz, Leseansicht, `redirect` einer Aktion) gehen
-  über `NavigationDecision` (`Cockpit/Native/Links.swift`): `/` wechselt zu Heute, `/planen` in die Woche,
-  `/rueckblick` legt den Rückblick auf deren Stapel, Seiten des Lesens wählen Reiter bzw. Bereich
-  (`AppModel.show(_:)`); Notiz, Graph, ganzer Vault, Suche aus einem Link, Zustand und die
+  über `NavigationDecision` (`Cockpit/Native/Links.swift`): `/`, `/planen` und `/rueckblick` der
+  laufenden Woche führen zu Heute (`NativeRoute`), andere Wochen und Planen mit Vorbelegung
+  (`q`, `bereich`, `aus`) öffnen die Web-Seite im `SFSafariViewController`. Seiten des Lesens wählen
+  den Bereich (`AppModel.show(_:)`); Notiz, Graph, ganzer Vault, die Suche, Zustand und die
   **Einstellungen** kommen als Blatt mit eigenem Stapel (`AppModel.pageSheet`, Links darin legen
   die nächste Seite obendrauf, ein Abschnitt der Einstellungen liegt auf ihrer Übersicht).
-  „Hinzufügen“ (+) und die Einstellungen (Zahnrad) stehen oben rechts auf jeder Wurzel.
+  Suche (Lupe), „Hinzufügen“ (+) und die Einstellungen (Zahnrad) stehen im Lesen oben rechts, auf Heute im Menü ⋯.
   Fremde Hosts öffnen sich im `SFSafariViewController`, `mailto:` und `obsidian://` im System.
 - **Bausteine** (`Cockpit/Native/Glass.swift`, `Theme.swift`): Der Inhalt bleibt Papier in den
   Farben aus cockpit.css; alles, was darüber schwebt, ist Glas (`GlassIconButtonStyle`,
   `GlassCapsuleButtonStyle`, `glassPanel()`, Chips und stille Knöpfe in `LesenComponents.swift`,
   Meldungen). Dazu `ProgressRing`, `SourceMonogram` (Kürzel einer Quelle, Farbe aus dem Namen) und
   die Federn in `Motion`. Mit „Bewegung reduzieren“ wird nur übergeblendet.
-- **Sichten** (`Cockpit/Native/Lesen/EingangScreen.swift`, `EingangCard.swift`, `InboxStore`): der
+- **Eingang** (`Cockpit/Native/Lesen/EingangScreen.swift`, `EingangCard.swift`, `InboxStore`): der
   Eingang als Kartenstapel. `GET /api/lesen/eingang` bringt die oberste Karte und die nächsten acht
   (`next`); nach einer Entscheidung liegt die nächste sofort oben, gesendet wird der Reihe nach, und
   erst wenn alles angekommen ist, lädt der Eingang neu. Scheitert eine Entscheidung, kommen sie und
@@ -72,25 +71,14 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   gestrichelt und zählen erst bestätigt. Entwürfe liegen in `Application Support/Boegen` und gehen mit fester
   Sendungs-ID raus, sobald Netz da ist; Aufnahmen in `Application Support/Aufnahmen` werden erst gelöscht, wenn
   ihr Text gesichert ist. Erkannt wird auf dem Gerät (`SpeechEngine`). `dev.rubeen.cockpit://heute` öffnet das Blatt.
+  Ist der Tagesbogen am Server aus (`/api/blatt` antwortet 503), steht dort der Weg in die Einstellungen
+  (Lesestapel → Tagesbogen), darunter Aufgaben und Termine von heute aus `GET /api/woche` (`WeekStore`,
+  `WeekModel.todayTasks`). Nur in Zunder für heute Eingeplantes ohne Fälligkeit fehlt dann.
   Im Simulator gegen einen lokalen Server: `-DeviceToken vct_… -DictationDemo "Text"` (Debug-Build).
-- **Woche** (`Cockpit/Native/WeekScreen.swift` und Nachbarn), nicht neu gestaltet: zeigt sofort den gespeicherten
-  Stand („Stand von …“), Abhaken ändert die Zeile vor der Antwort des Servers, Menü ⋯ als Blatt,
-  Schnelleingabe unten mit Vorschau und Puffer ohne Netz, Meldungen mit „Rückgängig“ und Haptik;
-  oben rechts führen das Balken-Symbol zum Rückblick der gezeigten Woche und das Zahnrad zu den Einstellungen.
-  Farben aus den Tokens von cockpit.css (`Theme.swift`, hell und dunkel).
-- **Rückblick** (`Cockpit/Native/ReviewScreen.swift`, auf dem Stapel der Woche): Kennzahlen, je Lebensbereich die Balken
-  erledigt/geplant und Flammen-Zeit (wachsen beim Erscheinen herein), offen Gebliebenes zum
-  Aufklappen, Flammen; „Markierungen dieser Woche wiedersehen“ öffnet den Reiter Lesen. Gespeicherter
-  Stand und Blättern wie in der Woche (`WeekPaging.swift`).
-- **Woche planen** (`Cockpit/Native/PlanScreen.swift`, `PlanSections.swift`), aus der Woche
-  geschoben: Suche mit Bereich, „Holen“ als Phönix-Schritt oder an einem Tag, „Als Flamme“,
-  Vorschläge aus den Bereichen, „Flamme einplanen“ und „In KW n“. „Holen“ und „Aus der Woche“ zeigen
-  das Ergebnis sofort (`PlanStore.pending`), danach lädt die Seite neu.
-- **Reiter „Lesen“** (`Cockpit/Native/Lesen/LesenScreen.swift`, `LesenSectionBar`): der Stapel und,
-  über Glas-Chips darüber, Folgen, Markiert, Wiedersehen, Ingest (mit der Zahl bereiter Entwürfe,
-  nur wenn der Server ihn kennt), Wissen und Feeds (`LesenSection.library`,
-  `AppModel.readingSection`). Eingang und Weiter sind eigene Reiter; `/lesen` führt zu „Weiter“,
-  dessen Reiter die Zahl bereiter Entwürfe als Abzeichen trägt.
+- **Reiter „Lesen“** (`Cockpit/Native/Lesen/LesenScreen.swift`, `LesenSectionBar`): über Glas-Chips
+  Eingang (mit der Zahl zu sichtender Texte), Stapel, Weiter, Ingest (mit der Zahl bereiter Entwürfe,
+  nur wenn der Server ihn kennt) und Feeds (`LesenSection.library`, `AppModel.readingSection`).
+  Folgen, Markiert, Wiedersehen und Wissen haben keinen Chip; Links öffnen sie weiter in diesem Reiter.
 - **Leseansicht** (`ReaderScreen.swift`, `ReaderScreenPanels.swift`, `ReaderScreenText.swift`): Der
   Text läuft bis unter die Leisten, die Tableiste ist dort weg. Oben schweben nur Zurück und das
   Menü, unten eine Glas-Leiste (`ReaderControlBar`): Markierungen mit Zahl, Fortschritt als Ring
@@ -98,7 +86,7 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
   ohne Serifen, System · Hell · Nacht nur für die Leseansicht). Mit einer Auswahl wird sie zur
   Auswahl-Leiste, am Ende des Texts zu „Gelesen“ mit „Fertig, weg“ und „Ingest entwerfen“; danach zeigt die Leiste
   „Wiki“ den Stand, und der fertige Entwurf öffnet sich in der Prüfansicht.
-- **Weiter** (`Cockpit/Native/Lesen/WeiterScreen.swift`, `WeiterStore`, `GET /api/lesen/weiter`), ein eigener Reiter:
+- **Weiter** (`Cockpit/Native/Lesen/WeiterScreen.swift`, `WeiterStore`, `GET /api/lesen/weiter`):
   oben „Als Nächstes“ (ein Knopf: Prüfen, Anhören spielt die Folge im nativen Player, „Alle
   entwerfen lassen“ oder Sprung auf eine Stufe), darunter Prüfen · Anhören · Entscheiden · Fehler ·
   Weiterlesen · Läuft mit der Spur je Text (Gelesen/Gehört · Entwurf · Im Wiki · Eingepflanzt) und
@@ -156,8 +144,7 @@ make mac       # macOS-App (Mac Catalyst) ohne Signieren
 - **Zustand** (`Cockpit/Native/Einstellungen/HealthScreen.swift`): je Dienst Pille, Zusammenfassung,
   Angaben, „Letzter Erfolg“, Fehlerkasten (rot, solange er gilt, sonst grau) und Unterliste;
   „Neu prüfen“ lädt neu, der Server prüft Zunder und Kalender dabei frisch. Meldet ein Dienst einen
-  Fehler, zeigt der Kopf der Woche den roten Hinweis „Störung“ (`alert` in `/api/woche`), ein Tipp
-  öffnet den Zustand.
+  Fehler, zeigt Heute oben „Störung“ (`alert` in `/api/woche`), ein Tipp öffnet den Zustand.
 - **Abmelden** (Einstellungen → Diese App, mit Rückfrage): `POST /api/app/abmelden` widerruft den
   Geräte-Token auf dem Server, dann werden Website-Daten früherer Versionen mit Web-Hülle (Cookies,
   Service Worker, Offline-Puffer), die gespeicherten Stände und der Token in der Keychain

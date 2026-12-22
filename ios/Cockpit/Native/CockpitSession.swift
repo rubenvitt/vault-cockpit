@@ -11,9 +11,8 @@ import Observation
 @Observable
 final class CockpitSession {
     let context: CockpitContext
+    /// Schnelleingabe, gestörte Dienste und Zeitzone; ohne Tagesbogen auch Aufgaben und Termine von heute.
     let week: WeekStore
-    let review: ReviewStore
-    let plan: PlanStore
     /// Puffer der Leseansicht (Markierungen, Fortschritt, Entscheidungen ohne Netz), einer je Anmeldung.
     let reading: ReadingBuffer
     /// Eingang und „Hinzufügen“, Stapel: bleiben beim Wechsel der Bereiche stehen.
@@ -44,8 +43,6 @@ final class CockpitSession {
             outbox: .applicationSupport()
         )
         week = WeekStore(context: context)
-        review = ReviewStore(context: context)
-        plan = PlanStore(context: context)
         reading = ReadingBuffer(context: context)
         inbox = InboxStore(context: context)
         stack = StackStore(context: context)
@@ -126,9 +123,7 @@ final class CockpitSession {
             await week.capture.flush()
             await sheets.refresh()
             if week.state.isStale || week.state.isOffline { await week.refresh() }
-            // Rückblick und Planung nur, wenn sie schon etwas zeigen.
-            if review.model != nil, review.state.isStale || review.state.isOffline { await review.refresh() }
-            if plan.model != nil, plan.state.isStale || plan.state.isOffline { await plan.refresh() }
+            // Die übrigen nur, wenn sie schon etwas zeigen.
             if inbox.model != nil, inbox.state.isStale || inbox.state.isOffline { await inbox.refresh() }
             if stack.model != nil, stack.state.isStale || stack.state.isOffline { await stack.refresh() }
             if ingest.model != nil, ingest.state.isStale || ingest.state.isOffline { await ingest.refresh() }

@@ -44,12 +44,20 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(NavigationDecision.decide(URL(string: "http://localhost:8080/")!, server: local), .external(URL(string: "http://localhost:8080/")!))
     }
 
-    func testNativePagesSwitchTabs() {
-        XCTAssertEqual(decide("https://vault.test/"), .native(.week(nil)))
-        XCTAssertEqual(decide("https://vault.test"), .native(.week(nil)))
-        XCTAssertEqual(decide("https://vault.test/?woche=2026-W42"), .native(.week("2026-W42")))
-        XCTAssertEqual(decide("https://vault.test/rueckblick?woche=2026-W41"), .native(.review("2026-W41")))
-        XCTAssertEqual(decide("https://vault.test/planen?woche=2026-W42&aus=t1#flamme"), .native(.plan("2026-W42", PlanQuery(from: "t1"))))
+    func testCurrentWeekOpensTodayAndTheRestTheBrowser() {
+        let now = Date(timeIntervalSince1970: 1_791_979_200) // 14. Oktober 2026, KW 42
+        func decide(_ path: String) -> NavigationDecision? { NavigationDecision.decide(path: path, server: server, now: now) }
+        for path in ["/", "/?woche=2026-W42", "/rueckblick", "/planen?woche=2026-W42#flamme"] {
+            XCTAssertEqual(decide(path), .native(.today()), path)
+            XCTAssertEqual(NavigationDecision.decide(URL(string: "https://vault.test\(path)")!, server: server, now: now), .native(.today()), path)
+        }
+        // Andere Wochen und Vorbelegtes zeigt der Server, mit der ganzen Adresse.
+        for path in ["/?woche=2026-W41", "/rueckblick?woche=2026-W41", "/planen?woche=2026-W42&aus=t1#flamme"] {
+            let url = URL(string: "https://vault.test\(path)")!
+            XCTAssertEqual(decide(path), .browser(url), path)
+            XCTAssertEqual(NavigationDecision.decide(url, server: server, now: now), .browser(url), path)
+        }
+        XCTAssertEqual(self.decide("https://vault.test"), .native(.today()))
     }
 
     func testReadingPagesOpenNatively() {
@@ -74,7 +82,6 @@ final class RoutingTests: XCTestCase {
 
     func testPaths() {
         XCTAssertEqual(NavigationDecision.decide(path: "/notiz?pfad=00-inbox%2FIdee.md", server: server), .page(.note(path: "00-inbox/Idee.md", anchor: nil)))
-        XCTAssertEqual(NavigationDecision.decide(path: "/planen?woche=2026-W42", server: server), .native(.plan("2026-W42", PlanQuery())))
         XCTAssertEqual(NavigationDecision.decide(path: "/static/x", server: server), .browser(URL(string: "https://vault.test/static/x")!))
         XCTAssertNil(NavigationDecision.decide(path: "//evil.test/notiz", server: server), "nur eigene Pfade")
         XCTAssertNil(NavigationDecision.decide(path: "https://evil.test/", server: server))
@@ -89,25 +96,24 @@ final class RoutingTests: XCTestCase {
         model.open(path: "/lesen/stapel?zeit=15")
         XCTAssertEqual(model.tab, .reading)
         XCTAssertEqual(model.readingSection, .stapel)
-        XCTAssertEqual(model.readingPath, [])
+        XCTAssertEqual(model.libraryPath, [])
 
         model.open(path: "/lesen/doc?id=d1#weiter")
-        XCTAssertEqual(model.readingPath, [.reader(id: "d1", highlight: nil, resume: true)])
-        XCTAssertEqual(model.libraryPath, model.readingPath, "der Stapel des Reiters „Lesen“")
+        XCTAssertEqual(model.libraryPath, [.reader(id: "d1", highlight: nil, resume: true)])
         model.open(path: "/lesen/doc?id=d2")
-        XCTAssertEqual(model.readingPath.count, 2, "aus dem Lesen heraus obendrauf")
+        XCTAssertEqual(model.libraryPath.count, 2, "aus dem Lesen heraus obendrauf")
         model.open(path: "/lesen/doc?id=d2")
-        XCTAssertEqual(model.readingPath.count, 2, "derselbe Text nicht zweimal")
+        XCTAssertEqual(model.libraryPath.count, 2, "derselbe Text nicht zweimal")
 
-        model.openReading(path: "/lesen/wiedersehen?woche=2026-W43")
+        model.open(path: "/lesen/wiedersehen?woche=2026-W43")
         XCTAssertEqual(model.readingSection, .wiedersehen)
         XCTAssertEqual(model.reviewWeek, "2026-W43")
-        XCTAssertEqual(model.readingPath, [], "Bereich wechseln schließt die Leseansicht")
+        XCTAssertEqual(model.libraryPath, [], "Bereich wechseln schließt die Leseansicht")
 
         model.tab = .today
         model.open(path: "/lesen/doc?id=d3#h-m1")
         XCTAssertEqual(model.tab, .reading)
-        XCTAssertEqual(model.readingPath, [.reader(id: "d3", highlight: "m1", resume: false)], "aus einem anderen Reiter frisch")
+        XCTAssertEqual(model.libraryPath, [.reader(id: "d3", highlight: "m1", resume: false)], "aus einem anderen Reiter frisch")
 
         model.open(path: "/lesen/hoeren?zeit=30")
         XCTAssertEqual(model.listening?.minutes, 30)
@@ -122,44 +128,50 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(model.wissenQuery, WissenQuery(q: "Lesen", lesen: true))
         model.open(path: "/lesen/folgen/neu?zeit=15")
         XCTAssertEqual(model.newEpisodeZeit, 15)
-        XCTAssertEqual(model.readingPath.last, .newEpisode(zeit: 15))
+        XCTAssertEqual(model.libraryPath.last, .newEpisode(zeit: 15))
         model.open(path: "/lesen/markiert?thema=Technik")
         XCTAssertEqual(model.readingSection, .markiert)
         XCTAssertEqual(model.highlightQuery, HighlightQuery(topic: "Technik"))
         model.open(path: "/lesen/ingest")
         XCTAssertEqual(model.readingSection, .ingest)
-        XCTAssertEqual(model.readingPath, [])
+        XCTAssertEqual(model.libraryPath, [])
         model.open(path: "/lesen/ingest/doc?id=d4")
-        XCTAssertEqual(model.readingPath, [.ingestReview(id: "d4")], "Prüfansicht auf den Stapel des Lesens")
+        XCTAssertEqual(model.libraryPath, [.ingestReview(id: "d4")], "Prüfansicht auf den Stapel des Lesens")
     }
 
     @MainActor
-    func testInboxAndWeiterAreTabsWithTheirOwnStack() async {
+    func testInboxAndWeiterAreSectionsOfTheReadingTab() async {
         let model = app()
-        model.tab = .inbox
-        model.open(path: "/lesen/doc?id=d1")
-        XCTAssertEqual(model.tab, .inbox, "aus dem Sichten heraus auf dessen Stapel")
-        XCTAssertEqual(model.inboxPath, [.reader(id: "d1", highlight: nil, resume: false)])
-        XCTAssertEqual(model.libraryPath, [])
-
+        XCTAssertEqual(model.readingSection, .eingang, "Lesen beginnt mit dem Eingang")
         model.open(path: "/lesen")
-        XCTAssertEqual(model.tab, .weiter, "/lesen führt zu „Weiter“")
-        XCTAssertEqual(model.readingPath, [])
-        model.open(path: "/lesen/doc?id=d2")
-        XCTAssertEqual(model.weiterPath, [.reader(id: "d2", highlight: nil, resume: false)])
-        XCTAssertEqual(model.inboxPath.count, 1, "jeder Reiter behält seinen Stapel")
+        XCTAssertEqual(model.tab, .reading)
+        XCTAssertEqual(model.readingSection, .weiter, "/lesen führt zu „Weiter“")
+        model.open(path: "/lesen/doc?id=d1")
+        XCTAssertEqual(model.libraryPath, [.reader(id: "d1", highlight: nil, resume: false)])
 
         model.open(path: "/lesen/eingang?gruppe=ohne")
-        XCTAssertEqual(model.tab, .inbox)
-        XCTAssertEqual(model.inboxPath, [], "der Link zeigt den Eingang selbst")
+        XCTAssertEqual(model.readingSection, .eingang)
+        XCTAssertEqual(model.libraryPath, [], "der Link zeigt den Eingang selbst")
 
         model.show(.stapel)
-        XCTAssertEqual(model.tab, .reading)
-        XCTAssertEqual(model.readingSection, .stapel)
-        model.tab = .search
         model.open(path: "/lesen/hinzufuegen")
-        XCTAssertEqual(model.tab, .inbox, "Gespeichertes landet im Eingang")
+        XCTAssertEqual(model.readingSection, .stapel, "aus dem Lesen heraus bleibt der Bereich")
+        model.tab = .today
+        model.open(path: "/lesen/hinzufuegen")
+        XCTAssertEqual(model.tab, .reading)
+        XCTAssertEqual(model.readingSection, .eingang, "Gespeichertes landet im Eingang")
         XCTAssertTrue(model.showsAdd)
+    }
+
+    @MainActor
+    func testIncomingLinkOpensTheSheet() async {
+        let model = app()
+        model.phase = .loggedIn
+        model.open(path: "/lesen/feeds")
+        model.todayPath = [.sheet(.plan)]
+        model.open(incoming: URL(string: "dev.rubeen.cockpit://heute")!)
+        XCTAssertEqual(model.tab, .today)
+        XCTAssertEqual(model.todayPath, [])
     }
 
     @MainActor
@@ -180,16 +192,15 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(model.pageSheetPath, [])
         XCTAssertEqual(model.tab, .today)
 
-        model.open(path: "/rueckblick?woche=2026-W41")
-        XCTAssertEqual(model.tab, .today)
-        XCTAssertEqual(model.todayPath, [.week, .review], "der Rückblick liegt auf dem Stapel der Woche")
-        model.openReviewOfShownWeek()
-        XCTAssertEqual(model.todayPath, [.week, .review], "nicht zweimal")
-        model.open(path: "/")
-        XCTAssertEqual(model.todayPath, [])
+        model.todayPath = [.sheet(.plan)]
+        model.open(path: "/rueckblick")
+        XCTAssertEqual(model.todayPath, [], "das Blatt selbst, dort steht der Wochenrückblick")
+        let focus = model.captureFocusRequest
+        model.open(path: "/?erfassen=1")
+        XCTAssertEqual(model.captureFocusRequest, focus + 1)
 
         model.open(page: .health)
-        XCTAssertEqual(model.pageSheet?.root, .health, "Störung aus der Woche: Zustand als Blatt")
+        XCTAssertEqual(model.pageSheet?.root, .health, "Störung auf Heute: Zustand als Blatt")
         model.closePageSheet()
         XCTAssertNil(model.pageSheet)
 
@@ -223,10 +234,9 @@ final class RoutingTests: XCTestCase {
     }
 
     func testReadingSections() {
-        XCTAssertEqual(LesenSection.library.map(\.label), ["Stapel", "Folgen", "Markiert", "Wiedersehen", "Ingest", "Wissen", "Feeds"])
-        XCTAssertEqual(Set(LesenSection.library + [.eingang, .weiter]), Set(LesenSection.allCases), "jeder Bereich hat einen Platz")
-        XCTAssertTrue(AppTab.inbox.isReading && AppTab.reading.isReading && AppTab.weiter.isReading)
-        XCTAssertFalse(AppTab.today.isReading || AppTab.search.isReading)
+        XCTAssertEqual(LesenSection.library.map(\.label), ["Eingang", "Stapel", "Weiter", "Ingest", "Feeds"])
+        // Nach einem abgelaufenen Login führt jeder Bereich zu sich selbst zurück.
+        XCTAssertEqual(LesenSection.allCases.filter { NavigationDecision.decide(path: $0.path, server: server) == .browser(URL(string: $0.path, relativeTo: server)!.absoluteURL) }, [])
     }
 
     func testInboxSwipe() {

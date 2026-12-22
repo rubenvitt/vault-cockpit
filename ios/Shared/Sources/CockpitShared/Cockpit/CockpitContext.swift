@@ -52,7 +52,7 @@ public final class CockpitContext {
     }
 }
 
-/// Ladezustand eines Bildschirms, gemeinsam für Woche, Rückblick und Planung.
+/// Ladezustand eines Bildschirms, gemeinsam für alle Stores.
 public struct LoadState: Equatable, Sendable {
     /// Lädt gerade neu (der gezeigte Stand bleibt sichtbar).
     public var isRefreshing = false

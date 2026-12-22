@@ -6,39 +6,16 @@ import UIKit
 import WebKit
 import WidgetKit
 
-/// Reiter nach dem Login, alle nativ. Heute ist das Blatt mit Tagesplanung und Tagesabschluss,
-/// die Woche liegt darunter; Sichten ist der Eingang des Lesens, Lesen der Stapel mit Folgen,
-/// Markiert, Wiedersehen, Ingest, Wissen und Feeds, Weiter der Ablauf nach dem Lesen.
+/// Reiter nach dem Login: Heute ist das Blatt mit den Bögen für Tag und Woche, Lesen alles vom
+/// Eingang bis zum Ingest (`LesenSection`).
 enum AppTab: Hashable {
-    case today, inbox, reading, weiter, search
-
-    /// Web-Pfad, auf den nach einem abgelaufenen Login zurückgesprungen wird.
-    var path: String {
-        switch self {
-        case .inbox: "/lesen/eingang"
-        case .reading: "/lesen/stapel"
-        case .weiter: "/lesen/weiter"
-        case .today, .search: "/"
-        }
-    }
-
-    /// Reiter des Lesens: Jeder hat einen eigenen Stapel für Leseansicht, Neue Folge und Prüfansicht.
-    var isReading: Bool {
-        self == .inbox || self == .reading || self == .weiter
-    }
+    case today, reading
 }
 
 /// Ziele im Stapel des Reiters „Heute“.
 enum TodayDestination: Hashable {
     /// Bogen des gezeigten Tages.
     case sheet(SheetKind)
-    /// Wochenseite.
-    case week
-    /// „Woche planen“ bzw. „Einplanen“: Woche und Vorbelegung wie `/planen?woche=…&aus=…`;
-    /// `flame` springt zu „Flamme einplanen“ (`#flamme`).
-    case plan(String?, PlanQuery, flame: Bool = false)
-    /// Wochenrückblick (`/rueckblick`).
-    case review
 }
 
 /// Seite als Blatt über den Reitern (Notiz, Graph, Suche, Zustand, Einstellungen): eigener
@@ -101,31 +78,12 @@ final class AppModel {
 
     /// Gewählter Reiter; die App beginnt mit dem Blatt.
     var tab: AppTab = .today
-    /// Stapel des Reiters „Heute“ (Bogen, Woche, Planen, Rückblick).
+    /// Stapel des Reiters „Heute“ (Bögen).
     var todayPath: [TodayDestination] = []
-    /// Bereich des Reiters „Lesen“ (Stapel, Folgen, Markiert, Wiedersehen, Ingest, Wissen, Feeds).
-    var readingSection: LesenSection = .stapel
-    /// Stapel der drei Reiter des Lesens (Leseansicht, Neue Folge, Prüfansicht).
-    var inboxPath: [ReadingRoute] = []
+    /// Bereich des Reiters „Lesen“.
+    var readingSection: LesenSection = .eingang
+    /// Stapel des Reiters „Lesen“ (Leseansicht, Neue Folge, Prüfansicht).
     var libraryPath: [ReadingRoute] = []
-    var weiterPath: [ReadingRoute] = []
-    /// Stapel des Reiters, der gerade zu sehen ist; aus Heute und Suche heraus der des Reiters „Lesen“.
-    var readingPath: [ReadingRoute] {
-        get {
-            switch tab {
-            case .inbox: inboxPath
-            case .weiter: weiterPath
-            case .reading, .today, .search: libraryPath
-            }
-        }
-        set {
-            switch tab {
-            case .inbox: inboxPath = newValue
-            case .weiter: weiterPath = newValue
-            case .reading, .today, .search: libraryPath = newValue
-            }
-        }
-    }
     /// Woche für „Wiedersehen“ (`/lesen/wiedersehen?woche=`), nil = laufende Woche.
     var reviewWeek: String?
     /// Filter für „Markiert“ (`/lesen/markiert?quelle=&thema=`).
@@ -250,10 +208,10 @@ final class AppModel {
         Task { await login() }
     }
 
-    /// Die API hat den Geräte-Token abgelehnt (401): wie eine abgelaufene Sitzung, zurück auf den Reiter.
+    /// Die API hat den Geräte-Token abgelehnt (401): wie eine abgelaufene Sitzung, zurück auf Reiter und Bereich.
     func apiUnauthorized() {
         guard phase == .loggedIn, !isLoggingIn else { return }
-        sessionExpired(next: tab.path)
+        sessionExpired(next: tab == .reading ? readingSection.path : "/")
     }
 
     // MARK: Native Bildschirme
@@ -270,50 +228,15 @@ final class AppModel {
         cockpit = session
     }
 
-    /// Link auf eine Seite, die nativ ist: Reiter wechseln, Woche oder Rückblick laden, Planen öffnen.
+    /// Link auf die laufende Woche: das Blatt, dort stehen auch die Wochenbögen.
     func open(_ route: NativeRoute) {
         closePageSheet()
-        switch route {
-        case .week(let week, let focusCapture):
-            tab = .today
-            todayPath = week == nil ? [] : [.week]
-            if focusCapture { captureFocusRequest += 1 }
-            if week != nil, let cockpit { Task { await cockpit.week.load(week: week) } }
-        case .review(let week):
-            tab = .today
-            todayPath = [.week, .review]
-            if let cockpit { Task { await cockpit.review.load(week: week) } }
-        case .plan(let week, let query):
-            tab = .today
-            todayPath = [.week, .plan(week, query)]
-        }
-    }
-
-    /// Wochenseite auf dem Stapel von „Heute“; nil = laufende Woche.
-    func showWeek(_ week: String?) {
-        closePageSheet()
         tab = .today
-        todayPath = [.week]
-        if let cockpit { Task { await cockpit.week.load(week: week) } }
+        todayPath = []
+        if case .today(focusCapture: true) = route { captureFocusRequest += 1 }
     }
 
-    /// Reiter „Lesen“ auf einer Seite öffnen, z. B. „Markierungen dieser Woche wiedersehen“ aus dem Rückblick.
-    func openReading(path: String) {
-        open(path: path)
-    }
-
-    /// Rückblick aus der Woche heraus: wie der Link „Rückblick“ im Web die Woche, die gerade offen ist.
-    func openReviewOfShownWeek() {
-        guard todayPath.last != .review else { return }
-        todayPath.append(.review)
-        guard let cockpit, let shown = cockpit.week.model?.week else { return }
-        let week = shown.current ? nil : shown.id
-        if cockpit.review.requestedWeek != week || cockpit.review.model == nil {
-            Task { await cockpit.review.load(week: week) }
-        }
-    }
-
-    /// Link auf eine Seite des Lesens: Reiter bzw. Bereich wählen und laden, Leseansicht oder
+    /// Link auf eine Seite des Lesens: Bereich wählen und laden, Leseansicht oder
     /// „Neue Folge“ auf den Stapel legen, „Hinzufügen“ als Blatt, „Unterwegs hören“ im nativen Player.
     func open(reading route: ReadingRoute) {
         closePageSheet()
@@ -342,14 +265,14 @@ final class AppModel {
             // Lädt beim Erscheinen (`IngestScreen`).
             show(.ingest)
         case .add:
-            // Gespeichertes landet im Eingang; aus Woche und Suche heraus dorthin.
-            if !tab.isReading { tab = .inbox }
+            // Gespeichertes landet im Eingang; aus Heute heraus dorthin.
+            if tab != .reading { show(.eingang) }
             showsAdd = true
         case .reader, .newEpisode, .ingestReview:
             if case .newEpisode(let zeit) = route { newEpisodeZeit = zeit }
-            // Aus dem Lesen heraus obendrauf (zurück führt dorthin), aus anderen Reitern frisch.
-            if tab.isReading {
-                if readingPath.last != route { readingPath.append(route) }
+            // Aus dem Lesen heraus obendrauf (zurück führt dorthin), aus Heute frisch.
+            if tab == .reading {
+                if libraryPath.last != route { libraryPath.append(route) }
             } else {
                 tab = .reading
                 libraryPath = [route]
@@ -390,25 +313,14 @@ final class AppModel {
         pageSheetPath = []
     }
 
-    /// Bereich des Lesens zeigen: Eingang und Weiter sind eigene Reiter, alles andere ein Bereich
-    /// des Reiters „Lesen“. Der Stapel des Reiters (Leseansicht …) geht zu.
+    /// Bereich des Lesens zeigen; der Stapel des Reiters (Leseansicht …) geht zu.
     func show(_ section: LesenSection) {
-        switch section {
-        case .eingang:
-            tab = .inbox
-            inboxPath = []
-        case .weiter:
-            tab = .weiter
-            weiterPath = []
-        default:
-            tab = .reading
-            libraryPath = []
-            // Wie der Link der Unternavigation im Web: Wiedersehen zeigt sonst die laufende Woche.
-            readingSection = section
-        }
+        tab = .reading
+        libraryPath = []
+        readingSection = section
     }
 
-    /// Web-Pfad aus einem nativen Bildschirm (`redirect`, Links in Notizen, Rückblick): der
+    /// Web-Pfad aus einem nativen Bildschirm (`redirect`, Links in Notizen): der
     /// passende Bildschirm (`NavigationDecision`). Was die App nicht kennt (andere Seiten des
     /// Servers), öffnet sich im `SFSafariViewController`.
     func open(path: String) {
@@ -425,7 +337,7 @@ final class AppModel {
     /// fremden Apps öffnet sich nur diese eine Seite.
     func open(incoming url: URL) {
         guard url.scheme == "dev.rubeen.cockpit", url.host() == "heute", phase == .loggedIn else { return }
-        open(.week(nil, focusCapture: false))
+        open(.today())
         if let cockpit { Task { await cockpit.sheets.load() } }
     }
 
@@ -450,7 +362,7 @@ final class AppModel {
     }
 
     /// Nach dem Login dorthin, wo die Sitzung ablief (Reiter, Abschnitt oder Seite); sonst bleibt
-    /// die Woche.
+    /// Heute.
     private func open(afterLogin path: String) {
         switch NavigationDecision.decide(path: path, server: config.serverURL) {
         case .native(let route)?: open(route)
@@ -515,10 +427,8 @@ final class AppModel {
         WidgetCenter.shared.reloadAllTimelines()
         tab = .today
         todayPath = []
-        readingSection = .stapel
-        inboxPath = []
+        readingSection = .eingang
         libraryPath = []
-        weiterPath = []
         reviewWeek = nil
         highlightQuery = HighlightQuery()
         wissenQuery = WissenQuery()

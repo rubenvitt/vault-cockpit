@@ -1,14 +1,16 @@
 import CockpitShared
 import SwiftUI
 
-/// Bereiche des Lesens (`MAIN` und `MORE` in src/lesen/pages.js), alle nativ. Eingang und Weiter
-/// sind eigene Reiter der App („Sichten“, „Weiter“), die übrigen sind Bereiche des Reiters
-/// „Lesen“ (`library`). „Ingest“ steht dort nur, wenn der Server ihn eingerichtet hat.
+/// Bereiche des Reiters „Lesen“ (`MAIN` und `MORE` in src/lesen/pages.js). Folgen, Markiert,
+/// Wiedersehen und Wissen haben keinen Chip, Links öffnen sie weiterhin hier.
 enum LesenSection: String, CaseIterable, Hashable, Identifiable {
     case weiter, eingang, stapel, folgen, ingest, markiert, wiedersehen, wissen, feeds
 
-    /// Bereiche des Reiters „Lesen“, in der Reihenfolge der Chips.
-    static let library: [LesenSection] = [.stapel, .folgen, .markiert, .wiedersehen, .ingest, .wissen, .feeds]
+    /// Bereiche mit Chip, in dieser Reihenfolge; „Ingest“ nur, wenn der Server ihn eingerichtet hat.
+    static let library: [LesenSection] = [.eingang, .stapel, .weiter, .ingest, .feeds]
+
+    /// Web-Pfad, auf den nach einem abgelaufenen Login zurückgesprungen wird.
+    var path: String { self == .wissen ? "/wissen" : "/lesen/\(rawValue)" }
 
     var id: String { rawValue }
 
@@ -26,13 +28,10 @@ enum LesenSection: String, CaseIterable, Hashable, Identifiable {
         }
     }
 
-    /// Zeile unter dem Namen im Menü „Mehr“ (wie im Web).
+    /// Hinweis am Chip für VoiceOver.
     var hint: String {
         switch self {
         case .ingest: "Entwürfe fürs Wiki abhaken"
-        case .markiert: "Alle Markierungen nach Quelle und Thema"
-        case .wiedersehen: "Markierungen wiederholen"
-        case .wissen: "Im Vault suchen"
         case .feeds: "Abos verwalten"
         default: ""
         }
@@ -53,8 +52,7 @@ enum LesenSection: String, CaseIterable, Hashable, Identifiable {
     }
 }
 
-/// Reiter „Lesen“ nativ: oben die Bereiche als Glas-Chips (Stapel, Folgen, Markiert, Wiedersehen,
-/// Ingest, Wissen, Feeds), darunter der gewählte Bereich. Leseansicht und „Neue Folge“ kommen auf
+/// Reiter „Lesen“ nativ: oben die Bereiche als Glas-Chips (`LesenSection.library`), darunter der gewählte Bereich. Leseansicht und „Neue Folge“ kommen auf
 /// den Stapel des Reiters (`AppModel.libraryPath`), Links aus anderen Reitern landen über
 /// `AppModel.open(reading:)` hier. Braucht einen `NavigationStack` (`LibraryTab`).
 @MainActor
@@ -85,8 +83,11 @@ struct LesenScreen: View {
     @ViewBuilder
     private func section(_ section: LesenSection) -> some View {
         switch section {
-        case .stapel, .weiter, .eingang:
-            // Weiter und Eingang sind eigene Reiter; hier steht dann der Stapel.
+        case .eingang:
+            EingangScreen(model: model, store: session.inbox, toasts: session.toasts)
+        case .weiter:
+            WeiterScreen(model: model, store: session.weiter, toasts: session.toasts)
+        case .stapel:
             StapelScreen(model: model, store: session.stack, ingest: session.ingest, toasts: session.toasts)
         case .ingest:
             IngestScreen(model: model, store: session.ingest, toasts: session.toasts)
@@ -95,7 +96,7 @@ struct LesenScreen: View {
         case .markiert:
             MarkiertScreen()
         case .wiedersehen:
-            // Neu, wenn ein Link eine andere Woche verlangt (Rückblick „wiedersehen“).
+            // Neu, wenn ein Link eine andere Woche verlangt (`/lesen/wiedersehen?woche=…`).
             WiedersehenScreen(week: model.reviewWeek)
                 .id(model.reviewWeek ?? "")
         case .wissen:
@@ -109,7 +110,7 @@ struct LesenScreen: View {
 }
 
 /// Bereiche des Reiters „Lesen“ als seitlich scrollende Glas-Chips; der gewählte in Akzentfarbe.
-/// Die Zahl bereiter Ingest-Entwürfe steht an „Ingest“.
+/// Am Eingang steht, wie viel zu sichten ist, am Ingest die Zahl bereiter Entwürfe.
 @MainActor
 struct LesenSectionBar: View {
     let model: AppModel
@@ -138,7 +139,7 @@ struct LesenSectionBar: View {
     }
 
     private func chip(_ section: LesenSection) -> some View {
-        let selected = current == section
+        let selected = model.readingSection == section
         return Button {
             select(section)
         } label: {
@@ -161,22 +162,14 @@ struct LesenSectionBar: View {
         .buttonStyle(PressScaleButtonStyle())
         .glassEffect(selected ? Glass.regular.tint(Theme.accent).interactive() : Glass.regular.interactive(), in: .capsule)
         .animation(.snappy, value: selected)
-        .accessibilityLabel(count(section).map { "\(section.label), \($0) bereit" } ?? section.label)
+        .accessibilityLabel(count(section).map { "\(section.label), \($0) \(section == .eingang ? "zu sichten" : "bereit")" } ?? section.label)
         .accessibilityHint(section.hint)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// Gewählter Bereich; steht das Modell auf einem der Reiter, gilt der Stapel.
-    private var current: LesenSection {
-        LesenSection.library.contains(model.readingSection) ? model.readingSection : .stapel
-    }
-
     private func select(_ section: LesenSection) {
-        guard current != section || !model.libraryPath.isEmpty else { return }
+        guard model.readingSection != section || !model.libraryPath.isEmpty else { return }
         session.toasts.signal(.selection)
-        // Wie der Link der Unternavigation im Web: Wiedersehen zeigt die laufende Woche.
-        if section == .wiedersehen { model.reviewWeek = nil }
-        if section == .wissen { model.wissenQuery = WissenQuery() }
         model.show(section)
     }
 
@@ -185,9 +178,14 @@ struct LesenSectionBar: View {
         LesenSection.library.filter { $0 != .ingest || session.ingest.isEnabled == true || model.readingSection == .ingest }
     }
 
-    /// Bereite Ingest-Entwürfe an „Ingest“ (ohne bereite keine Zahl, wie im Web).
+    /// Zahl am Chip; null zeigt keine.
     private func count(_ section: LesenSection) -> Int? {
-        section == .ingest ? session.ingest.readyCount.flatMap { $0 > 0 ? $0 : nil } : nil
+        let count = switch section {
+        case .eingang: session.inbox.model?.left ?? 0
+        case .ingest: session.ingest.readyCount ?? 0
+        default: 0
+        }
+        return count > 0 ? count : nil
     }
 }
 

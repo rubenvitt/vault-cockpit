@@ -15,13 +15,14 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(model.todayCalendar?.date, "2026-10-14")
         XCTAssertEqual(model.todayCalendar?.events.count, 1)
         // Erledigt und gestern fällig, offen und Freitag fällig: beides nicht heute.
-        XCTAssertEqual(model.todayTasks.map(\.title), [])
+        // Bleiben die Flamme von heute und, was länger überfällig ist.
+        XCTAssertEqual(model.todayTasks.map(\.title), ["Lauf-Flamme", "Impfpass suchen"])
         let rocks = try XCTUnwrap(model.rocks.value).groups.flatMap(\.tasks)
         let done = try XCTUnwrap(rocks.first { $0.title == "Steuerberater anrufen" })
         let later = try XCTUnwrap(rocks.first { $0.title == "Steuererklärung abgeben" })
         model.updateTask(id: done.id) { $0.status = .open }
         model.updateTask(id: later.id) { $0.due = "2026-10-14T16:00:00+02:00"; $0.status = .done }
-        XCTAssertEqual(model.todayTasks.map(\.title), ["Steuerberater anrufen", "Steuererklärung abgeben"])
+        XCTAssertEqual(model.todayTasks.map(\.title), ["Lauf-Flamme", "Steuerberater anrufen", "Steuererklärung abgeben", "Impfpass suchen"])
     }
 
     func testWeek() throws {
@@ -100,66 +101,6 @@ final class ModelDecodingTests: XCTestCase {
         // Nur die Fälligkeiten haben geantwortet: Big Rocks mit Hinweis „unvollständig“.
         XCTAssertEqual(model.rocks.value?.partial, true)
         XCTAssertNotNil(model.inbox.zunder.error)
-    }
-
-    func testReview() throws {
-        let model = try decode(ReviewModel.self, "rueckblick")
-        XCTAssertEqual(model.week.id, "2026-W42")
-        XCTAssertFalse(model.week.past)
-        let content = try XCTUnwrap(model.content.value)
-        XCTAssertEqual(content.totals.planned, 5)
-        XCTAssertEqual(content.totals.done, 2)
-        XCTAssertEqual(content.totals.extra, 1)
-        XCTAssertEqual(content.totals.minutes, 90)
-        XCTAssertEqual(content.totals.percent, 40)
-        XCTAssertEqual(content.areas.map(\.area), ["Finanzen", "Gesundheit"])
-        XCTAssertEqual(content.areas[1].open.map(\.id), ["t9", "t6"])
-        XCTAssertEqual(content.flames.first?.minutes, 90)
-        XCTAssertEqual(content.maxMinutes, 90)
-
-        let off = try decode(ReviewModel.self, "rueckblick-ohne-zunder")
-        XCTAssertEqual(off.content.error, SectionError(error: "Zunder ist nicht eingerichtet", unconfigured: true))
-    }
-
-    func testPlan() throws {
-        let model = try decode(PlanModel.self, "planen")
-        XCTAssertEqual(model.query.q, "steuer")
-        XCTAssertEqual(model.week.days.count, 7)
-        XCTAssertEqual(model.defaultFlameDay, "2026-10-14")
-        let content = try XCTUnwrap(model.content.value)
-        XCTAssertEqual(content.areas?.map(\.id), ["a1", "a2", "a4"])
-        XCTAssertEqual(content.results?.value?.map(\.planned), ["faellig"])
-        XCTAssertEqual(content.suggestions.map(\.areaId), ["a1", "a2"])
-        XCTAssertEqual(content.suggestions[0].tasks.first?.project, "Steuer 2026")
-        XCTAssertEqual(content.suggestions[0].more, 0)
-        XCTAssertTrue(content.planned.ok)
-        XCTAssertNil(content.planned.error)
-        XCTAssertEqual(content.planned.flames.map(\.id), ["t7", "t9"])
-        XCTAssertEqual(content.planned.rocks.map(\.areaId), ["a1", "a2"])
-        XCTAssertEqual(content.from?.id, "t1")
-
-        // Zeilen wie plan-page.js: Meta, Pille, Zeichen.
-        let berlin = TimeZone(identifier: "Europe/Berlin")!
-        let belege = try XCTUnwrap(content.suggestions[0].tasks.first)
-        XCTAssertEqual(belege.planMeta(timeZone: berlin), "Finanzen / Steuer 2026")
-        XCTAssertEqual(belege.planMeta(timeZone: berlin, showArea: false), "Steuer 2026")
-        let steuer = try XCTUnwrap(content.results?.value?.first)
-        XCTAssertEqual(steuer.planMeta(timeZone: berlin), "FIN-2 · Finanzen · Fr 16.10.")
-        XCTAssertEqual(PlanReason.label(try XCTUnwrap(steuer.planned), week: model.week), "fällig KW 42")
-        XCTAssertEqual(PlanReason.label(PlanReason.step, week: model.week), "Phönix-Schritt KW 42")
-        let schuhe = try XCTUnwrap(content.planned.rocks.last?.tasks.first)
-        XCTAssertEqual(schuhe.planMeta(timeZone: berlin, showArea: false), "blockiert")
-        XCTAssertEqual(schuhe.planMark, "○")
-        XCTAssertEqual(content.planned.flames.map(\.planMark), ["✓", "🕯️"])
-        XCTAssertTrue(content.planned.flames[0].isClosed)
-
-        let byArea = try decode(PlanModel.self, "planen-bereich")
-        XCTAssertEqual(byArea.content.value?.results?.value?.map(\.id), ["t8", "t9", "t6", "t5"])
-        XCTAssertNil(byArea.content.value?.from)
-
-        let off = try decode(PlanModel.self, "planen-ohne-zunder")
-        XCTAssertEqual(off.content.error?.unconfigured, true)
-        XCTAssertEqual(off.week.days.first?.label, "Mo 12.10.")
     }
 
     func testCapturePreview() throws {

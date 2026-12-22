@@ -4,35 +4,35 @@ import SwiftUI
 import UIKit
 
 /// Wohin ein Link aus einem nativen Bildschirm führt (Notiz, Leseansicht, `redirect` einer
-/// Aktion, Universal Link). Die App zeigt jede Seite des Cockpits nativ; es gibt keinen
-/// WKWebView mehr.
+/// Aktion, Universal Link). Was die App nicht selbst zeigt, öffnet sich im
+/// `SFSafariViewController`; es gibt keinen WKWebView.
 enum NavigationDecision: Equatable {
-    /// Woche, Rückblick, Planen: Reiter „Woche“ bzw. „Rückblick“.
+    /// Woche, Rückblick und Planen der laufenden Woche: Reiter „Heute“.
     case native(NativeRoute)
     /// Eingang, Stapel, Leseansicht, Folgen, Markiert, Wiedersehen, Hinzufügen, Hören.
     case reading(ReadingRoute)
     /// Notiz, Graph, Suche, Wissen, Zustand, Einstellungen, Feeds.
     case page(PageRoute)
-    /// Eigene Adresse ohne nativen Bildschirm (z. B. `/static/…`): `SFSafariViewController`.
+    /// Eigene Adresse ohne nativen Bildschirm (andere Wochen, Planen mit Vorbelegung, `/static/…`): `SFSafariViewController`.
     case browser(URL)
     /// Anderer Host: `SFSafariViewController`.
     case external(URL)
     /// `mailto:`, `tel:`, `obsidian://` usw.: an das System.
     case system(URL)
 
-    static func decide(_ url: URL, server: URL) -> NavigationDecision {
+    static func decide(_ url: URL, server: URL, now: Date = .now) -> NavigationDecision {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .system(url) }
         guard url.host()?.lowercased() == server.host()?.lowercased(), url.port == server.port else { return .external(url) }
-        if let route = NativeRoute(url: url) { return .native(route) }
+        if let route = NativeRoute(url: url, now: now) { return .native(route) }
         if let route = ReadingRoute(url: url) { return .reading(route) }
         if let route = PageRoute(url: url) { return .page(route) }
         return .browser(url)
     }
 
     /// Eigener Pfad mit Query (`redirect`, `href` aus JSON, `next`); nil für fremde Pfade (`//host`).
-    static func decide(path: String, server: URL) -> NavigationDecision? {
+    static func decide(path: String, server: URL, now: Date = .now) -> NavigationDecision? {
         guard path.hasPrefix("/"), !path.hasPrefix("//") else { return nil }
-        if let route = NativeRoute(webPath: path) { return .native(route) }
+        if let route = NativeRoute(webPath: path, now: now) { return .native(route) }
         if let route = ReadingRoute(webPath: path) { return .reading(route) }
         if let route = PageRoute(webPath: path) { return .page(route) }
         return URL(string: path, relativeTo: server).map { .browser($0.absoluteURL) }

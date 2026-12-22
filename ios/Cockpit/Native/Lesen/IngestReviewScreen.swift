@@ -464,8 +464,8 @@ struct IngestReview: View {
         guard let path else { return }
         if case .ingestReview(let id)? = ReadingRoute(webPath: path) {
             if id != docID { switchTo(id) }
-        } else if model.readingPath.last == .ingestReview(id: docID) {
-            model.readingPath.removeLast()
+        } else if model.libraryPath.last == .ingestReview(id: docID) {
+            model.libraryPath.removeLast()
         } else {
             model.open(path: path)
         }
@@ -475,10 +475,10 @@ struct IngestReview: View {
     private func switchTo(_ id: String) {
         toasts.signal(.selection)
         let route = ReadingRoute.ingestReview(id: id)
-        if let last = model.readingPath.indices.last, model.readingPath[last] == .ingestReview(id: docID) {
-            model.readingPath[last] = route
+        if let last = model.libraryPath.indices.last, model.libraryPath[last] == .ingestReview(id: docID) {
+            model.libraryPath[last] = route
         } else {
-            model.readingPath.append(route)
+            model.libraryPath.append(route)
         }
     }
 
@@ -490,7 +490,7 @@ struct IngestReview: View {
 
     private func readText() {
         toasts.signal(.selection)
-        model.readingPath.append(.reader(id: docID, highlight: nil, resume: false))
+        model.libraryPath.append(.reader(id: docID, highlight: nil, resume: false))
     }
 
     private func openNote(_ path: String, anchor: String? = nil) {

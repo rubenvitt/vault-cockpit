@@ -1,8 +1,8 @@
 import CockpitShared
 import SwiftUI
 
-/// Schnelleingabe unten auf Heute und Woche: tippen oder sprechen, das Ziel (von selbst, Notiz,
-/// Aufgabe, Erlebtes) steht davor und wechselt mit einem Tipp; `!` vorne macht eine Zunder-Aufgabe daraus,
+/// Schnelleingabe unten auf Heute: tippen oder sprechen, das Ziel (von selbst, Notiz, Aufgabe,
+/// Erlebtes) steht davor und wechselt mit einem Tipp; `!` vorne macht eine Zunder-Aufgabe daraus,
 /// Return sendet. Darunter die Vorschau, darüber der Puffer ohne Netz.
 @MainActor
 struct CaptureBar: View {

@@ -2,7 +2,8 @@ import CockpitShared
 import SwiftUI
 
 /// Das Blatt: worum es diese Woche geht, der Bogen, der gerade dran ist, Aufgaben in der
-/// Reihenfolge aus Zunder und die Termine. Zeigt sofort den letzten Stand.
+/// Reihenfolge aus Zunder und die Termine. Zeigt sofort den letzten Stand. Ohne Tagesbogen
+/// (`/api/blatt` lehnt dann ab) kommen Aufgaben und Termine von heute aus der Woche.
 @MainActor
 struct TodayScreen: View {
     let model: AppModel
@@ -15,14 +16,17 @@ struct TodayScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
+                alert
                 if store.isOff {
                     off
+                    weekToday
                 } else if let day = store.day {
                     content(day)
                 } else if store.state.isRefreshing {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                 } else {
                     missing
+                    weekToday
                 }
             }
             .foregroundStyle(Ink.ink)
@@ -35,7 +39,10 @@ struct TodayScreen: View {
         .scrollDismissesKeyboard(.interactively)
         .background(Ink.paper)
         .tint(Ink.ink)
-        .refreshable { await store.refresh() }
+        .refreshable {
+            await store.refresh()
+            if store.isOff || store.day == nil { await session.week.refresh() }
+        }
         .toasts(session.toasts)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             CaptureBar(store: session.week.capture, model: model, focused: $captureFocused)
@@ -45,16 +52,22 @@ struct TodayScreen: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar { toolbar }
         .task { if store.day == nil { await store.load() } }
+        .task { if session.week.model == nil { await session.week.load() } }
+        // Zurück aus den Einstellungen: vielleicht ist der Tagesbogen jetzt an.
+        .onChange(of: model.pageSheet == nil) { _, closed in
+            if closed, store.isOff { Task { await store.refresh() } }
+        }
         .onChange(of: model.captureFocusRequest) { _, _ in if model.todayPath.isEmpty { captureFocused = true } }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            // Ohne Tagesbogen gibt es nur heute.
             Button { Task { await store.move(by: -1) } } label: { Image(systemName: "chevron.left") }
-                .disabled(store.neighbour(-1) == nil)
+                .disabled(store.isOff || store.neighbour(-1) == nil)
                 .accessibilityLabel("Vorheriger Tag")
             Button { Task { await store.move(by: 1) } } label: { Image(systemName: "chevron.right") }
-                .disabled(store.neighbour(1) == nil)
+                .disabled(store.isOff || store.neighbour(1) == nil)
                 .accessibilityLabel("Nächster Tag")
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -67,7 +80,7 @@ struct TodayScreen: View {
                         Task { _ = await store.create(.plan, free: false, renew: store.day?.plan != nil) }
                     }
                 }
-                Button("Woche", systemImage: "calendar") { model.showWeek(nil) }
+                Button("Suche", systemImage: "magnifyingglass") { model.open(page: .search("")) }
                 Button("Hinzufügen", systemImage: "plus") { model.showsAdd = true }
                 Button("Einstellungen", systemImage: "gearshape") { model.open(page: .settings(section: nil)) }
             } label: {
@@ -100,13 +113,15 @@ struct TodayScreen: View {
     /// Woher der Stand kommt, nur wenn es etwas zu sagen gibt.
     @ViewBuilder private func status(_ day: SheetDay) -> some View {
         let offline = store.state.isStale && !store.state.isRefreshing
-        if offline, let updated = store.state.lastUpdated {
-            Label("Ohne Verbindung. Stand von \(CockpitFormat.savedAt(updated))", systemImage: "wifi.slash")
-                .font(.footnote).foregroundStyle(Ink.muted)
-        }
+        if offline, let updated = store.state.lastUpdated { self.offline(updated) }
         if !day.missingSources.isEmpty {
             Text("Gerade nicht erreichbar: \(day.missingSources.joined(separator: ", ")).").font(.footnote).foregroundStyle(Ink.signal)
         }
+    }
+
+    private func offline(_ updated: Date) -> some View {
+        Label("Ohne Verbindung. Stand von \(CockpitFormat.savedAt(updated))", systemImage: "wifi.slash")
+            .font(.footnote).foregroundStyle(Ink.muted)
     }
 
     // MARK: Bögen
@@ -224,31 +239,31 @@ struct TodayScreen: View {
                 Text("Für diesen Tag steht nichts an.").foregroundStyle(Ink.muted).padding(.vertical, 14)
             }
             ForEach(day.tasks + day.done) { task in
-                row(task)
+                row(task.title, detail: detail(task), isDone: task.isDone, isFlame: task.flame, url: task.url, isBusy: store.busy.contains(task.id)) { await store.toggle(task) }
                 InkLine()
             }
         }
     }
 
-    private func row(_ task: SheetTask) -> some View {
+    private func row(_ title: String, detail: String?, isDone: Bool, isFlame: Bool, url: URL?, isBusy: Bool, toggle: @escaping @MainActor () async -> Void) -> some View {
         HStack(spacing: 0) {
             Button {
-                Task { await store.toggle(task) }
+                Task { await toggle() }
             } label: {
-                InkCheck(isOn: task.isDone).frame(width: 44, height: 48).contentShape(Rectangle())
+                InkCheck(isOn: isDone).frame(width: 44, height: 48).contentShape(Rectangle())
             }
-            .disabled(store.busy.contains(task.id))
-            .accessibilityLabel(task.isDone ? "\(task.title) wieder öffnen" : "\(task.title) erledigen")
+            .disabled(isBusy)
+            .accessibilityLabel(isDone ? "\(title) wieder öffnen" : "\(title) erledigen")
             .padding(.leading, -12)
             Button {
-                if let url = task.url { ExternalLink.openApp(url) }
+                if let url { ExternalLink.openApp(url) }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: task.title)
-                        .fontWeight(task.flame ? .semibold : .regular)
-                        .strikethrough(task.isDone)
-                        .foregroundStyle(task.isDone ? Ink.muted : Ink.ink)
-                    if let detail = detail(task) { Text(verbatim: detail).font(.footnote).foregroundStyle(Ink.muted) }
+                    Text(verbatim: title)
+                        .fontWeight(isFlame ? .semibold : .regular)
+                        .strikethrough(isDone)
+                        .foregroundStyle(isDone ? Ink.muted : Ink.ink)
+                    if let detail { Text(verbatim: detail).font(.footnote).foregroundStyle(Ink.muted) }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
@@ -270,10 +285,10 @@ struct TodayScreen: View {
                 if day.events.contains(where: { !$0.allDay }) {
                     DayAxis(events: day.events, slot: flameSlot(day), now: day.date == day.today ? .now : nil).padding(.top, 14)
                 }
-                ForEach(day.events) { event(verbatimTime: $0.time, $0) }
+                ForEach(day.events) { event($0.time, $0.title, $0.location) }
                 if !day.upcoming.isEmpty {
                     Text("Danach").font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted).padding(.top, 18).padding(.bottom, 4)
-                    ForEach(day.upcoming) { event(verbatimTime: "\(CockpitFormat.shortDay($0.date)) \($0.from ?? "")", $0) }
+                    ForEach(day.upcoming) { event("\(CockpitFormat.shortDay($0.date)) \($0.from ?? "")", $0.title, $0.location) }
                 }
             }
         }
@@ -286,28 +301,91 @@ struct TodayScreen: View {
         return (from, to)
     }
 
-    private func event(verbatimTime time: String, _ event: SheetEvent) -> some View {
+    private func event(_ time: String, _ title: String, _ location: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(verbatim: time).font(Ink.mono).foregroundStyle(Ink.muted).frame(width: 104, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: event.title)
-                if let location = event.location, !location.isEmpty { Text(verbatim: location).font(.footnote).foregroundStyle(Ink.muted) }
+                Text(verbatim: title)
+                if let location, !location.isEmpty { Text(verbatim: location).font(.footnote).foregroundStyle(Ink.muted) }
             }
         }
         .padding(.vertical, 9)
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Leer
+    // MARK: Ohne Tagesbogen
+
+    /// Gestörte Dienste, führt zum Zustand.
+    @ViewBuilder private var alert: some View {
+        let failing = session.week.alert
+        if !failing.isEmpty {
+            Button { model.open(page: .health) } label: {
+                Label("Störung: \(failing.map(\.name).joined(separator: ", "))", systemImage: "exclamationmark.triangle")
+                    .font(.subheadline).foregroundStyle(Ink.signal)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Öffnet den Zustand der Dienste")
+        }
+    }
 
     private var off: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Der Tagesbogen ist ausgeschaltet.").font(.title3.weight(.semibold))
-            Text("Eingeschaltet bereitet Claude Planung und Abschluss jeden Tag vor.").foregroundStyle(Ink.muted)
-            Button("Einstellungen öffnen") { model.open(page: .settings(section: "lesestapel")) }.buttonStyle(InkButton(filled: true, wide: true))
-            Button("Woche ansehen") { model.showWeek(nil) }.buttonStyle(InkButton(wide: true))
+            Text("Eingeschaltet bereitet Claude Planung und Abschluss für Tag und Woche vor: Einstellungen → Lesestapel → Tagesbogen.").foregroundStyle(Ink.muted)
+            Button("Einstellungen öffnen") { model.open(page: .settings(section: "lesestapel")) }.buttonStyle(InkButton(wide: true))
         }
-        .padding(.top, 24)
+        .padding(.top, 8)
+    }
+
+    /// Aufgaben und Termine von heute aus der Woche; ein gespeicherter Stand von gestern zählt nicht.
+    @ViewBuilder private var weekToday: some View {
+        let state = session.week.state
+        if store.isToday, let week = session.week.model, week.today == store.date || !state.isStale {
+            if state.isStale, !state.isRefreshing, let updated = state.lastUpdated { offline(updated) }
+            tasks(week)
+            events(week)
+        } else if store.isOff {
+            if state.isRefreshing {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if let error = state.error {
+                Text(verbatim: error.message).foregroundStyle(Ink.muted)
+                Button("Erneut laden") { Task { await session.week.load() } }.buttonStyle(InkButton(wide: true))
+            }
+        }
+    }
+
+    private func tasks(_ week: WeekModel) -> some View {
+        let tasks = week.todayTasks
+        let error = week.rocks.error ?? week.tasks.error ?? week.flames.error
+        return InkSection(title: "Aufgaben", note: tasks.isEmpty ? nil : "\(tasks.filter { !$0.isDone }.count)") {
+            if let error {
+                Text(verbatim: error.error).font(.footnote).foregroundStyle(error.unconfigured ? Ink.muted : Ink.signal).padding(.vertical, 14)
+            } else if week.rocks.value?.partial == true {
+                Text("Zunder hat nur teilweise geantwortet, es können Aufgaben fehlen.").font(.footnote).foregroundStyle(Ink.signal).padding(.vertical, 14)
+            } else if tasks.isEmpty {
+                Text("Heute ist nichts fällig.").foregroundStyle(Ink.muted).padding(.vertical, 14)
+            }
+            ForEach(tasks) { task in
+                row(task.title, detail: task.running ? "Flamme brennt" : task.isFlame ? "Flamme" : task.overdue ? "überfällig" : nil, isDone: task.isDone, isFlame: task.isFlame, url: task.link, isBusy: session.week.busy.contains(task.id)) { await session.week.toggle(task) }
+                InkLine()
+            }
+        }
+    }
+
+    private func events(_ week: WeekModel) -> some View {
+        let events = week.todayCalendar?.events ?? []
+        let errors = week.calendar.error.map { [$0.error] } ?? week.calendar.value?.errors.map { "\($0.calendar): \($0.error)" } ?? []
+        return InkSection(title: "Termine") {
+            ForEach(errors, id: \.self) { Text(verbatim: $0).font(.footnote).foregroundStyle(week.calendar.error?.unconfigured == true ? Ink.muted : Ink.signal).padding(.vertical, 14) }
+            if events.isEmpty, errors.isEmpty { Text("Heute steht kein Termin an.").foregroundStyle(Ink.muted).padding(.vertical, 14) }
+            ForEach(events) { event(time($0, in: week.timeZone), $0.title, $0.location) }
+        }
+    }
+
+    private func time(_ event: CalendarEvent, in timeZone: TimeZone) -> String {
+        guard !event.allDay, let start = event.startDate, let end = event.endDate else { return "ganztägig" }
+        return "\(CockpitFormat.time(start, timeZone: timeZone))–\(CockpitFormat.time(end, timeZone: timeZone))"
     }
 
     @ViewBuilder private var missing: some View {

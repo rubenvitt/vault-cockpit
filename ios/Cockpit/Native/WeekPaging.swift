@@ -1,49 +1,6 @@
 import CockpitShared
 import SwiftUI
 
-/// Blättern zwischen Wochen wie `.pager` im Web: „‹ KW 41“, in der Mitte „Diese Woche“ bzw.
-/// „Zur Woche“, „KW 43 ›“. Woche, Rückblick und Planung teilen ihn; `noun` ergänzt die
-/// VoiceOver-Beschriftung („Vorige Woche planen, KW 41“).
-struct WeekPager<Middle: View>: View {
-    let week: WeekInfo
-    let noun: String
-    let onPrevious: () -> Void
-    let onNext: () -> Void
-    let middle: Middle
-
-    init(week: WeekInfo, noun: String = "Woche", onPrevious: @escaping () -> Void, onNext: @escaping () -> Void, @ViewBuilder middle: () -> Middle) {
-        self.week = week
-        self.noun = noun
-        self.onPrevious = onPrevious
-        self.onNext = onNext
-        self.middle = middle()
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(action: onPrevious) {
-                Label(CockpitFormat.weekLabel(week.prev), systemImage: "chevron.left")
-            }
-            .accessibilityLabel("Vorige \(noun), \(CockpitFormat.weekLabel(week.prev))")
-            Spacer(minLength: 0)
-            middle
-            Spacer(minLength: 0)
-            Button(action: onNext) {
-                HStack(spacing: 4) {
-                    Text(CockpitFormat.weekLabel(week.next))
-                    Image(systemName: "chevron.right")
-                }
-            }
-            .accessibilityLabel("Nächste \(noun), \(CockpitFormat.weekLabel(week.next))")
-        }
-        .font(.subheadline.weight(.medium))
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .tint(Theme.accent)
-    }
-}
-
 /// Seitlich wischen blättert; senkrecht bleibt Scrollen. `next`: nach links gewischt.
 @MainActor
 enum WeekSwipe {
@@ -110,6 +67,42 @@ struct LoadFailedView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accent)
         }
+    }
+}
+
+/// Platzhalter aus Karten mit Zeilen, nur solange es gar keinen gespeicherten Stand gibt.
+struct WeekSkeleton: View {
+    /// VoiceOver: was gerade lädt.
+    let label: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(0..<4, id: \.self) { index in
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Abschnitt der Woche")
+                        .font(.headline)
+                    ForEach(0..<(index == 0 ? 2 : 3), id: \.self) { _ in
+                        HStack(spacing: 12) {
+                            Circle().frame(width: 24, height: 24)
+                            Text("Eine Aufgabe dieser Woche, ungefähr so lang")
+                        }
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            }
+        }
+        .redacted(reason: .placeholder)
+        .opacity(dim ? 0.55 : 1)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
     }
 }
 
