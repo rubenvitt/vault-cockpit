@@ -124,15 +124,15 @@ test('Stapel-Seite: nach Gruppe gefiltert, Zeitfenster- und Sortier-Chips tragen
   assert.ok(!(await page(stackStore([['X', 5]]).store)).includes('lesen-gruppe'), 'ohne Gruppen keine Gruppen-Chips');
 });
 
-test('Stapel-Seite: Abzeichen und Menü „⋯“ rechts in der Zeile, „Im Vault ablegen“ als Formular im Menü', async () => {
+test('Stapel-Seite: Abzeichen rechts in der Zeile, kein Menü und kein Weg am Ingest vorbei', async () => {
   const { store, ids: id } = stackStore([['Mit Entwurf', 5], ['Ohne', 7]]);
   const ctx = { url: new URL('https://vault.test/lesen/stapel'), user: 'ruben', tz: 'Europe/Berlin', write: { csrf: 'c', back: '/lesen/stapel' }, flash: null };
   const ingest = { statusFor: () => new Map([[id['Mit Entwurf'], 'bereit']]), available: () => ({ ok: false }) };
   const { html } = await stackRoutes({ store, vault: true, ingest }).pages['/lesen/stapel'](ctx);
   assert.ok(!/style=|<script>/.test(html), 'keine Inline-Styles oder -Skripte');
-  // Erst das Abzeichen, dann das Menü; das Formular geht auch ohne JavaScript (<details>).
-  assert.match(html, new RegExp(`<div class="lesen-item-acts"><a href="/lesen/ingest/doc\\?id=${id['Mit Entwurf']}" class="ingest-badge is-ready"[^>]*>Ingest bereit<span class="sr-only">: Mit Entwurf</span></a><details class="menu stapel-mehr"><summary class="menu-button" aria-label="Mehr zu: Mit Entwurf"`));
-  assert.match(html, /<div class="lesen-item-acts"><details class="menu stapel-mehr">[^]*?<form method="post" action="\/aktion\/lesen\/ablegen" class="act lesen-ablegen">[^]*?<button type="submit" class="btn">Im Vault ablegen<span class="sr-only">: Ohne<\/span><\/button><\/form>/, 'ohne Entwurf und ohne Claude: nur das Menü');
+  assert.match(html, new RegExp(`<div class="lesen-item-acts"><a href="/lesen/ingest/doc\\?id=${id['Mit Entwurf']}" class="ingest-badge is-ready"[^>]*>Ingest bereit<span class="sr-only">: Mit Entwurf</span></a></div>`));
+  assert.equal(html.match(/lesen-item-acts/g).length, 1, 'ohne Entwurf und ohne Claude: nichts');
+  assert.ok(!html.includes('/aktion/lesen/ablegen'));
   // Ohne Vault und ohne Ingest bleibt die Zeile bei Titel und Meta.
   assert.ok(!(await page(store)).includes('lesen-item-acts'));
 });

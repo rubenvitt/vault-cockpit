@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, renameSync } from 'node:fs';
+import { mkdtempSync, readdirSync, mkdirSync, writeFileSync, readFileSync, rmSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildIndex, openIndex } from '../src/vault/index.js';
@@ -110,18 +110,18 @@ test('Querverbindungen: ähnlichste Markierungen anderer Texte und Synthesen/Kon
 test('Querverbindungen: Verknüpfen schreibt den Wikilink in die Lesestapel-Notiz, der Index kennt ihn, danach „Schon verknüpft“', async () => {
   const routes = routesWith(fruitEmbedder(), { minScore: 0 });
   const before = readFileSync(join(root, 'wiki/obst.md'), 'utf8');
+  exporter.save(docs.a.id, { read: true });
   const r1 = await connect(routes, { markierung: hl.a.id, pfad: 'wiki/obst.md', abschnitt: 'Äpfel im Herbst' });
   assert.equal(r1.message, 'Verknüpft mit Obst');
   const own = exporter.notePath(docs.a.id);
-  assert.ok(own, 'Lesestapel-Notiz angelegt');
   assert.match(readFileSync(join(root, own), 'utf8'), new RegExp(`\\^${blockId(hl.a.id)}\\n\\nVerknüpft: \\[\\[obst#Äpfel im Herbst\\]\\]`));
   assert.equal(readFileSync(join(root, 'wiki/obst.md'), 'utf8'), before, 'die Zielnotiz bleibt unberührt');
 
-  // Ziel Markierung: Der andere Text bekommt seine Notiz, damit der Link nicht ins Leere zeigt.
+  // Ziel Markierung: ihr Block in der Notiz des anderen Textes.
+  exporter.save(docs.b.id, { read: true });
   const r2 = await connect(routes, { markierung: hl.a.id, zu: hl.b.id });
   assert.equal(r2.message, 'Verknüpft mit Zweiter Text');
   const other = exporter.notePath(docs.b.id);
-  assert.ok(other);
   assert.equal(r2.link.target, `${other.split('/').pop().replace(/\.md$/, '')}#^${blockId(hl.b.id)}`);
 
   assert.deepEqual(idx.outgoingLinks(own).map((l) => l.path).sort(), [other, 'wiki/obst.md'].sort());
@@ -152,9 +152,21 @@ test('Querverbindungen: Verknüpfen schreibt den Wikilink in die Lesestapel-Noti
   assert.deepEqual((await find(routes, { markierung: hl.a.id })).linked, []);
 });
 
+test('Querverbindungen: ohne Lesestapel-Notiz (noch kein Ingest) kein Verknüpfen, weder von noch zu dem Text; es entsteht keine', async () => {
+  const routes = routesWith(fruitEmbedder());
+  const refused = { status: 409, message: /noch nicht im Vault; dorthin kommt er nur per Ingest/ };
+  await assert.rejects(connect(routes, { markierung: hl.a.id, pfad: 'wiki/obst.md' }), refused);
+  exporter.save(docs.a.id, { read: true });
+  const own = readFileSync(join(root, exporter.notePath(docs.a.id)), 'utf8');
+  await assert.rejects(connect(routes, { markierung: hl.a.id, zu: hl.b.id }), refused);
+  assert.equal(exporter.notePath(docs.b.id), null);
+  assert.equal(readdirSync(join(root, 'raw')).length, 1, 'nur die eine vom Ingest');
+  assert.equal(readFileSync(join(root, exporter.notePath(docs.a.id)), 'utf8'), own);
+});
+
 test('Querverbindungen: ohne Embedder oder ohne Ollama Volltext mit Hinweis, ohne eigene Lesestapel-Notiz', async () => {
-  exporter.ensureNote(docs.a.id);
-  exporter.ensureNote(docs.b.id);
+  exporter.save(docs.a.id, { read: true });
+  exporter.save(docs.b.id, { read: true });
   const off = await find(routesWith(null), { markierung: hl.a.id });
   assert.equal(off.source, 'text');
   assert.match(off.problem, /Ohne Embeddings .*nur Volltext/);
@@ -218,6 +230,7 @@ test('Querverbindungen über Laterne: JSON nur angemeldet (sonst 401), Leseansic
 
 test('Querverbindungen (VCP-85): Verknüpfen kommt mit Rückgängig, das den Link wieder herausnimmt', async () => {
   const routes = routesWith(fruitEmbedder());
+  exporter.save(docs.a.id, { read: true });
   const r = await connect(routes, { markierung: hl.a.id, pfad: 'wiki/obst.md' });
   assert.deepEqual(r.undo, { action: '/aktion/lesen/verbinden/loesen', fields: { markierung: hl.a.id, ziel: 'obst' } });
   assert.equal((await connect(routes, { markierung: hl.a.id, pfad: 'wiki/obst.md' })).undo, null, 'schon verknüpft: kein Rückgängig');

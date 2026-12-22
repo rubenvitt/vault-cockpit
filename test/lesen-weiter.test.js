@@ -125,13 +125,13 @@ test('Weiter: Seite mit „Als Nächstes“, Stufen als Zeilen und Knöpfen, all
   assert.match(html, /<section class="weiter-stufe" id="entscheiden"/);
   assert.match(html, /gehört am 24\. Okt\./);
   assert.match(html, /action="\/aktion\/lesen\/ingest\/entwerfen"[^]*Ins Wiki: entwerfen/);
-  assert.match(html, /action="\/aktion\/lesen\/doc\/vault"[^]*name="volltext" value="1"[^]*Nur in den Vault/);
+  assert.ok(!html.includes('/aktion/lesen/doc/vault'), 'in den Vault nur per Ingest');
   assert.match(html, /action="\/aktion\/lesen\/doc\/fertig"[^]*Fertig, weg/);
   // Keine Reihe aus Status-Chips mehr: Der Abschnitt sagt, wo der Text steht, der Rest steht in der Metazeile.
   assert.ok(!html.includes('weiter-spur'));
   const item = (id) => html.match(new RegExp(`<li class="weiter-item[^"]*" data-weiter-doc="${id}"[^]*?\\n  </li>`))[0];
   assert.match(item(gehoert), /^<li class="weiter-item is-entscheiden"[^]*<span class="meta">10 Min\. · gehört am 24\. Okt\.<\/span>/);
-  assert.match(item(gehoert), /<div class="weiter-acts">(<form [^]*?<\/form>){3}<\/div>/, 'drei Wege, zum Text führt der Titel');
+  assert.match(item(gehoert), /<div class="weiter-acts">(<form (?:(?!<form )[^])*?<\/form>){2}<\/div>/, 'zwei Wege, zum Text führt der Titel');
   assert.match(html, /href="\/lesen\/doc\?id=[^"]+#weiter" class="btn">Weiterlesen/);
   assert.equal(html.match(/class="btn primary"/g).length, 1, 'der eine Hauptknopf steht unter „Als Nächstes“');
   // Läuft: das Ingest-Skript beobachtet den Stand; was läuft, steht in der Metazeile.
@@ -144,9 +144,8 @@ test('Weiter: Seite mit „Als Nächstes“, Stufen als Zeilen und Knöpfen, all
   assert.match(html, /<p class="meta">Gelesen\. Ins Wiki/);
   assert.ok(!html.includes('Die Seite aktualisiert sich von selbst'));
 
-  // Ohne Lesestapel-Notizen kein „Nur in den Vault“; ohne Claude kein Entwerfen.
+  // Ohne Claude kein Entwerfen.
   const plain = (await weiterRoutes({ store, ingest: fakeIngest(store, { available: { ok: false } }) }).pages['/lesen/weiter'](ctx())).html;
-  assert.ok(!plain.includes('Nur in den Vault'));
   assert.ok(!plain.includes('Ins Wiki: entwerfen'));
 });
 

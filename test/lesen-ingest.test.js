@@ -9,6 +9,8 @@ import { createEditor } from '../src/vault/edit.js';
 import { createSettingsStore } from '../src/cockpit/settings.js';
 import { createReadingStore } from '../src/lesen/store.js';
 import { createReadingExport, blockId } from '../src/lesen/vault-export.js';
+import { readingRoutes } from '../src/lesen/http.js';
+import { weiterModel } from '../src/lesen/weiter.js';
 import { createIngest, createNightlyClock, excerptOf, IngestError } from '../src/lesen/ingest.js';
 import { hybridSearch } from '../src/semantic/search.js';
 import { parseNote } from '../src/vault/markdown.js';
@@ -469,12 +471,23 @@ test('Verwerfen: Entwurf weg, Text bleibt; „done“ erledigt ohne Wiki mit Les
   assert.throws(() => ingest.discard('nope'), (e) => e.status === 404);
 });
 
-test('Verwerfen mit „done“: ein archivierter Text (nach V im Vault) bleibt archiviert', async () => {
-  const { ingest } = await drafted();
-  store.setStatus(doc.id, 'archiv');
-  ingest.discard(doc.id, { done: true });
-  assert.equal(store.get(doc.id).status, 'archiv');
-  assert.equal(ingest.get(doc.id).status, 'verworfen');
+test('Verwerfen: mit Notiz im Vault bleibt der Status, ohne kommt der Text auf den Stapel oder (done) auf „weg“', async () => {
+  for (const status of ['archiv', 'abgelegt']) {
+    for (const done of [false, true]) {
+      for (const inVault of [false, true]) {
+        const { doc: d } = store.addDocument({ url: `https://glaser.test/${status}-${done}-${inVault}`, title: `${status} ${done} ${inVault}`, content_html: HTML });
+        const ingest = make();
+        ingest.request([d.id]);
+        await ingest.idle();
+        store.setStatus(d.id, status);
+        if (inVault) exporter.save(d.id, { read: false });
+        ingest.discard(d.id, { done });
+        assert.equal(store.get(d.id).status, inVault ? status : done ? 'weg' : 'stapel', d.title);
+        if (done) assert.ok(store.get(d.id).read_at, d.title);
+        assert.equal(ingest.get(d.id).status, 'verworfen');
+      }
+    }
+  }
 });
 
 test('Stapel und Nachtlauf: nur Stapel-Dokumente ohne Entwurf, höchstens `limit`, nur wenn eingeschaltet', async () => {
@@ -666,8 +679,9 @@ test('Doppel-Ingest: kein `ingest: offen` nach einem Abbruch; schon ingestierte 
 });
 
 test('Doppel-Ingest: Entwurf nimmt `ingest: offen` zurück, Verwerfen gibt es wieder frei', async () => {
+  // Ältere Notiz, noch für den Skill vorgemerkt; neue bekommen `offen` nicht mehr.
   const raw = exporter.save(doc.id, { read: true, fullText: true }).path;
-  assert.equal(fm(raw).ingest, 'offen');
+  editor.setFrontmatter({ path: raw, set: { ingest: 'offen' } });
   const { ingest, row } = await drafted();
   assert.equal(fm(raw).ingest, undefined, 'der Skill holt den Text nicht parallel');
   assert.equal(row.draft.claimed_raw, true);
@@ -677,7 +691,7 @@ test('Doppel-Ingest: Entwurf nimmt `ingest: offen` zurück, Verwerfen gibt es wi
 
 test('Doppel-Ingest: ein bereiter Entwurf, den der Skill inzwischen überholt hat, verschwindet aus den bereiten', async () => {
   const { ingest } = await drafted();
-  const raw = exporter.save(doc.id, { read: true, fullText: true, markIngest: false }).path;
+  const raw = exporter.save(doc.id, { read: true, fullText: true }).path;
   assert.equal(ingest.counts().bereit, 1);
   editor.setFrontmatter({ path: raw, set: { ingest: '2026-12-06' } });
   assert.equal(ingest.counts().bereit, 0);
@@ -689,7 +703,7 @@ test('Doppel-Ingest: ein bereiter Entwurf, den der Skill inzwischen überholt ha
 
 test('Doppel-Ingest: Übernehmen eines überholten Entwurfs lehnt ab und legt ihn beiseite', async () => {
   const { ingest } = await drafted();
-  const raw = exporter.save(doc.id, { read: true, fullText: true, markIngest: false }).path;
+  const raw = exporter.save(doc.id, { read: true, fullText: true }).path;
   editor.setFrontmatter({ path: raw, set: { ingest: '2026-12-06' } });
   await assert.rejects(ingest.apply(doc.id, { items: [] }), (e) => e.status === 409 && /doppelt/.test(e.message));
   assert.equal(store.getIngest(doc.id).status, 'verworfen');
@@ -997,4 +1011,138 @@ test('Übernehmen: Ergänzung unter eine vorhandene Überschrift „Ergänzungen
   assert.match(text, /## Ergänzungen\n\n### Aus \[\[alt\]\] \(2026-01-01\)\n\nAlt\.\n\n### Aus \[\[glaser-der-elastische-loeop\]\] \(2026-10-25\)\n\nNeu dazu\.\n\n## Quellen\n\n- \[\[mueller-agenten-loop\]\]\n- \[\[glaser-der-elastische-loeop\]\]\n$/);
   assert.equal(fm('wiki/synthesis/loops-und-widerstand.md').confirmed, '2026-10-25');
   assert.match(read('wiki/log.md'), /- Verknüpft: \[\[backpressure\]\]\n- Bestätigt: —\n- Synthese ergänzt: \[\[loops-und-widerstand\]\]\n$/);
+});
+
+// --- In den Vault nur per Ingest ---------------------------------------------------
+
+/** Alle Dateien im Vault. */
+const files = () => readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort();
+/** Wo der Text steht: Eingang, Stapel oder eine Stufe unter „Weiter“; null heißt, er ist nirgends zu sehen. */
+function whereIs(ingest, id) {
+  const m = weiterModel({ store, ingest });
+  const stage = Object.keys(m.stages).find((k) => m.stages[k].some((x) => x.doc.id === id));
+  const { status } = store.get(id);
+  return stage ?? (['eingang', 'stapel'].includes(status) ? status : null);
+}
+/** Web-Aktionen über dem echten Dienst, verdrahtet wie in src/main.js. */
+function actionsWith(ingest) {
+  const routes = readingRoutes({ store, exporter, ingest, onChange: (id) => exporter.changed(id), logger: quiet });
+  return (path, fields) => routes.actions[path](new URLSearchParams(fields), { sub: 'ruben' });
+}
+const V = '/aktion/lesen/doc/vault';
+const INGEST = '/aktion/lesen/ablegen';
+const DISCARD = '/aktion/lesen/ingest/verwerfen';
+/** Beide Aktionen, wie heute und mit den Feldern älterer Apps. */
+const WAYS = [V, INGEST].flatMap((action) => [{}, { volltext: '1' }, { volltext: '1', wiki: '1' }].map((fields) => ({ action, fields, name: `${action} ${JSON.stringify(fields)}` })));
+
+test('Nur per Ingest: V und „Ingest“ legen mit keinem Feld etwas im Vault an, erst Übernehmen; bis dahin steht der Text unter „Weiter“', async () => {
+  for (const [n, { action, fields, name }] of WAYS.entries()) {
+    const { doc: d } = store.addDocument({ url: `https://glaser.test/weg-${n}`, title: `Weg ${n}`, status: 'stapel', content_html: HTML });
+    store.addHighlight({ doc_id: d.id, quote: 'Agenten brauchen Widerstand.' });
+    const before = files();
+    const ingest = make();
+    const act = actionsWith(ingest);
+    let during = null;
+    answer = () => {
+      during = [ingest.get(d.id).status, whereIs(ingest, d.id)];
+      return CLAUDE();
+    };
+    const r = await act(action, { id: d.id, ...fields });
+    assert.match(r.message, /^Entwurf fürs Wiki kommt: /, name);
+    assert.equal(store.get(d.id).status, action === V ? 'archiv' : 'abgelegt', name);
+    assert.equal(Boolean(store.get(d.id).read_at), action === V, name);
+    assert.equal(whereIs(ingest, d.id), 'laeuft', name);
+    await ingest.idle();
+    assert.deepEqual(during, ['entwirft', 'laeuft'], name);
+    assert.equal(whereIs(ingest, d.id), 'pruefen', name);
+    exporter.changed(d.id);
+    assert.deepEqual(exporter.flush().map((x) => x.state), ['wartet'], name);
+    assert.deepEqual(files(), before, name);
+
+    const applied = await ingest.apply(d.id, { items: [] });
+    assert.equal(applied.raw, exporter.notePath(d.id), name);
+    assert.deepEqual(files(), [...before, join(root, applied.raw), join(root, applied.source)].sort(), name);
+    assert.equal(store.get(d.id).status, 'archiv', name);
+  }
+});
+
+test('Nur per Ingest: auch wartend hinter einem anderen Entwurf steht der Text unter „Weiter“', async () => {
+  const { doc: second } = store.addDocument({ url: 'https://glaser.test/zweiter', title: 'Zweiter', content_html: HTML });
+  const ingest = make();
+  const act = actionsWith(ingest);
+  await act(V, { id: doc.id });
+  await act(INGEST, { id: second.id });
+  assert.deepEqual([ingest.get(second.id).status, whereIs(ingest, second.id)], ['wartet', 'laeuft']);
+  await ingest.idle();
+  for (const d of [doc, second]) assert.equal(whereIs(ingest, d.id), 'pruefen');
+});
+
+test('Nur per Ingest: Archivieren mit Markierungen legt keine Notiz an', async () => {
+  const before = files();
+  await actionsWith(make())('/aktion/lesen/doc/status', { id: doc.id, status: 'archiv' });
+  assert.deepEqual(exporter.pending(), [doc.id]);
+  exporter.flush();
+  assert.equal(store.get(doc.id).status, 'archiv');
+  assert.deepEqual(files(), before);
+});
+
+test('Nur per Ingest: ohne Dienst oder ohne Claude eine Meldung, der Status bleibt, nichts im Vault', async () => {
+  const before = files();
+  const { doc: fresh } = store.addDocument({ url: 'https://glaser.test/neu', title: 'Neu', content_html: HTML });
+  writerOn = false;
+  for (const { action, fields, name } of WAYS) {
+    for (const d of [doc, fresh]) {
+      const old = store.get(d.id);
+      await assert.rejects(actionsWith(null)(action, { id: d.id, ...fields }), (e) => e.status === 503 && /Ingest ist hier nicht eingerichtet/.test(e.message), name);
+      await assert.rejects(actionsWith(make())(action, { id: d.id, ...fields }), (e) => e.status === 409 && /^Kein Ingest: Ingest braucht Claude/.test(e.message), name);
+      assert.deepEqual(store.get(d.id), old, name);
+      assert.equal(store.getIngest(d.id), null, name);
+    }
+  }
+  exporter.flush();
+  assert.deepEqual(files(), before);
+});
+
+test('Nur per Ingest: „Ingest“ geht nur aus Eingang und Stapel', async () => {
+  store.setStatus(doc.id, 'archiv');
+  await assert.rejects(actionsWith(make())(INGEST, { id: doc.id }), /Liegt nicht mehr in Eingang oder Stapel/);
+  assert.equal(store.getIngest(doc.id), null);
+});
+
+test('Nur per Ingest: scheitert der Entwurf, steht der Text unter „Fehler“', async () => {
+  answer = new Error('Claude antwortete nicht');
+  for (const action of [V, INGEST]) {
+    const { doc: d } = store.addDocument({ url: `https://glaser.test/fehler${action}`, title: action, content_html: HTML });
+    const ingest = make();
+    await actionsWith(ingest)(action, { id: d.id });
+    await ingest.idle();
+    assert.equal(whereIs(ingest, d.id), 'fehler', action);
+  }
+});
+
+test('Nur per Ingest: Verwerfen holt den Text zurück auf den Stapel, mit „done“ auf weg; Rückgängig zeigt ihn wieder', async () => {
+  const before = files();
+  for (const [n, action] of [V, INGEST].entries()) {
+    const ingest = make();
+    const act = actionsWith(ingest);
+    const { doc: d } = store.addDocument({ url: `https://glaser.test/zurueck-${n}`, title: `Zurück ${n}`, content_html: HTML });
+    // Gelesenes wartet wieder auf die Entscheidung, Ungelesenes liegt auf dem Stapel.
+    const back = action === V ? 'entscheiden' : 'stapel';
+    await act(action, { id: d.id });
+    await ingest.idle();
+    await act(DISCARD, { id: d.id });
+    assert.equal(store.get(d.id).status, 'stapel');
+    assert.equal(whereIs(ingest, d.id), back);
+
+    await act(action, { id: d.id });
+    await ingest.idle();
+    const r = await act(DISCARD, { id: d.id, done: '1' });
+    assert.equal(store.get(d.id).status, 'weg');
+    assert.ok(store.get(d.id).read_at);
+    await act(r.undo.action, r.undo.fields);
+    assert.equal(store.get(d.id).status, 'stapel');
+    assert.equal(whereIs(ingest, d.id), 'entscheiden', 'mit Lesedatum');
+  }
+  exporter.flush();
+  assert.deepEqual(files(), before);
 });

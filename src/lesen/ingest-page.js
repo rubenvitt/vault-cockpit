@@ -1157,7 +1157,7 @@ export function ingestRoutes({ store, ingest = null, planter = null, logger = co
         logger.info?.(`Einpflanzen: ${id} eingereiht`);
         return { message: `${status === 'laeuft' ? 'Wird schon eingepflanzt' : 'Wird eingepflanzt'}: ${titleOf(e)}`, plant: { id, status } };
       },
-      /** Verwerfen; `done=1` erledigt den Text ohne Wiki (gelesen, weg; im Vault bleibt er archiviert), mit Rückgängig. */
+      /** Verwerfen; `done=1` erledigt den Text ohne Wiki (gelesen, weg; mit Notiz im Vault bleibt der Status), mit Rückgängig. */
       async [VERWERFEN](form) {
         const id = form.get('id') ?? '';
         const e = must(id);
@@ -1167,7 +1167,9 @@ export function ingestRoutes({ store, ingest = null, planter = null, logger = co
         const title = docTitle(e);
         const previous = e.doc?.status;
         // Liegt der Text im Vault, bleibt der Status, dann gibt es nichts zurückzunehmen.
-        const undo = done && previous && previous !== 'weg' && store.get(id)?.status === 'weg' ? { action: DOC_STATUS, fields: { id, status: previous } } : null;
+        // Archiviert oder abgelegt war er nur für den Entwurf; ohne ihn gehört er zurück auf den Stapel.
+        const target = previous === 'eingang' ? 'eingang' : 'stapel';
+        const undo = done && previous && previous !== 'weg' && store.get(id)?.status === 'weg' ? { action: DOC_STATUS, fields: { id, status: target } } : null;
         return {
           message: done ? `Erledigt, ohne Wiki: ${title}` : `Entwurf verworfen: ${title}`,
           ...(undo ? { undo } : {}),

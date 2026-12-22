@@ -74,6 +74,8 @@ function fakeIngest(store, { available = { ok: true } } = {}) {
   };
   const api = {
     calls,
+    /** Texte, die schon eine Notiz im Vault haben. */
+    inVault: new Set(),
     rows,
     state: { available, failApply: null, applyExtra: {} },
     put(docId, status, extra = {}) {
@@ -128,7 +130,11 @@ function fakeIngest(store, { available = { ok: true } } = {}) {
       const r = rows.get(id);
       if (!r) throw new IngestError('Kein Entwurf', 404);
       r.status = 'verworfen';
-      if (done && !['archiv', 'abgelegt'].includes(store.get(id).status)) store.setStatus(id, 'weg', { read: true });
+      // Wie der Dienst: Mit Notiz im Vault bleibt der Status, sonst weg oder zurück auf den Stapel.
+      const put = ['archiv', 'abgelegt'].includes(store.get(id).status);
+      if (put && api.inVault.has(id)) return;
+      if (done) store.setStatus(id, 'weg', { read: true });
+      else if (put) store.setStatus(id, 'stapel');
     },
   };
   return api;
@@ -609,8 +615,20 @@ test('Ingest: Ohne Wiki erledigen mit Rückgängig, Verwerfen führt aus der Pr�
     assert.deepEqual(ingest.calls.at(-1), ['discard', b.id, { done: false }]);
     assert.match(await html('/lesen/ingest'), /<span class="toast-text">Entwurf verworfen: Danach<\/span>/);
 
-    // Nach V liegt der Text archiviert im Vault: Er bleibt dort, ohne Rückgängig.
+    // Nach V oder „Ingest“ archiviert bzw. abgelegt, ohne Notiz: Rückgängig führt auf den Stapel,
+    // im alten Status stünde der Text ohne Entwurf in keiner Liste mehr.
+    for (const status of ['archiv', 'abgelegt']) {
+      const put = add(`Nur ${status}`);
+      store.setStatus(put.id, status);
+      ingest.put(put.id, 'bereit', { draft: draftFor('Nur beim Ingest') });
+      const gone = await (await call('/aktion/lesen/ingest/verwerfen', { method: 'POST', form: { csrf, id: put.id, done: '1', back: '/lesen/ingest' }, accept: 'application/json' })).json();
+      assert.equal(store.get(put.id).status, 'weg');
+      assert.deepEqual(gone.undo, { action: '/aktion/lesen/doc/status', fields: { id: put.id, status: 'stapel' } }, status);
+    }
+
+    // Liegt der Text schon im Vault, bleibt sein Status, ohne Rückgängig.
     const filed = add('Im Vault');
+    ingest.inVault.add(filed.id);
     store.setStatus(filed.id, 'archiv');
     ingest.put(filed.id, 'bereit', { draft: draftFor('Im Vault') });
     const kept = await (await call('/aktion/lesen/ingest/verwerfen', { method: 'POST', form: { csrf, id: filed.id, done: '1', back: '/lesen/ingest' }, accept: 'application/json' })).json();

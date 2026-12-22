@@ -45,7 +45,7 @@ const short = (s, n = 160) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…
 const KEYS = [
   ['L', 'Absatz oder Auswahl verbinden'],
   ['E', 'fertig, weg'],
-  ['V', 'Ingest entwerfen (Notiz in den Vault, Entwurf fürs Wiki)'],
+  ['V', 'Ingest entwerfen (in den Vault erst beim Übernehmen)'],
   ['J / K', 'Absatz weiter / zurück'],
   ['↓ / ↑', 'ebenso, ein langer Absatz scrollt erst zu Ende'],
   ['F', 'Fokus: nur der Text'],
@@ -255,6 +255,8 @@ export function docRoutes({ store, asAction, onChange = () => {}, exporter = nul
     try {
       ingest.request([doc.id], { force: newer });
     } catch (err) {
+      // Ohne Entwurf stünde der Text nach dem Statuswechsel in keiner Liste mehr.
+      if (!newer) throw new ActionError(`Kein Ingest: ${err.message}`, 409);
       // Etwa angefangenes Übernehmen: Das gehört fortgesetzt.
       return `Ohne neuen Entwurf fürs Wiki (${err.message})`;
     }
@@ -304,16 +306,19 @@ export function docRoutes({ store, asAction, onChange = () => {}, exporter = nul
       async '/aktion/lesen/doc/vault'(form) {
         const doc = must(form.get('id'));
         mustIngest(doc);
+        const message = requestDraft(doc);
         const r = store.setStatus(doc.id, 'archiv');
-        return decided(requestDraft(doc), r);
+        // Eine schon vorhandene Notiz bekommt Lesestand und Markierungen nachgetragen.
+        if (r.changed) onChange(doc.id);
+        return decided(message, r);
       },
       /** „Ingest“ aus Eingang oder Stapel, ungelesen: verlässt beide, Claude entwirft. */
       async '/aktion/lesen/ablegen'(form) {
         const doc = must(form.get('id'));
         if (!['eingang', 'stapel', 'abgelegt'].includes(doc.status)) throw new ActionError(`Liegt nicht mehr in Eingang oder Stapel: ${name(doc)}`, 409);
         mustIngest(doc);
-        const r = store.setStatus(doc.id, 'abgelegt');
-        return decided(requestDraft(doc), r);
+        const message = requestDraft(doc);
+        return decided(message, store.setStatus(doc.id, 'abgelegt'));
       },
       /** Lesefortschritt (`fortschritt` 0..1, `anker` Zeichen im Lesetext); still, ohne Meldung. */
       async '/aktion/lesen/doc/fortschritt'(form) {
