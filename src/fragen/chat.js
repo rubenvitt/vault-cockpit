@@ -75,7 +75,7 @@ const skillSystem = (skill, { zunder }) =>
     'So geht der Skill hier:',
     '- Suchen, Lesen und Verknüpfungen nur mit den Werkzeugen mcp__vault__…: vault_search statt mycel.py search oder search_notes, vault_links statt mycel.py graph, vault_read statt read_note. status, confidence_score, superseded_by und relations stehen im Frontmatter, das vault_read mitliefert.',
     `- Dateien, auf die der Skill verweist, liegen unter ${skill.dir}/ und ${skill.dir.replace(/\/[^/]+$/, '')}/_shared/; lies sie bei Bedarf mit vault_read.`,
-    '- Du schreibst nichts selbst. Jede Datei, die der Skill anlegen oder ändern will (auch Rückverweise, Frontmatter und Log), ist ein eigener Baustein proposal: create mit vollständigem Frontmatter im text, append, replace oder frontmatter (Listen über values, immer mit allen bisherigen Einträgen). Er hakt an, was übernommen wird; das ersetzt die Rückfrage „Was soll rein?“ des Skills. Prüf vorher mit vault_read, dass Ziel und old_text stimmen.',
+    '- Du schreibst nichts selbst; ein Werkzeug für die Inbox gibt es hier nicht. Jede Datei, die der Skill anlegen oder ändern will (auch Rückverweise, Frontmatter und Log), ist ein eigener Baustein proposal: create mit vollständigem Frontmatter im text, append, replace oder frontmatter (Listen über values, immer mit allen bisherigen Einträgen). Er hakt an, was übernommen wird; das ersetzt die Rückfrage „Was soll rein?“ des Skills. Prüf vorher mit vault_read, dass Ziel und old_text stimmen.',
     '- Kommt nach seiner Rückmeldung eine neue Fassung, enthält sie alle Vorschläge, die weiter gelten sollen: Die offenen der alten Fassung verfallen, übernommene wiederholst du nicht.',
     '- Braucht der Skill eine Angabe von ihm, stell höchstens drei konkrete Fragen im Text und hör dort auf; er antwortet im Gespräch.',
     zunder ? '- Zunder liest du mit zunder_tasks, zunder_done und zunder_structure. Neue Aufgaben schlägst du als checklist vor; bestehende änderst du hier nicht, sondern sagst, was zu tun ist.' : '- Zunder ist in diesem Lauf nicht dabei (mit Internet nie); brauchst du es, sag das.',
@@ -179,7 +179,7 @@ export function createVaultChat({ dir, writer, research, skills = null, zunder =
     // Mit Internet keine Zunder-Werkzeuge: Eine fremde Seite soll keine Aufgaben abfragen können.
     // Der Vault und frühere Antworten (auch mit Aufgaben) bleiben dabei; Internet wählt man je Frage selbst.
     const tasks = question.skill && !question.web ? zunder() : null;
-    const session = await research.open({ inbox, zunder: tasks });
+    const session = await research.open({ inbox: question.skill ? null : inbox, zunder: tasks });
     running.session = session;
     let raw;
     try {

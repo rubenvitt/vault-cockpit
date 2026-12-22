@@ -172,7 +172,8 @@ function normalizeProposal(b) {
     const newText = String(b.new_text ?? '').slice(0, MAX_TEXT);
     return oldText.trim() && oldText !== newText ? { type: 'proposal', action, path: p, old_text: oldText, new_text: newText, why } : null;
   }
-  const set = list(b.set).slice(0, 20).map((s) => ({ key: cell(s?.key).slice(0, 60), value: cell(s?.value), ...(Array.isArray(s?.values) && s.values.length ? { values: list(s.values).map(cell).filter(Boolean) } : {}) })).filter((s) => /^[A-Za-z0-9_-]+$/.test(s.key));
+  const set = list(b.set).slice(0, 20).map((s) => ({ // Listen ungekürzt: Übernehmen ersetzt das ganze Feld.
+      key: cell(s?.key).slice(0, 60), value: cell(s?.value), ...(Array.isArray(s?.values) && s.values.length ? { values: s.values.map((v) => text(v).replace(/\s*\n\s*/g, ' ')).filter(Boolean) } : {}) })).filter((s) => /^[A-Za-z0-9_-]+$/.test(s.key));
   return set.length ? { type: 'proposal', action, path: p, set, why } : null;
 }
 
