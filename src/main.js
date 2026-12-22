@@ -257,7 +257,7 @@ const captureRouter = createCaptureRouter({ capture, zunder, state: captureState
 
 // API-Tokens werden im Web-Cockpit unter Einstellungen → API-Tokens angelegt und
 // liegen neben den Einstellungen: Recht „Suche“ für /api/search, „Capture“ für
-// /capture und /funke. CAPTURE_TOKEN aus älteren Deployments gilt daneben weiter.
+// /capture. CAPTURE_TOKEN aus älteren Deployments gilt daneben weiter.
 const apiTokens = createTokenStore({ file: join(dirname(COCKPIT_SETTINGS_FILE), 'api-tokens.json') });
 const LEGACY_CAPTURE_TOKEN = process.env.CAPTURE_TOKEN || null;
 
@@ -790,7 +790,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  Reindex     : alle ${process.env.REINDEX_INTERVAL_MIN ?? 15} Minuten${sync.name === 'none' ? '' : ', dazu bei jeder Dateiänderung'}`);
   console.log(`  Sync        : ${sync.name} (${sync.status().state})`);
   const tokenCount = (scope) => apiTokens.list().filter((t) => t.scope === scope).length;
-  console.log(`  Capture     : /capture, /funke (${tokenCount('capture')} Capture-Tokens${LEGACY_CAPTURE_TOKEN ? ' + CAPTURE_TOKEN' : ''})${mail ? `, Mail aus „${mail.status().mailbox}“` : ''}`);
+  console.log(`  Capture     : /capture (${tokenCount('capture')} Capture-Tokens${LEGACY_CAPTURE_TOKEN ? ' + CAPTURE_TOKEN' : ''})${mail ? `, Mail aus „${mail.status().mailbox}“` : ''}`);
   console.log(`  Suche       : /api/search (${tokenCount('search')} Such-Tokens)`);
   console.log(`  Worktime    : ${worktime.enabled ? `Journal → ${new URL(process.env.WORKTIME_URL).host}` : 'aus (WORKTIME_URL, WORKTIME_TOKEN)'}`);
   if (sync.journal) console.log(`  Eigener Sync: /sync/v1${sync.journal.readOnly ? ' im Schattenbetrieb, nur vergleichen' : ''} (${tokenCount('sync')} Geräte-Tokens)`);

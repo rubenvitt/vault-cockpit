@@ -249,7 +249,7 @@ test('Capture-Router: Capture-ID gilt für Aufgaben wie für Notizen', async () 
   const router = createCaptureRouter({ capture: { write: () => assert.fail('keine Notiz') }, zunder: { createTask: async (t) => (created.push(t), { id: 't1' }) }, state: createStateStore(null), logger: quiet });
   await assert.rejects(router.route({ text: '! Aufgabe', source: 'api', captureId: 'mit leerzeichen' }), (e) => e.status === 400 && /Capture-ID/.test(e.message));
   assert.equal(created.length, 0);
-  assert.equal((await router.route({ text: '! Aufgabe', source: 'api', captureId: 'funke-0123abcd' })).kind, 'task');
+  assert.equal((await router.route({ text: '! Aufgabe', source: 'api', captureId: 'kurz-0123abcd' })).kind, 'task');
 });
 
 // --- Service Worker im Sandkasten -----------------------------------------------

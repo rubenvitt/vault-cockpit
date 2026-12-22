@@ -31,7 +31,7 @@ export const SCOPE_LABELS = { search: 'Suche', capture: 'Capture', lesestapel: '
 /** Was ein Token mit diesem Recht darf, wie auf der Einstellungsseite. */
 const SCOPE_TEXT = {
   search: 'GET /api/search (ohne vertrauliche Ordner)',
-  capture: '/capture und /funke, nur neue Notizen und Zunder-Aufgaben',
+  capture: '/capture, nur neue Notizen und Zunder-Aufgaben',
   lesestapel: '/lesestapel/speichern, nur Artikel und PDFs in den Eingang',
   app: 'Geräte-Token der iOS-App: /api/…, Aktionen und alles, was Lesestapel darf',
   sync: 'Ein Gerät des eigenen Syncs: /sync/v1/…, liest und schreibt den ganzen Vault, auch vertrauliche Ordner',
@@ -307,7 +307,7 @@ export const scopesJson = () => Object.entries(SCOPE_LABELS).map(([value, label]
 /** Texte der Abschnitte außerhalb des großen Formulars, wie auf der Seite. */
 export const shortcutsIntro = (captureEnabled) =>
   `Auf dem iPhone antippen und importieren. Beim Import fragt iOS nach einem Token: „Zum Lesestapel“ braucht das Recht „Lesestapel“, die übrigen das Recht „Capture“${captureEnabled ? '' : ' (noch keiner angelegt, siehe API-Tokens)'}.`;
-const TOKENS_INTRO = 'Für Kurzbefehle, Raycast und Funke. Jeder Token hat genau ein Recht; den Klartext zeigt Laterne nur einmal direkt nach dem Anlegen.';
+const TOKENS_INTRO = 'Für Kurzbefehle und Raycast. Jeder Token hat genau ein Recht; den Klartext zeigt Laterne nur einmal direkt nach dem Anlegen.';
 const backupIntro = (status) => ({
   intro: 'Index und Vektoren baut Laterne nach einem Verlust von /data selbst neu, diese Dateien nicht. Die Sicherung enthält sie mit einer Passphrase verschlüsselt (scrypt und AES-256-GCM); ohne die Passphrase lässt sie sich nicht öffnen, auch nicht von Laterne. Einfacher ist ein Backup des Volumes auf dem Host.',
   restore: `${status.empty ? 'Laterne ist noch leer (keine Einstellungen, keine API-Tokens): Sicherung wählen, Passphrase eingeben, fertig.' : 'Ersetzt Einstellungen, API-Tokens und Merkzettel durch den Stand der Sicherung.'} Danach startet Laterne neu; weil das Sitzungs-Secret mit zurückkommt, meldet man sich anschließend neu an.`,

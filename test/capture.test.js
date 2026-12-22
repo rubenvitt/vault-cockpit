@@ -165,13 +165,13 @@ function lossyZunder({ lose = 0, down = 0 } = {}) {
 test('Nachsenden nach verlorener Zunder-Antwort legt keine zweite Aufgabe an (VCP-132, VCP-141)', async () => {
   const zunder = lossyZunder({ lose: 1 });
   const r = createCaptureRouter({ capture, zunder, state, logger: quiet });
-  await assert.rejects(r.route({ text: '!Paket abholen', source: 'funke', captureId: 'f1' }), /timeout/);
+  await assert.rejects(r.route({ text: '!Paket abholen', source: 'api', captureId: 'f1' }), /timeout/);
   assert.equal(zunder.tasks.length, 1, 'Zunder hat die Aufgabe trotzdem angelegt');
-  assert.equal(zunder.tasks[0].clientRef, 'cockpit-capture:funke:f1');
+  assert.equal(zunder.tasks[0].clientRef, 'cockpit-capture:api:f1');
 
   // Auch nach einem Neustart: Den Schlüssel kennt Zunder, nicht der Merkzettel.
   const restarted = createCaptureRouter({ capture, zunder, state: createStateStore(join(root, '.state', 'capture.json')), logger: quiet });
-  const again = await restarted.route({ text: '!Paket abholen', source: 'funke', captureId: 'f1' });
+  const again = await restarted.route({ text: '!Paket abholen', source: 'api', captureId: 'f1' });
   assert.equal(again.duplicate, true);
   assert.equal(again.id, 't1');
   assert.equal(again.ref, 'ZUN-1');
@@ -181,7 +181,7 @@ test('Nachsenden nach verlorener Zunder-Antwort legt keine zweite Aufgabe an (VC
   assert.equal(zunder.calls.create, 2, 'das Nachsenden fragt Zunder mit demselben Schlüssel');
 
   // Danach kennt der Merkzettel die Aufgabe, ohne Zunder zu fragen.
-  const third = await restarted.route({ text: '!Paket abholen', source: 'funke', captureId: 'f1' });
+  const third = await restarted.route({ text: '!Paket abholen', source: 'api', captureId: 'f1' });
   assert.equal(third.id, 't1');
   assert.equal(zunder.calls.create, 2);
 });
@@ -190,16 +190,16 @@ test('Wiederhergestellte Aufgabe meldet den Stand in Zunder, nicht den Plan vom 
   const zunder = lossyZunder({ lose: 1 });
   let at = new Date('2026-10-14T10:00:00Z');
   const r = createCaptureRouter({ capture, zunder, state, now: () => at, logger: quiet });
-  await assert.rejects(r.route({ text: '!Paket abholen morgen', source: 'funke', captureId: 'f2' }), /timeout/);
+  await assert.rejects(r.route({ text: '!Paket abholen morgen', source: 'api', captureId: 'f2' }), /timeout/);
   assert.equal(zunder.tasks[0].due, '2026-10-15');
 
   at = new Date('2026-10-15T10:00:00Z');
-  const again = await r.route({ text: '!Paket abholen morgen', source: 'funke', captureId: 'f2' });
+  const again = await r.route({ text: '!Paket abholen morgen', source: 'api', captureId: 'f2' });
   assert.equal(again.id, 't1');
   assert.equal(again.due, '2026-10-15', 'die Fälligkeit der Aufgabe in Zunder');
   assert.equal(again.dueLabel, 'heute', 'Beschriftung vom Tag des Nachsendens aus');
   assert.deepEqual(again.notes, []);
-  assert.equal(state.get('capture:funke:f2').due, '2026-10-15');
+  assert.equal(state.get('capture:api:f2').due, '2026-10-15');
 });
 
 test('Wiederhergestellte Aufgabe meldet die Stelle aus Zunder (VCP-141)', async () => {
@@ -240,7 +240,7 @@ test('Lange Capture-IDs werden für client_ref gehasht und bleiben gültig (VCP-
   assert.match(ref, /^[A-Za-z0-9_.:-]{1,128}$/);
   assert.equal(ref, clientRef(`capture:ios-kurzbefehl:${id}`), 'immer derselbe Schlüssel');
   assert.notEqual(ref, clientRef(`capture:mail:${id}`));
-  assert.equal(clientRef('capture:funke:f1'), 'cockpit-capture:funke:f1');
+  assert.equal(clientRef('capture:api:f1'), 'cockpit-capture:api:f1');
 });
 
 test('dieselbe Capture-ID legt keine zweite Notiz an, auch nach dem Ablegen (VCP-56)', async () => {
@@ -282,11 +282,6 @@ test('! ohne Text wird abgelehnt', async () => {
   await assert.rejects(router.route({ text: '!   ', source: 'api' }), /fehlt/);
 });
 
-test('Funke-Notizen werten ! nicht aus', async () => {
-  const r = await router.route({ text: '!wichtig', title: 'Notiz', source: 'funke', allowTask: false });
-  assert.equal(r.kind, 'note');
-});
-
 test('Zustand überlebt einen Neustart', () => {
   state.set('k', { id: 'x' });
   assert.deepEqual(createStateStore(join(root, '.state', 'capture.json')).get('k'), { id: 'x' });
@@ -294,12 +289,12 @@ test('Zustand überlebt einen Neustart', () => {
 
 test('Merkzettel räumt Schlüssel mit einem Anfang auf einmal ab, der Rest bleibt (VCP-143)', () => {
   const file = join(root, '.state', 'capture.json');
-  state.set('capture-pending:funke:alt', { at: '2026-11-08T10:00:00Z' });
+  state.set('capture-pending:api:alt', { at: '2026-11-08T10:00:00Z' });
   state.set('capture-pending:mail:m1', { at: '2026-11-08T10:00:00Z' });
-  state.set('capture:funke:f1', { id: 't1' });
+  state.set('capture:api:f1', { id: 't1' });
   assert.equal(state.dropPrefix('capture-pending:'), 2);
   assert.deepEqual(state.keys('capture-pending:'), []);
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { 'capture:funke:f1': { id: 't1' } }, 'auch in der Datei');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { 'capture:api:f1': { id: 't1' } }, 'auch in der Datei');
   assert.equal(state.dropPrefix('capture-pending:'), 0);
 });
 
@@ -420,7 +415,6 @@ test('/capture nimmt API-Tokens mit dem Recht Capture an, auch ohne CAPTURE_TOKE
   await withServer(
     async (call) => {
       assert.equal((await call('/capture', { method: 'GET', auth: `Bearer ${cap.token}` })).status, 200);
-      assert.equal((await call('/funke/health', { method: 'GET', auth: `Bearer ${cap.token}` })).status, 200);
       assert.equal((await call('/capture', { method: 'GET', auth: `Bearer ${search.token}` })).status, 401, 'Such-Token darf nicht anlegen');
       assert.equal((await call('/capture', { method: 'GET' })).status, 401, 'ohne CAPTURE_TOKEN gilt der alte Token nicht');
       tokens.revoke(cap.id);
@@ -492,64 +486,16 @@ test('/capture meldet Fehler verständlich', async () => {
   );
 });
 
-test('/funke spricht das Protokoll des Funke-Relays, idempotent', async () => {
-  await withServer(async (call) => {
-    assert.equal((await call('/funke/health', { method: 'GET' })).status, 200);
-    const note = JSON.stringify({ folder: '../../etc', filename: '2026-10-13 0912 Idee aus Funke', content: 'Text', createdAt: '2026-10-13T07:12:00Z' });
-    const first = await call('/funke/notes', { body: note });
-    assert.equal(first.status, 201);
-    const { path } = await first.json();
-    assert.match(path, /^inbox\/2026-10-13 \d{4} - Idee aus Funke\.md$/, 'Ordner aus der App wird ignoriert');
-    assert.equal((await call('/funke/notes', { body: note })).status, 200);
-    assert.equal(inbox().length, 1);
-    assert.match(readInbox(inbox()[0]), /source: funke/);
-  });
-});
-
-test('/funke/tasks wendet die Schnelleingabe-Syntax an, idempotent über die Funke-ID', async () => {
-  await withServer(async (call) => {
-    const task = JSON.stringify({ id: '01a1f805-eba0-77ee-a761-5ef35f30e49b', title: 'Zahnarzt anrufen\nmorgen.', description: 'Wegen Termin' });
-    const first = await call('/funke/tasks', { body: task });
-    assert.equal(first.status, 201);
-    const body = await first.json();
-    assert.equal(body.kind, 'task');
-    assert.equal(body.title, 'Zahnarzt anrufen');
-    assert.ok(body.due, 'morgen. am Ende wird zur Fälligkeit');
-    assert.equal(zunderCalls[0].title, 'Zahnarzt anrufen');
-    assert.equal(zunderCalls[0].due, body.due);
-    assert.match(zunderCalls[0].description, /^Wegen Termin\n\n_Erfasst über Funke/);
-    assert.equal((await call('/funke/tasks', { body: task })).status, 200, 'Nachsenden aus der Offline-Queue');
-    assert.equal(zunderCalls.length, 1);
-  });
-});
-
-test('/funke/tasks prüft die Eingabe und meldet fehlendes Zunder mit 503', async () => {
-  await withServer(async (call) => {
-    assert.equal((await call('/funke/tasks', { body: '{kaputt' })).status, 400);
-    assert.equal((await call('/funke/tasks', { body: JSON.stringify({ title: 'x' }) })).status, 400);
-    assert.equal((await call('/funke/tasks', { body: JSON.stringify({ id: 'a', title: '  ' }) })).status, 400);
-    assert.equal((await call('/funke/tasks', { body: JSON.stringify({ id: 'a/b', title: 'x' }) })).status, 400);
-    assert.equal((await call('/funke/tasks', { method: 'GET' })).status, 405);
-    assert.equal((await call('/funke/tasks', { body: JSON.stringify({ id: 'a', title: 'x' }), auth: null })).status, 401);
-  });
-  await withServer(
-    async (call) => {
-      assert.equal((await call('/funke/tasks', { body: JSON.stringify({ id: 'a', title: 'x' }) })).status, 503);
-    },
-    { zunder: null, zunderEnabled: false },
-  );
-});
-
-test('/funke/tasks legt bei überlappendem Nachsenden nur eine Aufgabe an', async () => {
+test('/capture legt bei überlappendem Nachsenden nur eine Aufgabe an', async () => {
   let release;
   const gate = new Promise((res) => (release = res));
   const zunder = fakeZunder();
   const slow = { async createTask(args) { await gate; return zunder.createTask(args); } };
   await withServer(
     async (call) => {
-      const task = JSON.stringify({ id: 'f1', title: 'Paket abholen' });
-      const first = call('/funke/tasks', { body: task });
-      const second = call('/funke/tasks', { body: task });
+      const task = JSON.stringify({ id: 'f1', text: '!Paket abholen' });
+      const first = call('/capture', { body: task });
+      const second = call('/capture', { body: task });
       await new Promise((res) => setTimeout(res, 50));
       release();
       const statuses = (await Promise.all([first, second])).map((r) => r.status).sort();
@@ -558,26 +504,4 @@ test('/funke/tasks legt bei überlappendem Nachsenden nur eine Aufgabe an', asyn
     },
     { zunder: slow },
   );
-});
-
-test('/funke/tasks: Nachsenden nach verlorener Zunder-Antwort ergibt keine Dublette (VCP-132)', async () => {
-  const zunder = lossyZunder({ lose: 1 });
-  await withServer(
-    async (call) => {
-      const task = JSON.stringify({ id: 'f-lost', title: 'Paket abholen' });
-      assert.equal((await call('/funke/tasks', { body: task })).status, 502);
-      const again = await call('/funke/tasks', { body: task });
-      assert.equal(again.status, 200);
-      assert.equal((await again.json()).id, 't1');
-      assert.equal(zunder.tasks.length, 1);
-    },
-    { zunder },
-  );
-});
-
-test('/funke/tasks lehnt eine Beschreibung ab, die kein Text ist', async () => {
-  await withServer(async (call) => {
-    assert.equal((await call('/funke/tasks', { body: JSON.stringify({ id: 'a', title: 'x', description: 42 }) })).status, 400);
-    assert.equal((await call('/funke/tasks', { body: JSON.stringify({ id: 'b', title: 'x', description: null }) })).status, 201);
-  });
 });
