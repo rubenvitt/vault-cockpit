@@ -13,23 +13,12 @@ import { textBlocks } from '../src/lesen/blocks.js';
 const quiet = { info() {}, warn() {}, error() {} };
 const DAY = 24 * 60 * 60 * 1000;
 
-/** Folgen ohne ElevenLabs und Claude: feste Liste, Vorlesen kostet je Text 1000 Zeichen, Gehörtes nichts. */
-function fakeEpisodes({ list = [], heard = new Set() } = {}) {
-  return {
-    availability: () => ({ vorlesen: null, podcast: 'Podcast und Report brauchen Claude', report: 'Podcast und Report brauchen Claude' }),
-    list: () => list,
-    resumable: (id) => id === 'f-fehler',
-    preview: ({ docIds }) => ({ docs: docIds, chars: docIds.filter((id) => !heard.has(id)).length * 1000 }),
-    audioPath: () => null,
-  };
-}
-
 /**
  * Cockpit mit Lesestapel im Speicher und Geräte-Token der App (Recht `app`).
  * `get` liest JSON mit dem Token, `act` schickt eine Aktion wie die App
  * (Formular, `Accept: application/json`, ohne Cookie und CSRF).
  */
-async function withApp(run, { episodes = null, embedder = () => null } = {}) {
+async function withApp(run, { embedder = () => null } = {}) {
   const clock = { t: Date.now() };
   const store = createReadingStore({ path: ':memory:', now: () => clock.t });
   const tokens = createTokenStore({ logger: quiet });
@@ -37,7 +26,7 @@ async function withApp(run, { episodes = null, embedder = () => null } = {}) {
     cockpit: { week: async () => null },
     settings: createSettingsStore({ defaults: { tz: 'Europe/Berlin' }, logger: quiet }),
     tokens,
-    reading: readingRoutes({ store, episodes, logger: quiet, capture: async () => ({ path: 'Inbox/x.md', duplicate: false }), review: { now: () => clock.t, embedder } }),
+    reading: readingRoutes({ store, logger: quiet, capture: async () => ({ path: 'Inbox/x.md', duplicate: false }), review: { now: () => clock.t, embedder } }),
     oidc: {},
     sessionSecret: 'x'.repeat(40),
     publicUrl: 'https://vault.test',
@@ -82,7 +71,7 @@ async function withApp(run, { episodes = null, embedder = () => null } = {}) {
 test('Lesen-JSON: nur mit Geräte-Token oder Sitzung, die HTML-Seiten bleiben beim Cookie', async () => {
   await withApp(async ({ raw, tokens }) => {
     const search = tokens.create('Suche', 'search').token;
-    for (const path of ['/api/lesen/eingang', '/api/lesen/stapel', '/api/lesen/doc?id=x', '/api/lesen/markiert', '/api/lesen/wiedersehen', '/api/lesen/wiedersehen.md', '/api/lesen/folgen', '/api/lesen/folgen/neu']) {
+    for (const path of ['/api/lesen/eingang', '/api/lesen/stapel', '/api/lesen/doc?id=x', '/api/lesen/markiert', '/api/lesen/wiedersehen', '/api/lesen/wiedersehen.md']) {
       assert.equal((await raw(path, { token: null })).status, 401, path);
       assert.equal((await raw(path, { token: search })).status, 401, `${path}: nur Recht „App“`);
       assert.notEqual((await raw(path)).status, 401, path);
@@ -147,7 +136,7 @@ test('Lesen-JSON Stapel: Zeitfenster mit x von y Min. und Rest, nichts passt, So
     let { body } = await get('/api/lesen/stapel?zeit=15');
     assert.deepEqual(body.items.map((d) => [d.title, d.remaining, d.started]), [['Angefangen', 5, true], ['Mittel', 8, false]]);
     assert.deepEqual(body.window, { used: 13, of: 15, more: 2, fits: true });
-    assert.deepEqual([body.zeit, body.count, body.listenZeit, body.episodeZeit, body.episodes, body.vault], [15, 4, 15, 15, false, false]);
+    assert.deepEqual([body.zeit, body.count, body.listenZeit, body.episodeZeit, body.episodes, body.vault], [15, 4, 0, 0, false, false]);
 
     ({ body } = await get('/api/lesen/stapel?zeit=5'));
     assert.deepEqual(body.window, { used: 5, of: 5, more: 3, fits: true }, 'Angefangen passt mit 5 Min. Rest');
@@ -324,47 +313,4 @@ test('Lesen-JSON Markiert und Wiedersehen: Filter, fällige Karten, Woche mit H�
     },
     { embedder },
   );
-});
-
-test('Lesen-JSON Folgen: Felder, Stand beim Sprechen, Fehler mit Fortsetzen; Neue Folge mit Zeichen je Text', async () => {
-  const now = Date.now();
-  const list = [
-    { id: 'f-spricht', kind: 'podcast', minutes: 10, title: 'Podcast: A', docs: ['d1'], status: 'spricht', chars: 9000, created_at: new Date(now - 120_000).toISOString(), updated_at: new Date(now).toISOString(), speaking_at: new Date(now - 60_000).toISOString(), speaking_from: 0, done: 1, total: 4 },
-    { id: 'f-fehler', kind: 'vorlesen', minutes: null, title: 'Vorlesen: B', docs: ['d2'], status: 'fehler', error: 'ElevenLabs: 401', chars: 1200, created_at: new Date(now - DAY).toISOString(), updated_at: new Date(now - DAY).toISOString() },
-    { id: 'f-fertig', kind: 'report', minutes: 5, title: 'Report: C', docs: ['d3'], status: 'fertig', chars: 4500, bytes: 16000 * 75, note: 'Inbox/Report.md', created_at: new Date(now - 2 * DAY).toISOString(), updated_at: new Date(now - 2 * DAY).toISOString(), finished_at: new Date(now - 2 * DAY).toISOString() },
-  ];
-  const heard = new Set();
-  await withApp(async ({ get, store }) => {
-    const one = store.addDocument({ url: 'https://a.test/1', title: 'Eins', status: 'stapel', reading_minutes: 10, content_html: '<p>Eins.</p>' }).doc;
-    const two = store.addDocument({ url: 'https://a.test/2', title: 'Zwei', status: 'stapel', reading_minutes: 12, content_html: '<p>Zwei.</p>' }).doc;
-    store.addDocument({ url: 'https://a.test/3', title: 'Zu lang', status: 'stapel', reading_minutes: 50, content_html: '<p>Drei.</p>' });
-    heard.add(two.id);
-
-    let { body } = await get('/api/lesen/folgen');
-    assert.equal(body.enabled, true);
-    const [speaking, failed, ready] = body.items;
-    assert.deepEqual([speaking.busy, speaking.progress.step, speaking.progress.percent, speaking.progress.fraction, speaking.progress.restMinutes], [true, 2, 25, 0.25, 3]);
-    assert.match(speaking.progress.label, /noch etwa 3 Min\./);
-    assert.deepEqual([failed.error, failed.resumable, failed.retry.label, failed.progress], ['ElevenLabs: 401', true, 'Fortsetzen', null]);
-    assert.deepEqual([ready.seconds, ready.bytes, ready.note, ready.kindLabel, ready.chars, ready.resumable, ready.retry], [75, 1200000, 'Inbox/Report.md', 'Report', 4500, false, null]);
-    assert.deepEqual(body.availability, { vorlesen: null, podcast: 'Podcast und Report brauchen Claude', report: 'Podcast und Report brauchen Claude' });
-    assert.deepEqual(body.kinds.map((k) => [k.kind, k.label, Boolean(k.missing)]), [['vorlesen', 'Vorlesen', false], ['podcast', 'Podcast', true], ['report', 'Report', true]]);
-
-    ({ body } = await get('/api/lesen/folgen/neu?zeit=30'));
-    assert.deepEqual(body.docs.map((d) => [d.id, d.chars]).sort(), [[one.id, 1000], [two.id, 0]].sort(), 'Gehörtes kostet nichts');
-    assert.deepEqual([body.zeit, body.chars, body.defaultKind, body.defaultLength, body.lengths, body.maxDocs, body.spokenCharsPerMinute], [30, 1000, 'vorlesen', 10, [5, 10, 20, 30], 40, 900]);
-    assert.deepEqual(body.summary, { main: 'Vorlesen · 2 Texte · etwa 1 Min.', cost: 'rund 1.000 Zeichen bei ElevenLabs' });
-    assert.deepEqual(Object.keys(body.summaries), ['vorlesen']);
-    ({ body } = await get('/api/lesen/folgen/neu?zeit=5'));
-    assert.deepEqual([body.zeit, body.docs, body.chars], [5, [], 0]);
-    ({ body } = await get('/api/lesen/folgen/neu?zeit=240'));
-    assert.deepEqual([body.zeit, body.windows], [240, [5, 15, 30, 60, 120, 240]], 'Podcast und Report verdichten, also auch längere Zeitfenster');
-  }, { episodes: fakeEpisodes({ list, heard }) });
-
-  await withApp(async ({ get }) => {
-    const { body } = await get('/api/lesen/folgen');
-    assert.deepEqual([body.enabled, body.items], [false, []]);
-    assert.equal((await get('/api/lesen/folgen/neu')).body.enabled, false);
-    assert.equal((await get('/api/lesen/stapel')).body.episodes, false);
-  });
 });

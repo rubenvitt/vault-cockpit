@@ -104,7 +104,7 @@
 // öffnet sie `a[data-palette]` (ohne JavaScript ein Link zur Suche).
 //
 // - Die Zeilen sind Links, Enter klickt die gewählte: Der Seitenwechsel nimmt so
-//   denselben Weg wie jeder Link (Ladeleiste oben, Rahmen des Players).
+//   denselben Weg wie jeder Link (Ladeleiste oben).
 // - Welche Ziele es in dieser Installation gibt, sagt `/api/palette` beim ersten
 //   Öffnen; die Antwort bleibt auf dem Gerät. Bis dahin und ohne Netz gelten die
 //   Ziele, die es immer gibt.
@@ -133,7 +133,6 @@
     { href: '/lesen/weiter', label: 'Weiter', area: 'Lesen', hint: 'Was als Nächstes dran ist', words: 'Nächstes Überblick' },
     { href: '/lesen/eingang', label: 'Eingang', area: 'Lesen', hint: 'Neues aus den Feeds sortieren', words: 'Neues Feeds sortieren Inbox' },
     { href: '/lesen/stapel', label: 'Stapel', area: 'Lesen', hint: 'Texte zum Lesen', words: 'Lesestapel Texte Artikel' },
-    { href: '/lesen/folgen', label: 'Folgen', area: 'Lesen', hint: 'Hören statt lesen', words: 'Hören Podcast Audio Episoden', optional: true },
     { href: '/lesen/ingest', label: 'Ingest', area: 'Lesen', hint: 'Entwürfe fürs Wiki abhaken', words: 'Entwürfe Wiki prüfen Claude', optional: true },
     { href: '/lesen/markiert', label: 'Markiert', area: 'Lesen', hint: 'Alle Markierungen', words: 'Markierungen Highlights Zitate' },
     { href: '/lesen/wiedersehen', label: 'Wiedersehen', area: 'Lesen', hint: 'Markierungen wiederholen', words: 'Markierungen wiederholen Karten' },
@@ -496,17 +495,7 @@
     document.body.append(dialog);
   }
 
-  /** Palette der Seite im Rahmen des Players (player.js): Die Hülle selbst ist nur Kulisse. */
-  const framed = () => {
-    try {
-      return document.querySelector('iframe.player-frame')?.contentWindow?.cockpitPalette ?? null;
-    } catch {
-      return null;
-    }
-  };
-
   function open() {
-    if (root.classList.contains('player-shell')) return framed()?.open();
     ensure();
     if (isOpen()) return;
     if (!dialog.isConnected) document.body.append(dialog);
@@ -518,7 +507,6 @@
     // Als Modal: Der Fokus bleibt in der Palette, der Rest der Seite ruht; Schließen gibt ihn zurück.
     if (dialog.showModal) dialog.showModal();
     else dialog.setAttribute('open', '');
-    if (window.parent !== window) window.focus();
     input.focus();
     window.cockpitHaptik?.('auswahl');
     ask();
@@ -532,10 +520,10 @@
     else dialog.removeAttribute('open');
   }
 
-  const toggle = () => (root.classList.contains('player-shell') ? framed()?.toggle() : isOpen() ? close() : open());
+  const toggle = () => (isOpen() ? close() : open());
 
   // In der Fangphase am `window`, vor allen anderen: ⌘K bzw. Strg+K gehört der Palette, auch wenn der Fokus in
-  // einem Feld steht oder die Seite Hülle des Players ist. Auf dem Mac bleibt Strg+K, was es in Textfeldern ist.
+  // einem Feld steht. Auf dem Mac bleibt Strg+K, was es in Textfeldern ist.
   addEventListener(
     'keydown',
     (e) => {

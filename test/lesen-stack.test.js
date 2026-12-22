@@ -68,7 +68,7 @@ test('Stapel-Seite: Zeitfenster mit Balken, Weiterlesen und Hinweis auf den Rest
   assert.match(html, /<div class="stapel-werkzeug"><nav class="chips stapel-zeit" aria-label="Zeitfenster">[^]*?<\/nav><div class="stapel-fill">/);
   assert.ok(!html.includes('stapel-sort'));
   // „Unterwegs hören“ steht im Seitenkopf neben der Überschrift.
-  assert.match(html, /<div class="page-head"><div class="stapel-kopfzeile"><h1>Stapel<\/h1><p class="stapel-kopf"><a href="\/lesen\/hoeren\?zeit=15" class="btn quiet">Unterwegs hören<\/a><\/p><\/div><\/div>/);
+  assert.match(html, /<div class="page-head"><h1>Stapel<\/h1><\/div>/);
   assert.match(html, new RegExp(`/lesen/doc\\?id=${id.Mittel}"`));
   assert.match(html, new RegExp(`/lesen/doc\\?id=${id.Kurz}"`));
   assert.ok(!html.includes(id.Extra) && !html.includes(id.Lang));
@@ -101,7 +101,7 @@ test('Stapel-Seite: ohne Zeitfenster alle Texte, Sortierung umschaltbar, falsche
   assert.match(await page(createReadingStore({ path: ':memory:' }), '?zeit=15'), /Auf dem Stapel liegt nichts/);
 });
 
-test('Stapel-Seite: nach Gruppe gefiltert, Zeitfenster- und Sortier-Chips tragen `gruppe`, Hören nicht', async () => {
+test('Stapel-Seite: nach Gruppe gefiltert, Zeitfenster- und Sortier-Chips tragen `gruppe`', async () => {
   const { store } = stackStore([['Gespeichert', 5]]);
   const tech = store.addGroup({ name: 'Tech' }).group;
   const feed = store.addFeed({ url: 'https://a.test/feed', title: 'A', group_id: tech.id }).feed;
@@ -114,7 +114,6 @@ test('Stapel-Seite: nach Gruppe gefiltert, Zeitfenster- und Sortier-Chips tragen
   assert.match(html, new RegExp(`<a href="/lesen/stapel\\?${g}" class="chip" aria-current="true">Alle</a><a href="/lesen/stapel\\?zeit=5`));
   assert.match(html, new RegExp(`<a href="/lesen/stapel\\?zeit=15&amp;${g}" class="chip">15 Min\\.</a>`));
   assert.match(html, new RegExp(`<a href="/lesen/stapel\\?sort=kurz&amp;${g}" class="chip">Kürzeste</a>`));
-  assert.match(html, /href="\/lesen\/hoeren\?zeit=15"/);
   assert.deepEqual(titles(await page(store, '?gruppe=ohne')), ['Gespeichert']);
   assert.deepEqual(titles(await page(store, '?gruppe=quatsch&sort=neu')), ['Aus Tech', 'Gespeichert']);
 
@@ -129,12 +128,11 @@ test('Stapel-Seite: Abzeichen und Menü „⋯“ rechts in der Zeile, „Im Vau
   const { store, ids: id } = stackStore([['Mit Entwurf', 5], ['Ohne', 7]]);
   const ctx = { url: new URL('https://vault.test/lesen/stapel'), user: 'ruben', tz: 'Europe/Berlin', write: { csrf: 'c', back: '/lesen/stapel' }, flash: null };
   const ingest = { statusFor: () => new Map([[id['Mit Entwurf'], 'bereit']]), available: () => ({ ok: false }) };
-  const { html } = await stackRoutes({ store, vault: true, folgen: true, ingest }).pages['/lesen/stapel'](ctx);
+  const { html } = await stackRoutes({ store, vault: true, ingest }).pages['/lesen/stapel'](ctx);
   assert.ok(!/style=|<script>/.test(html), 'keine Inline-Styles oder -Skripte');
   // Erst das Abzeichen, dann das Menü; das Formular geht auch ohne JavaScript (<details>).
   assert.match(html, new RegExp(`<div class="lesen-item-acts"><a href="/lesen/ingest/doc\\?id=${id['Mit Entwurf']}" class="ingest-badge is-ready"[^>]*>Ingest bereit<span class="sr-only">: Mit Entwurf</span></a><details class="menu stapel-mehr"><summary class="menu-button" aria-label="Mehr zu: Mit Entwurf"`));
   assert.match(html, /<div class="lesen-item-acts"><details class="menu stapel-mehr">[^]*?<form method="post" action="\/aktion\/lesen\/ablegen" class="act lesen-ablegen">[^]*?<button type="submit" class="btn">Im Vault ablegen<span class="sr-only">: Ohne<\/span><\/button><\/form>/, 'ohne Entwurf und ohne Claude: nur das Menü');
-  assert.match(html, /<p class="stapel-kopf"><a href="\/lesen\/hoeren\?zeit=15" class="btn quiet">Unterwegs hören<\/a> <a href="\/lesen\/folgen\/neu\?zeit=30" class="btn quiet">Folge erzeugen<\/a><\/p>/);
   // Ohne Vault und ohne Ingest bleibt die Zeile bei Titel und Meta.
   assert.ok(!(await page(store)).includes('lesen-item-acts'));
 });

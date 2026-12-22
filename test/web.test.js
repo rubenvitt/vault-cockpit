@@ -319,22 +319,9 @@ test('Login: kein offener Redirect über next', async () => {
   }
 });
 
-test('Login aus dem Rahmen des Players: Link zur Anmeldung im ganzen Fenster statt Pocket ID im Rahmen', async () => {
+test('CSP: Seiten lassen sich nirgends einrahmen', async () => {
   await withServer(async ({ call }) => {
-    const res = await call('/login?next=%2Flesen%2Fstapel', { headers: { 'sec-fetch-dest': 'iframe' } });
-    assert.equal(res.status, 200);
-    assert.equal(res.headers.get('location'), null, 'keine Weiterleitung zu Pocket ID');
-    assert.match(await res.text(), /<a href="\/login\?next=%2Flesen%2Fstapel" class="btn primary" target="_top">Anmelden<\/a>/);
-    assert.equal((await call('/login?next=%2F%2Fevil.test', { headers: { 'sec-fetch-dest': 'iframe' } }).then((r) => r.text())).match(/href="([^"]+)" class="btn primary"/)[1], '/login?next=%2F');
-    assert.equal((await call('/login')).status, 303, 'sonst wie bisher zu Pocket ID');
-  });
-});
-
-test('CSP: Seiten lassen sich nur von Laterne selbst einrahmen (Player beim Seitenwechsel)', async () => {
-  await withServer(async ({ call }) => {
-    const csp = (await call('/login', { headers: { 'sec-fetch-dest': 'iframe' } })).headers.get('content-security-policy');
-    assert.match(csp, /frame-src 'self'/);
-    assert.match(csp, /frame-ancestors 'self'/);
+    assert.match((await call('/login?app=1')).headers.get('content-security-policy'), /frame-ancestors 'none'/);
   });
 });
 
@@ -667,17 +654,15 @@ test('Einstellungen: Brücke, Mail und Embeddings speichern, Mail-Token bleibt v
     await call('/einstellungen', { method: 'POST', form: { ...form, 'mail.token': '', 'mail.clear': '1' } });
     assert.equal(settings.stored().mail.token, null);
 
-    // Vorlesen: Key bleibt verborgen und beim leeren Feld erhalten.
-    assert.match(again, /name="tts\.provider"/);
-    await call('/einstellungen', { method: 'POST', form: { ...form, 'tts.provider': 'elevenlabs', 'tts.key': 'sk-geheim-7', 'tts.voice': '', 'tts.model': 'eleven_flash_v2_5' } });
-    assert.deepEqual([settings.get().tts.key, settings.get().tts.model], ['sk-geheim-7', 'eleven_flash_v2_5']);
-    const tts = await (await call('/einstellungen')).text();
-    assert.ok(!tts.includes('sk-geheim-7'));
-    assert.match(tts, /<option value="elevenlabs" selected>/);
-    await call('/einstellungen', { method: 'POST', form: { ...form, 'tts.provider': 'elevenlabs', 'tts.key': '' } });
-    assert.equal(settings.stored().tts.key, 'sk-geheim-7');
-    await call('/einstellungen', { method: 'POST', form: { ...form, 'tts.provider': 'elevenlabs', 'tts.clear': '1' } });
-    assert.equal(settings.get().tts, null);
+    // Vorlesen und Folgen: kein Feld mehr, Gespeichertes übersteht das Speichern und verlässt den Server nicht.
+    const old = { tts: { provider: 'elevenlabs', key: 'sk-geheim-7', voice: 'Abc123', model: null }, episodes: { host: 'Def456', guest: null, model: 'opus', language: 'en' } };
+    settings.save({ ...settings.stored(), ...old });
+    const after = await (await call('/einstellungen')).text();
+    assert.ok(!/name="tts\.|name="episodes\.(?!model)|sk-geheim-7/.test(after));
+    assert.match(after, /name="episodes\.model" value="opus"/);
+    await call('/einstellungen', { method: 'POST', form: { ...form, 'episodes.model': 'haiku' } });
+    assert.deepEqual([settings.stored().tts, settings.stored().episodes], [old.tts, { ...old.episodes, model: 'haiku' }]);
+    assert.deepEqual(settings.get().episodes, { model: 'haiku' });
 
     // Capture-Token anlegen.
     const created = await call('/einstellungen/tokens', { method: 'POST', form: { name: 'iPhone', scope: 'capture', csrf } });

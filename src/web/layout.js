@@ -22,9 +22,8 @@ export const THEME = { light: '#f7f5f1', dark: '#141311' };
 
 /**
  * `script` lädt `/static/cockpit.js`, `scripts` weitere eigene Dateien (z. B. den Graphen).
- * `/static/ui.js` (Rückmeldung beim Tippen) und `/static/player.js` (Player, der beim
- * Seitenwechsel weiterläuft) stehen an jeder Seite vorn, `/static/offline.js`
- * (Service Worker, Offline-Puffer) hinten.
+ * `/static/ui.js` (Rückmeldung beim Tippen) steht an jeder Seite vorn,
+ * `/static/offline.js` (Service Worker, Offline-Puffer) hinten.
  */
 export function head(title, { script = false, scripts = [] } = {}) {
   return `<head>
@@ -43,7 +42,6 @@ export function head(title, { script = false, scripts = [] } = {}) {
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="${esc(assets.css)}">
 <script src="${esc(assets.ui)}" defer></script>
-<script src="${esc(assets.player)}" defer></script>
 ${script ? `<script src="${esc(assets.js)}" defer></script>` : ''}
 ${scripts.map((src) => `<script src="${esc(src)}" defer></script>`).join('\n')}
 <script src="${esc(assets.offline)}" defer></script>

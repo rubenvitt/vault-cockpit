@@ -1,8 +1,6 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { ELEVENLABS_VOICE, ELEVENLABS_MODEL, ELEVENLABS_GUEST_VOICE } from '../lesen/tts.js';
-import { EPISODE_LANGUAGES, DEFAULT_EPISODE_LANGUAGE } from '../lesen/languages.js';
 import { JEV_DEFAULT_MODEL, JEV_ALIASES } from '../lesen/jev.js';
 
 /**
@@ -12,8 +10,7 @@ import { JEV_DEFAULT_MODEL, JEV_ALIASES } from '../lesen/jev.js';
  *
  * Leere Felder bedeuten „Standard“: Sie fallen auf die Umgebungsvariablen
  * zurück, mit denen ältere Deployments eingerichtet wurden (`COCKPIT_TZ`,
- * `OBSIDIAN_VAULT_NAME`, `CAPTURE_FOLDER`, `ZUNDER_*`, `MAIL_*`, `EMBED_*`,
- * `TTS_PROVIDER`, `ELEVENLABS_*`),
+ * `OBSIDIAN_VAULT_NAME`, `CAPTURE_FOLDER`, `ZUNDER_*`, `MAIL_*`, `EMBED_*`),
  * sonst auf feste Standardwerte. Im Deployment muss dafür nichts stehen.
  * Alles hier wirkt ohne Neustart: Wochenansicht, `!`-Capture, Brücke, Mail,
  * Embeddings und Graph lesen den Stand bei jedem Aufruf bzw. bauen sich nach
@@ -34,8 +31,6 @@ export class SettingsError extends Error {
 
 export const MAX_CALENDARS = 20;
 const KINDS = ['ical', 'caldav'];
-/** Wer bei „Unterwegs hören“ vorliest: das Gerät oder ElevenLabs über den Server. */
-export const TTS_PROVIDERS = ['geraet', 'elevenlabs'];
 /** Wer den Vault-Ordner abgleicht (src/sync/): Obsidian Headless im Sidecar, der eigene Sync (VCP-13) oder keiner. */
 export const SYNC_ADAPTERS = ['obsidian-headless', 'cockpit', 'none'];
 
@@ -53,8 +48,7 @@ const EMPTY = {
   sync: { adapter: null, shadow: null },
   mail: { token: null, senders: [], mailbox: null, doneMailbox: null, pollMinutes: null },
   embed: { url: null, model: null },
-  tts: { provider: null, key: null, voice: null, model: null },
-  episodes: { host: null, guest: null, model: null, language: null },
+  episodes: { model: null },
   ingest: { nightly: null, hour: null, model: null, limit: null, agent: null },
   traum: { nightly: null, hour: null, model: null, quota: null, maxPages: null, conflicts: null },
   sheet: { enabled: null, planHour: null, reviewHour: null, model: null, notesFolder: null, lichtungUrl: null, lichtungToken: null, flameCalendar: null },
@@ -140,7 +134,6 @@ export function reorderAreas(items, move = null, previous = []) {
 
 const SENDER = /^(?:[^@\s]+@|@)[^@\s]+\.[^@\s]+$/;
 const TAG = /^[\p{L}\p{N}_/-]{1,50}$/u;
-const VOICE_ID = /^[A-Za-z0-9]{1,64}$/;
 const MODEL_ID = /^[\w.-]{1,64}$/;
 
 function validZone(tz) {
@@ -227,26 +220,11 @@ export function validateSettings(input) {
 
   const embed = { url: httpUrl(input.embed?.url, 'Embedding-Server', { field: 'embed.url' }), model: text(input.embed?.model, 100, 'Embedding-Modell', 'embed.model') };
 
-  // `null` = Standard: ElevenLabs, sobald ein Key da ist, sonst das Gerät.
-  const provider = input.tts?.provider ?? null;
-  if (provider !== null && !TTS_PROVIDERS.includes(provider)) throw new SettingsError(`Unbekannter Anbieter fürs Vorlesen „${provider}“`, 'tts.provider');
-  const voice = text(input.tts?.voice, 64, 'Stimme', 'tts.voice');
-  if (voice && !VOICE_ID.test(voice)) throw new SettingsError('Stimme: die Voice-ID aus ElevenLabs (nur Buchstaben und Ziffern)', 'tts.voice');
-  const ttsModel = text(input.tts?.model, 64, 'Sprachmodell', 'tts.model');
-  if (ttsModel && !MODEL_ID.test(ttsModel)) throw new SettingsError('Sprachmodell: die Model-ID aus ElevenLabs, z. B. eleven_multilingual_v2', 'tts.model');
-  const tts = { provider, key: text(input.tts?.key, 200, 'ElevenLabs-API-Key', 'tts.key'), voice, model: ttsModel };
-
-  // Folgen: Stimmen im Podcast, Claude-Modell (Alias wie sonnet oder ein voller Name) und Sprache (`null` = Deutsch).
-  const voiceOf = (v, what, field) => {
-    const s = text(v, 64, what, field);
-    if (s && !VOICE_ID.test(s)) throw new SettingsError(`${what}: die Voice-ID aus ElevenLabs (nur Buchstaben und Ziffern)`, field);
-    return s;
-  };
+  // `episodes.model` ist das Claude-Modell für Fragen (Alias wie sonnet oder ein voller Name). Der Rest von
+  // `episodes` und `tts` stammt aus Vorlesen und Folgen: ungenutzt und ungeprüft, bleibt aber gespeichert.
   const claudeModel = text(input.episodes?.model, 64, 'Claude-Modell', 'episodes.model');
   if (claudeModel && !MODEL_ID.test(claudeModel)) throw new SettingsError('Claude-Modell: ein Alias wie sonnet oder opus oder ein voller Modellname', 'episodes.model');
-  const language = text(input.episodes?.language, 8, 'Sprache', 'episodes.language');
-  if (language && !EPISODE_LANGUAGES[language]) throw new SettingsError(`Sprache: ${Object.values(EPISODE_LANGUAGES).join(', ')}`, 'episodes.language');
-  const episodes = { host: voiceOf(input.episodes?.host, 'Moderation', 'episodes.host'), guest: voiceOf(input.episodes?.guest, 'Gast', 'episodes.guest'), model: claudeModel, language };
+  const episodes = { ...input.episodes, model: claudeModel };
 
   // Ingest ins Wiki (src/lesen/ingest.js): Nachtlauf, Stunde, Claude-Modell, Höchstzahl je Nacht,
   // Einpflanzen nach dem Übernehmen (src/lesen/einpflanzen.js); `null` = Standard.
@@ -334,7 +312,7 @@ export function validateSettings(input) {
     .filter((name) => name && !seenAreas.has(areaKey(name)) && seenAreas.add(areaKey(name)))
     .slice(0, 100);
 
-  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow }, mail, embed, tts, episodes, ingest, traum, sheet, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
+  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow }, mail, embed, ...(input.tts ? { tts: input.tts } : {}), episodes, ingest, traum, sheet, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
 }
 
 const days = (v, what, field) => {
@@ -396,13 +374,7 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
     mailPollMinutes: 5,
     embedUrl: null,
     embedModel: 'bge-m3',
-    ttsProvider: null,
-    elevenlabsKey: null,
-    elevenlabsVoice: ELEVENLABS_VOICE,
-    elevenlabsModel: ELEVENLABS_MODEL,
-    episodeGuestVoice: ELEVENLABS_GUEST_VOICE,
     episodeModel: 'sonnet',
-    episodeLanguage: DEFAULT_EPISODE_LANGUAGE,
     ingestNightly: true,
     ingestHour: 3,
     ingestModel: 'sonnet',
@@ -438,9 +410,6 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
       const mailToken = stored.mail.token ?? d.mailToken;
       const senders = stored.mail.senders.length ? stored.mail.senders : d.mailSenders;
       const embedUrl = stored.embed.url ?? d.embedUrl;
-      const tts = stored.tts ?? EMPTY.tts;
-      const ttsKey = tts.key ?? d.elevenlabsKey;
-      const ttsProvider = tts.provider ?? d.ttsProvider ?? (ttsKey ? 'elevenlabs' : 'geraet');
       return {
         tz: stored.tz ?? d.tz,
         vaultName: stored.vaultName ?? d.vaultName,
@@ -464,18 +433,8 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
               }
             : null,
         embed: embedUrl ? { url: embedUrl, model: stored.embed.model ?? d.embedModel, source: stored.embed.url ? 'einstellungen' : 'umgebung' } : null,
-        // Stimme vom Server nur mit Key; sonst liest das Gerät vor.
-        tts:
-          ttsProvider === 'elevenlabs' && ttsKey
-            ? { provider: 'elevenlabs', key: ttsKey, voice: tts.voice ?? d.elevenlabsVoice, model: tts.model ?? d.elevenlabsModel, source: tts.key ? 'einstellungen' : 'umgebung' }
-            : null,
-        // Moderation spricht mit der Stimme vom Vorlesen, solange keine eigene gewählt ist.
-        episodes: {
-          host: stored.episodes?.host ?? tts.voice ?? d.elevenlabsVoice,
-          guest: stored.episodes?.guest ?? d.episodeGuestVoice,
-          model: stored.episodes?.model ?? d.episodeModel,
-          language: stored.episodes?.language ?? d.episodeLanguage,
-        },
+        // Claude-Modell für Fragen; die übrigen Felder von früher liest nichts mehr.
+        episodes: { model: stored.episodes?.model ?? d.episodeModel },
         // Ingest ins Wiki: Entwürfe nachts um `hour` (Zeitzone oben), höchstens `limit` Dokumente;
         // `agent`: nach dem Übernehmen einpflanzen.
         ingest: {

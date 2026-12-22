@@ -98,7 +98,7 @@ const shape = (groups) => Array.from(groups, (g) => `${g.label}${g.status ? ` ($
 
 const CAPTURE = '<form class="capture"><textarea name="text"></textarea></form>';
 const ALWAYS = ['/', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/graph', '/wissen', '/einstellungen'];
-const OPTIONAL = ['/planen', '/lesen/folgen', '/lesen/ingest', '/fragen', '/dokumente', '/traeume', '/zustand'];
+const OPTIONAL = ['/planen', '/lesen/ingest', '/fragen', '/dokumente', '/traeume', '/zustand'];
 
 test('Palette: Umlaute sind egal, „ue“ zählt wie „ü“ und wie „u“', () => {
   const { fold, rank } = load().palette;
@@ -124,12 +124,11 @@ test('Palette: Wortanfang zählt mehr als Wortmitte, der Name mehr als Bereich u
   assert.deepEqual(names(rank('woche')), ['Woche', 'Planen', 'Rückblick']);
   assert.deepEqual(names(rank('wo')).slice(0, 3), ['Woche', 'Planen', 'Rückblick']);
   // Bereich: alle Seiten unter „Lesen“ in der Reihenfolge der Liste, „Weiter“ zuerst.
-  assert.deepEqual(names(rank('lesen')).slice(0, 8), ['Weiter', 'Eingang', 'Stapel', 'Folgen', 'Ingest', 'Markiert', 'Wiedersehen', 'Feeds']);
+  assert.deepEqual(names(rank('lesen')).slice(0, 7), ['Weiter', 'Eingang', 'Stapel', 'Ingest', 'Markiert', 'Wiedersehen', 'Feeds']);
   // Name vor Hinweis: „Feeds“ vor dem Eingang, dessen Hinweis die Feeds nennt.
   assert.deepEqual(names(rank('feeds')), ['Feeds', 'Eingang']);
   // Suchwörter: wonach man sucht, wenn man den Namen nicht kennt. Der Hinweis daneben ist nur Anzeige.
   assert.deepEqual(names(rank('di')), ['Zustand']);
-  assert.deepEqual(names(rank('podcast')), ['Folgen']);
   assert.deepEqual(names(rank('synth')), ['Wissen']);
   assert.deepEqual(names(rank('claude')), ['Ingest', 'Fragen']);
   assert.deepEqual(names(rank('vertrag')), ['Dokumente']);
@@ -138,7 +137,7 @@ test('Palette: Wortanfang zählt mehr als Wortmitte, der Name mehr als Bereich u
   assert.deepEqual(names(rank('lesen woche')), []);
   assert.deepEqual(names(rank('xyz')), []);
   // Ohne Eingabe (oder nur Zeichen ohne Buchstaben) die ganze Liste in ihrer Reihenfolge.
-  assert.equal(rank('').length, 18);
+  assert.equal(rank('').length, 17);
   assert.equal(names(rank('  '))[0], 'Woche');
 });
 
@@ -408,7 +407,7 @@ test('/api/palette: nur angemeldet; nennt die Ziele, die es gibt, in der Reihenf
   const all = hrefs(palette.targets);
 
   // Volle Ausstattung: genau die Ziele, die das Script kennt (Namen und Suchwörter stehen nur dort).
-  const full = server({ actions: {}, notes: {}, plan: {}, health: { failing: () => [] }, reading: { pages: pageOf(['/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/folgen', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/fragen']), actions: {} }, documents: { pages: pageOf(['/dokumente']), actions: {}, api: { matches: () => false } }, traum: { pages: pageOf(['/traeume']), actions: {}, prefix: '/traeume/' } });
+  const full = server({ actions: {}, notes: {}, plan: {}, health: { failing: () => [] }, reading: { pages: pageOf(['/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/fragen']), actions: {} }, documents: { pages: pageOf(['/dokumente']), actions: {}, api: { matches: () => false } }, traum: { pages: pageOf(['/traeume']), actions: {}, prefix: '/traeume/' } });
   const res = await full('/api/palette');
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { ok: true, urls: all, capture: true });
@@ -416,7 +415,7 @@ test('/api/palette: nur angemeldet; nennt die Ziele, die es gibt, in der Reihenf
   assert.equal((await full('/api/palette', { anon: true })).status, 401);
   assert.deepEqual(hrefs(palette.available(res.body.urls)), all);
 
-  // Lesen ohne Folgen, Ingest und Fragen, kein Zunder zum Planen, kein Zustand: Diese Ziele fehlen.
+  // Lesen ohne Ingest und Fragen, kein Zunder zum Planen, kein Zustand: Diese Ziele fehlen.
   const plain = server({ notes: {}, reading: { pages: pageOf(['/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds']), actions: {} } });
   const some = (await plain('/api/palette')).body;
   assert.deepEqual(some, { ok: true, urls: ALWAYS, capture: false });

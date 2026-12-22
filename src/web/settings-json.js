@@ -2,7 +2,6 @@ import { DEFAULT_HIDDEN_EVENTS, MAX_CALENDARS, SettingsError } from '../cockpit/
 import { MIN_PASSPHRASE } from '../cockpit/backup.js';
 import { maskSecrets } from '../health/mask.js';
 import { calendarChoice } from '../sheet/lichtung.js';
-import { EPISODE_LANGUAGES, DEFAULT_EPISODE_LANGUAGE } from '../lesen/languages.js';
 
 /**
  * Einstellungen als JSON für die native App (`/api/einstellungen…`, src/web/http.js):
@@ -40,6 +39,7 @@ const SCOPE_TEXT = {
 };
 const SET = 'gesetzt (leer lassen = unverändert)';
 /** Was unter „Eingang vorsortieren“ steht (VCP-136). */
+export const FRAGEN_INTRO = 'Claude antwortet unter Suche → Fragen über die Claude Code CLI mit deinem Abo; den Token aus claude setup-token bekommt das Deployment als CLAUDE_CODE_OAUTH_TOKEN.';
 export const JEV_INTRO = 'Jev (TypeSafe AI) schlägt für neue Feed-Einträge im Eingang vor: jetzt lesen, Stapel, weg oder unklar, und sortiert danach. Es entscheidet nichts, die Knöpfe bleiben bei dir; was du wählst, misst die Folgequote unter Zustand. Die Vorschläge richten sich nach deinen letzten Entscheidungen. An Jev gehen nur Titel, Quelle und Auszug öffentlicher Feed-Einträge, die Titel zuletzt behaltener Texte und die Titel früher entschiedener Einträge samt Wahl, auch der verworfenen, nie Notizen. Kostet Bruchteile eines Cents je Eintrag.';
 
 /** Adresse ohne Pfad und Abfrage: iCal-Adressen enthalten oft ein Geheimnis. */
@@ -75,10 +75,6 @@ export function sectionStates({ stored, defaults: d, checks = {} }) {
       ? ['Token aus der Umgebung', 'ok']
       : ['nicht eingerichtet', 'off'];
   const embed = stored.embed.url ? ['eigener Server', 'ok'] : d.embedUrl ? [`aus der Umgebung (${d.embedUrl})`, 'ok'] : ['aus, nur Volltextsuche', 'off'];
-  const tts = stored.tts ?? { provider: null, key: null };
-  const ttsKey = tts.key ?? d.elevenlabsKey;
-  const ttsChoice = tts.provider ?? d.ttsProvider ?? (ttsKey ? 'elevenlabs' : 'geraet');
-  const voice = ttsChoice !== 'elevenlabs' ? ['Gerätestimme', 'off'] : !ttsKey ? ['ElevenLabs, es fehlt der API-Key', 'warn'] : [tts.key ? 'ElevenLabs' : 'ElevenLabs, Key aus der Umgebung', 'ok'];
   const bridge = (stored.bridge.enabled ?? d.bridgeEnabled) ? ['an', 'ok'] : ['aus', 'off'];
   const flameNote = (stored.flameNote?.enabled ?? d.flameNoteEnabled ?? true) ? ['an', 'ok'] : ['aus', 'off'];
   const syncNow = stored.sync?.adapter ?? d.syncAdapter ?? 'obsidian-headless';
@@ -87,7 +83,7 @@ export function sectionStates({ stored, defaults: d, checks = {} }) {
   const problems = stored.calendars.filter((c) => checks[c.id] && !checks[c.id].ok).length;
   const kalender = !stored.calendars.length ? ['keine', 'off'] : problems ? [`${problems} von ${stored.calendars.length} nicht erreichbar`, 'warn'] : [`${stored.calendars.length} verbunden`, 'ok'];
   const lesestapel = stored.jev?.key ? ['vorsortiert mit Jev', 'ok'] : null;
-  return { kalender, zunder, bruecke: bridge, 'feuer-notiz': flameNote, mail, lesestapel, embeddings: embed, vorlesen: voice, sync, anzeige: null, anmeldung: null };
+  return { kalender, zunder, bruecke: bridge, 'feuer-notiz': flameNote, mail, lesestapel, embeddings: embed, sync, anzeige: null, anmeldung: null };
 }
 
 /** Abschnitte der Seite in ihrer Reihenfolge; Tokens, Kurzbefehle und Sicherung nur, wenn es sie gibt. */
@@ -100,7 +96,6 @@ export function sectionNav({ tokens = false, shortcuts = false, backup = false }
     ['mail', 'Mail'],
     ['lesestapel', 'Lesestapel'],
     ['embeddings', 'Embeddings'],
-    ['vorlesen', 'Vorlesen'],
     ['sync', 'Sync'],
     ['anzeige', 'Anzeige'],
     ['anmeldung', 'Anmeldung'],
@@ -136,16 +131,8 @@ const onOff = (stdOn) => [
   { value: 'an', label: 'an' },
   { value: 'aus', label: 'aus' },
 ];
-/** Sprache der Folgen: Standard (Deutsch) und die übrigen. */
-export const languageOptions = (d) => [
-  { value: '', label: `Standard (${EPISODE_LANGUAGES[d.episodeLanguage] ?? EPISODE_LANGUAGES[DEFAULT_EPISODE_LANGUAGE]})` },
-  ...Object.entries(EPISODE_LANGUAGES).map(([value, label]) => ({ value, label })),
-];
-
 /** Felder und Einleitung je Abschnitt des großen Formulars. */
 function formSections(stored, d, flameCalendars) {
-  const tts = stored.tts ?? { provider: null, key: null, voice: null, model: null };
-  const ttsDefault = (d.ttsProvider ?? (d.elevenlabsKey ? 'elevenlabs' : 'geraet')) === 'elevenlabs' ? 'ElevenLabs' : 'Gerät';
   const s = stored.session ?? {};
   return {
     kalender: {
@@ -194,6 +181,7 @@ function formSections(stored, d, flameCalendars) {
       fields: [
         field('readingNotes.folder', 'Ordner im Vault', { value: stored.readingNotes?.folder, placeholder: d.readingNotesFolder ?? '30-ressourcen/lesestapel' }),
         field('readingNotes.trashDays', 'Verworfenes löschen nach Tagen', { kind: 'number', hint: '0 = nie, Gelesenes bleibt', value: stored.readingNotes?.trashDays, placeholder: d.readingTrashDays ?? 30 }),
+        { ...field('episodes.model', 'Claude-Modell', { hint: 'sonnet schont das Abo', value: stored.episodes?.model, placeholder: d.episodeModel ?? 'sonnet' }), group: 'Fragen' },
         ...[
           field('ingest.nightly', 'Nachts entwerfen', { kind: 'select', value: choice(stored.ingest?.nightly ?? null), options: onOff(d.ingestNightly ?? true) }),
           field('ingest.hour', 'Uhrzeit', { kind: 'number', hint: 'volle Stunde, 0–23', value: stored.ingest?.hour, placeholder: d.ingestHour ?? 3 }),
@@ -225,8 +213,9 @@ function formSections(stored, d, flameCalendars) {
         ].map((f) => ({ ...f, group: 'Eingang vorsortieren' })),
       ],
       groups: {
-        'Ingest ins Wiki': 'Claude entwirft für Texte auf dem Stapel einen Ingest ins Mycel-Wiki; ins Wiki kommt erst, was du unter Lesen → Ingest abhakst. Braucht CLAUDE_CODE_OAUTH_TOKEN wie die Folgen.',
-        Traum: 'Nachts konsolidiert Claude das Journal ins Wiki, sichert jede Änderung und legt einen Bericht unter _System/traeume ab. Braucht CLAUDE_CODE_OAUTH_TOKEN wie die Folgen.',
+        Fragen: FRAGEN_INTRO,
+        'Ingest ins Wiki': 'Claude entwirft für Texte auf dem Stapel einen Ingest ins Mycel-Wiki; ins Wiki kommt erst, was du unter Lesen → Ingest abhakst. Braucht CLAUDE_CODE_OAUTH_TOKEN.',
+        Traum: 'Nachts konsolidiert Claude das Journal ins Wiki, sichert jede Änderung und legt einen Bericht unter _System/traeume ab. Braucht CLAUDE_CODE_OAUTH_TOKEN.',
         'Eingang vorsortieren': JEV_INTRO,
       },
     },
@@ -236,26 +225,6 @@ function formSections(stored, d, flameCalendars) {
         field('embed.url', 'Adresse', { value: stored.embed.url, placeholder: d.embedUrl ?? 'http://ollama:11434' }),
         field('embed.model', 'Modell', { value: stored.embed.model, placeholder: d.embedModel }),
       ],
-    },
-    vorlesen: {
-      intro: 'Wer bei „Unterwegs hören“ vorliest, im Browser und in der iOS-App. Mit ElevenLabs holt der Server jeden Satz als Audio, der Key bleibt auf dem Server. Jeder Satz kostet Zeichen-Kontingent; schon Gehörtes liegt im Cache und kostet nichts mehr. Fällt ElevenLabs aus, liest das Gerät weiter.',
-      fields: [
-        field('tts.provider', 'Anbieter', { kind: 'select', value: tts.provider, options: [{ value: '', label: `Standard (${ttsDefault})` }, { value: 'geraet', label: 'Gerät' }, { value: 'elevenlabs', label: 'ElevenLabs' }] }),
-        field('tts.key', 'ElevenLabs-API-Key', { kind: 'secret', hint: 'nur Text to Speech', placeholder: tts.key ? SET : d.elevenlabsKey ? 'aus der Umgebung' : '', set: tts.key, clear: tts.key ? 'tts.clear' : null, clearLabel: 'eigenen Key löschen' }),
-        ...[
-          field('tts.voice', 'Stimme', { hint: 'Voice-ID', value: tts.voice, placeholder: d.elevenlabsVoice }),
-          field('tts.model', 'Modell', { hint: 'eleven_flash_v2_5 kostet die Hälfte', value: tts.model, placeholder: d.elevenlabsModel }),
-        ].map((f) => ({ ...f, group: 'Stimme und Modell', collapsed: true })),
-        ...[
-          field('episodes.host', 'Moderation', { hint: 'Voice-ID', value: stored.episodes?.host, placeholder: tts.voice ?? d.elevenlabsVoice }),
-          field('episodes.guest', 'Gast', { hint: 'Voice-ID', value: stored.episodes?.guest, placeholder: d.episodeGuestVoice }),
-          field('episodes.model', 'Claude-Modell', { hint: 'sonnet schont das Abo', value: stored.episodes?.model, placeholder: d.episodeModel ?? 'sonnet' }),
-          field('episodes.language', 'Sprache', { kind: 'select', hint: 'Podcast und Report', value: stored.episodes?.language, options: languageOptions(d) }),
-        ].map((f) => ({ ...f, group: 'Folgen' })),
-      ],
-      groups: {
-        Folgen: 'Podcast und Report aus dem Stapel (Lesen → Folgen). Claude schreibt sie über die Claude Code CLI mit deinem Abo; den Token aus claude setup-token bekommt das Deployment als CLAUDE_CODE_OAUTH_TOKEN. Ohne eigene Stimme moderiert die Stimme vom Vorlesen.',
-      },
     },
     anzeige: {
       intro: null,
@@ -369,8 +338,7 @@ const FIELDS = new Set([
   'bridge.enabled', 'bridge.tag', 'flameNote.enabled', 'readingNotes.folder', 'readingNotes.trashDays', 'sync.adapter', 'sync.shadow',
   'mail.token', 'mail.clear', 'mail.senders', 'mail.mailbox', 'mail.doneMailbox', 'mail.pollMinutes',
   'embed.url', 'embed.model',
-  'tts.provider', 'tts.key', 'tts.clear', 'tts.voice', 'tts.model',
-  'episodes.host', 'episodes.guest', 'episodes.model', 'episodes.language',
+  'episodes.model',
   'ingest.nightly', 'ingest.hour', 'ingest.model', 'ingest.limit', 'ingest.agent',
   'traum.nightly', 'traum.hour', 'traum.model', 'traum.quota', 'traum.maxPages', 'traum.conflicts',
   'sheet.enabled', 'sheet.planHour', 'sheet.reviewHour', 'sheet.model', 'sheet.notesFolder', 'sheet.lichtungUrl', 'sheet.lichtungToken', 'sheet.clear', 'sheet.flameCalendar',
@@ -379,7 +347,7 @@ const FIELDS = new Set([
 ]);
 const CAL_FIELD = /^cal\.(\d{1,2})\.(id|name|kind|url|auth|username|password|filter|remove)$/;
 /** Haken: gesetzt heißt an; leer, `0` oder `false` heißt aus (ein Formular ließe ihn dann weg). */
-const CHECKBOX = /^(?:zunder|mail|tts|sheet|jev)\.clear$|^cal\.\d{1,2}\.(?:auth|remove)$/;
+const CHECKBOX = /^(?:zunder|mail|sheet|jev)\.clear$|^cal\.\d{1,2}\.(?:auth|remove)$/;
 const OFF = new Set(['', '0', 'false', 'aus', 'nein']);
 
 /**
@@ -407,13 +375,7 @@ export function formOfSettings(stored) {
   put('mail.pollMinutes', stored.mail.pollMinutes);
   put('embed.url', stored.embed.url);
   put('embed.model', stored.embed.model);
-  put('tts.provider', stored.tts?.provider);
-  put('tts.voice', stored.tts?.voice);
-  put('tts.model', stored.tts?.model);
-  put('episodes.host', stored.episodes?.host);
-  put('episodes.guest', stored.episodes?.guest);
   put('episodes.model', stored.episodes?.model);
-  put('episodes.language', stored.episodes?.language);
   put('ingest.nightly', choice(stored.ingest?.nightly ?? null));
   put('ingest.hour', stored.ingest?.hour);
   put('ingest.model', stored.ingest?.model);

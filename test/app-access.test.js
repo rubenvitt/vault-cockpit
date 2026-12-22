@@ -9,9 +9,6 @@ import { createTokenStore } from '../src/cockpit/tokens.js';
 import { createReadingStore } from '../src/lesen/store.js';
 import { readingRoutes } from '../src/lesen/http.js';
 import { createReadingApi } from '../src/lesen/api.js';
-import { SpeechError } from '../src/lesen/tts.js';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const ISSUER = 'https://id.test';
@@ -63,13 +60,13 @@ const pkce = () => {
   return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
 };
 
-async function withServer(run, { sub = 'ruben', publicUrl = 'https://vault.test', allowDevScheme = false, speech = null, episodes = null } = {}) {
+async function withServer(run, { sub = 'ruben', publicUrl = 'https://vault.test', allowDevScheme = false } = {}) {
   const idp = fakeIdp({ sub });
   const clock = { t: Date.now() };
   const tokens = createTokenStore({ logger: quiet });
   const store = createReadingStore({ path: ':memory:' });
   const changed = [];
-  const reading = readingRoutes({ store, speech, episodes, logger: quiet, onChange: (id) => changed.push(id) });
+  const reading = readingRoutes({ store, logger: quiet, onChange: (id) => changed.push(id) });
   const logs = [];
   const logger = { info: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) };
   const webHttp = createWebHttp({
@@ -171,16 +168,6 @@ test('App-Login: Universal Link, Einlösen ohne Sitzungs-Cookie, Token die App-A
 
     const html = '<p>Erster Satz hier. Zweiter Satz dort.</p>';
     const { doc } = store.addDocument({ url: 'https://blatt.test/a', title: 'Vom Lesen', status: 'stapel', reading_minutes: 5, content_html: html });
-    store.addDocument({ url: 'https://blatt.test/lang', title: 'Zu lang', status: 'stapel', reading_minutes: 40 });
-    const stapel = await (await call('/api/app/stapel?zeit=15', { bearer })).json();
-    assert.equal(stapel.zeit, 15);
-    assert.deepEqual(stapel.items.map((d) => [d.id, d.title, d.remaining]), [[doc.id, 'Vom Lesen', 5]]);
-
-    const text = await (await call(`/api/app/text?id=${doc.id}`, { bearer })).json();
-    assert.equal(text.text, 'Erster Satz hier. Zweiter Satz dort.');
-    assert.deepEqual(text.sentences, [[0, 17], [18, 36]]);
-    assert.equal((await call('/api/app/text?id=gibtsnicht', { bearer })).status, 404);
-
     const p = await call('/api/app/fortschritt', { method: 'POST', bearer, body: { id: doc.id, fortschritt: 0.5, anker: 18 } });
     assert.equal(p.status, 200);
     assert.equal((await p.json()).progress, 0.5);
@@ -198,7 +185,7 @@ test('App-Login: Universal Link, Einlösen ohne Sitzungs-Cookie, Token die App-A
     assert.equal(store.listHighlights({ docId: doc.id }).length, 1);
     assert.deepEqual(changed, [doc.id]);
     assert.equal((await call('/api/app/markierung', { method: 'POST', bearer, body: { id: doc.id, quote: 'x', start: { a: 1 } } })).status, 400);
-    assert.equal((await call('/api/app/stapel', { method: 'POST', bearer, body: {} })).status, 405);
+    assert.equal((await call('/api/app/ich', { method: 'POST', bearer, body: {} })).status, 405);
 
     // Die Share Extension speichert mit demselben Token in den Lesestapel (Recht „Lesestapel“ inklusive).
     const share = await fetch(`${base}/lesestapel/speichern`, { method: 'POST', headers: { 'x-forwarded-host': 'vault.test', authorization: `Bearer ${bearer}`, 'content-type': 'application/json' }, body: '{"url":"ftp://kein.test"}' });
@@ -375,7 +362,7 @@ test('App-Login: abgelehnter Gerätename kostet den bisherigen Token nicht, voll
 
 test('App-API: ohne, mit fremdem Recht und mit widerrufenem Token', async () => {
   await withServer(async ({ call, tokens }) => {
-    const reads = ['/api/app/ich', '/api/app/stapel', '/api/app/text?id=a', '/api/app/audio?id=a&von=0&bis=1'];
+    const reads = ['/api/app/ich'];
     const writes = ['/api/app/fortschritt', '/api/app/markierung'];
     const all = async (bearer, status) => {
       for (const p of reads) assert.equal((await call(p, { bearer })).status, status, p);
@@ -404,69 +391,12 @@ test('App-API: ohne, mit fremdem Recht und mit widerrufenem Token', async () => 
   });
 });
 
-test('App-API: Satz als MP3 von der Stimme auf dem Server, `stimme` in der Wiedergabeliste', async () => {
-  const asked = [];
-  const speech = {
-    voice: () => 'ElevenLabs',
-    audio: async (input) => {
-      asked.push(input);
-      if (input.text.startsWith('Zweiter')) throw new SpeechError('ElevenLabs: Kontingent aufgebraucht');
-      return Buffer.from('ID3-mp3');
-    },
-  };
-  await withServer(
-    async ({ call, tokens, store }) => {
-      const bearer = tokens.create('iPhone', 'app').token;
-      const { doc } = store.addDocument({ url: 'https://blatt.test/a', title: 'Vom Lesen', status: 'stapel', reading_minutes: 5, content_html: '<p>Erster Satz hier. Zweiter Satz dort.</p>' });
-      assert.equal((await (await call('/api/app/stapel?zeit=15', { bearer })).json()).stimme, 'ElevenLabs');
 
-      const ok = await call(`/api/app/audio?id=${doc.id}&von=0&bis=17`, { bearer });
-      assert.equal(ok.status, 200);
-      assert.equal(ok.headers.get('content-type'), 'audio/mpeg');
-      assert.equal(Buffer.from(await ok.arrayBuffer()).toString(), 'ID3-mp3');
-      assert.deepEqual(asked[0], { text: 'Erster Satz hier.', previous: null, next: 'Zweiter Satz dort.' });
-
-      const failed = await call(`/api/app/audio?id=${doc.id}&von=18&bis=36`, { bearer });
-      assert.equal(failed.status, 502);
-      assert.equal((await failed.json()).message, 'ElevenLabs: Kontingent aufgebraucht');
-      assert.equal((await call(`/api/app/audio?id=${doc.id}&von=0&bis=999`, { bearer })).status, 400);
-      assert.equal((await call(`/api/app/audio?id=gibtsnicht&von=0&bis=1`, { bearer })).status, 404);
-    },
-    { speech },
-  );
-  // Ohne Stimme: `stimme` ist null, Audio gibt es nicht.
-  await withServer(async ({ call, tokens, store }) => {
+test('App-API: Vorlesen und Folgen gibt es nicht mehr, die Seite dazu führt zu „Weiter“', async () => {
+  await withServer(async ({ call, tokens }) => {
     const bearer = tokens.create('iPhone', 'app').token;
-    const { doc } = store.addDocument({ url: 'https://blatt.test/a', title: 'Vom Lesen', status: 'stapel', reading_minutes: 5, content_html: '<p>Erster Satz hier.</p>' });
-    assert.equal((await (await call('/api/app/stapel?zeit=15', { bearer })).json()).stimme, null);
-    assert.equal((await call(`/api/app/audio?id=${doc.id}&von=0&bis=17`, { bearer })).status, 404);
+    for (const path of ['/api/app/stapel?zeit=15', '/api/app/text?id=a', '/api/app/audio?id=a&von=0&bis=1', '/api/app/folge?id=a', '/api/lesen/folgen', '/static/player.js']) assert.equal((await call(path, { bearer })).status, 404, path);
   });
-});
-
-test('App-API: MP3 einer fertigen Folge mit Range für den nativen Player; Seiten erlauben Audio', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cockpit-app-folge-'));
-  const file = join(dir, 'f1.mp3');
-  writeFileSync(file, 'ID3-folge');
-  const episodes = { audioPath: (id) => (id === 'f1' ? file : null), list: () => [], resumable: () => false, availability: () => ({}) };
-  try {
-    await withServer(
-      async ({ call, tokens }) => {
-        assert.equal((await call('/api/app/folge?id=f1')).status, 401);
-        const bearer = tokens.create('iPhone', 'app').token;
-        const full = await call('/api/app/folge?id=f1', { bearer });
-        assert.equal(full.status, 200);
-        assert.equal(full.headers.get('content-type'), 'audio/mpeg');
-        assert.equal(full.headers.get('accept-ranges'), 'bytes');
-        assert.equal(Buffer.from(await full.arrayBuffer()).toString(), 'ID3-folge');
-        assert.equal((await call('/api/app/folge?id=gibtsnicht', { bearer })).status, 404);
-        // Ohne `media-src` blockt die Content-Security-Policy jedes <audio> (Folgen, Vorlesen mit Server-Stimme).
-        assert.match((await call('/app/angemeldet')).headers.get('content-security-policy'), /media-src 'self' blob:/);
-      },
-      { episodes },
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('Geräte-Token: JSON und Aktionen von Laterne ohne Cookie und CSRF, Seiten und Einstellungen nicht', async () => {

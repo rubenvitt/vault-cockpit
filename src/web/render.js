@@ -4,7 +4,7 @@ import { calendarChoice } from '../sheet/lichtung.js';
 import { esc, head, appHeader, weekSwitch, icon } from './layout.js';
 import { backupSection, backupHint } from './backup-render.js';
 import { sessionSection, revokeForm } from './session-render.js';
-import { sectionStates, sectionNav, maskUrl, hostOf, KIND_LABELS as KIND_LABEL, SCOPE_LABELS as SCOPE_LABEL, languageOptions, syncOptions, SYNC_INTRO, SHADOW_HINT, JEV_INTRO } from './settings-json.js';
+import { sectionStates, sectionNav, maskUrl, hostOf, KIND_LABELS as KIND_LABEL, SCOPE_LABELS as SCOPE_LABEL, syncOptions, SYNC_INTRO, SHADOW_HINT, JEV_INTRO, FRAGEN_INTRO } from './settings-json.js';
 
 export { esc };
 
@@ -743,9 +743,7 @@ export function renderSettings({ areas = null, stored, defaults, checks = {}, no
   const token = `<input type="hidden" name="csrf" value="${esc(csrf)}">`;
   // Stand je Abschnitt (Text ohne HTML), derselbe wie in `/api/einstellungen`.
   const states = Object.fromEntries(Object.entries(sectionStates({ stored, defaults: d, checks })).map(([k, v]) => [k, v && [esc(v[0]), v[1]]]));
-  const { kalender: cal, zunder, mail, embeddings: embed, vorlesen: voice, bruecke: bridge, 'feuer-notiz': flameNote, sync, lesestapel: reading } = states;
-  const tts = stored.tts ?? { provider: null, key: null, voice: null, model: null };
-  const ttsDefault = (d.ttsProvider ?? (d.elevenlabsKey ? 'elevenlabs' : 'geraet')) === 'elevenlabs' ? 'ElevenLabs' : 'Gerät';
+  const { kalender: cal, zunder, mail, embeddings: embed, bruecke: bridge, 'feuer-notiz': flameNote, sync, lesestapel: reading } = states;
   const rows = stored.calendars.map((c, i) => calendarRow(c, i, checks[c.id])).join('');
   const nav = sectionNav({ tokens: Boolean(tokens), shortcuts: shortcuts.length > 0, backup: Boolean(backup) }).map(([id, label]) => [id, label, states[id] ?? null]);
   const head2 = (title, state) => `<h2>${title}${state ? ` ${pill(state[0], state[1])}` : ''}</h2>`;
@@ -833,8 +831,13 @@ ${backupHint(backup)}
     <label>Ordner im Vault<input name="readingNotes.folder" value="${esc(stored.readingNotes?.folder ?? '')}" placeholder="${esc(d.readingNotesFolder ?? 'raw')}"></label>
     <label>Verworfenes löschen nach Tagen<input name="readingNotes.trashDays" inputmode="numeric" value="${esc(stored.readingNotes?.trashDays ?? '')}" placeholder="${esc(d.readingTrashDays ?? 30)}"></label>
   </div>
+  <h3>Fragen</h3>
+  <p class="meta">${esc(FRAGEN_INTRO)}</p>
+  <div class="grid">
+    <label><span>Claude-Modell <span class="hint">sonnet schont das Abo</span></span><input name="episodes.model" value="${esc(stored.episodes?.model ?? '')}" placeholder="${esc(d.episodeModel ?? 'sonnet')}"></label>
+  </div>
   <h3>Ingest ins Wiki</h3>
-  <p class="meta">Claude entwirft für Texte im Stapel, was ins Mycel-Wiki kommt (Source-Page, Verknüpfungen, Vorschläge); ins Wiki kommt erst, was du unter Lesen → Ingest abhakst. Nachts entstehen Entwürfe für Stapel-Texte ohne Entwurf, über dasselbe Abo wie die Folgen (<code>CLAUDE_CODE_OAUTH_TOKEN</code>). Nach dem Übernehmen pflanzt ein Agent die Quelle ein: Er arbeitet sie in die Seiten ein, an die sie andockt, und hält Widersprüche als Spannung fest; er ergänzt nur und schreibt nur unter <code>wiki/</code>.</p>
+  <p class="meta">Claude entwirft für Texte im Stapel, was ins Mycel-Wiki kommt (Source-Page, Verknüpfungen, Vorschläge); ins Wiki kommt erst, was du unter Lesen → Ingest abhakst. Nachts entstehen Entwürfe für Stapel-Texte ohne Entwurf, über dasselbe Abo wie Fragen (<code>CLAUDE_CODE_OAUTH_TOKEN</code>). Nach dem Übernehmen pflanzt ein Agent die Quelle ein: Er arbeitet sie in die Seiten ein, an die sie andockt, und hält Widersprüche als Spannung fest; er ergänzt nur und schreibt nur unter <code>wiki/</code>.</p>
   <div class="grid">
     <label>Ingest nachts entwerfen<select name="ingest.nightly">
       <option value=""${stored.ingest?.nightly == null ? ' selected' : ''}>Standard (${(d.ingestNightly ?? true) ? 'an' : 'aus'})</option>
@@ -851,7 +854,7 @@ ${backupHint(backup)}
     </select></label>
   </div>
   <h3>Traum</h3>
-  <p class="meta">Nachts konsolidiert Claude das Journal ins Wiki, sichert jede Änderung und legt einen Bericht unter <code>_System/traeume</code> ab. Braucht <code>CLAUDE_CODE_OAUTH_TOKEN</code> wie die Folgen.</p>
+  <p class="meta">Nachts konsolidiert Claude das Journal ins Wiki, sichert jede Änderung und legt einen Bericht unter <code>_System/traeume</code> ab. Braucht <code>CLAUDE_CODE_OAUTH_TOKEN</code>.</p>
   <div class="grid">
     <label>Traum nachts ausführen<select name="traum.nightly">
       <option value=""${stored.traum?.nightly == null ? ' selected' : ''}>Standard (${(d.traumNightly ?? false) ? 'an' : 'aus'})</option>
@@ -902,37 +905,6 @@ ${backupHint(backup)}
     <label>Modell<input name="embed.model" value="${esc(stored.embed.model ?? '')}" placeholder="${esc(d.embedModel)}"></label>
   </div>
 </section>
-<section id="vorlesen">
-  ${head2('Vorlesen', voice)}
-  <p class="meta">Wer bei „Unterwegs hören“ vorliest, im Browser und in der iOS-App. Mit ElevenLabs holt der Server jeden Satz als Audio, der Key bleibt auf dem Server. Jeder Satz kostet Zeichen-Kontingent; schon Gehörtes liegt im Cache und kostet nichts mehr. Fällt ElevenLabs aus, liest das Gerät weiter.</p>
-  <div class="grid">
-    <label>Anbieter<select name="tts.provider">
-      <option value=""${tts.provider === null ? ' selected' : ''}>Standard (${ttsDefault})</option>
-      <option value="geraet"${tts.provider === 'geraet' ? ' selected' : ''}>Gerät</option>
-      <option value="elevenlabs"${tts.provider === 'elevenlabs' ? ' selected' : ''}>ElevenLabs</option>
-    </select></label>
-    <label><span>ElevenLabs-API-Key <span class="hint">nur Text to Speech</span></span><input name="tts.key" type="password" autocomplete="new-password"
-      placeholder="${tts.key ? 'gesetzt (leer lassen = unverändert)' : d.elevenlabsKey ? 'aus der Umgebung' : ''}"></label>
-  </div>
-  <details class="more">
-    <summary>Stimme und Modell</summary>
-    <div class="grid">
-      <label><span>Stimme <span class="hint">Voice-ID</span></span><input name="tts.voice" value="${esc(tts.voice ?? '')}" placeholder="${esc(d.elevenlabsVoice ?? '')}"></label>
-      <label><span>Modell <span class="hint">eleven_flash_v2_5 kostet die Hälfte</span></span><input name="tts.model" value="${esc(tts.model ?? '')}" placeholder="${esc(d.elevenlabsModel ?? '')}"></label>
-    </div>
-  </details>
-  ${tts.key ? '<label class="checkline"><input type="checkbox" name="tts.clear" value="1"> eigenen Key löschen</label>' : ''}
-  <h3>Folgen</h3>
-  <p class="meta">Podcast und Report aus dem Stapel (Lesen → Folgen). Claude schreibt sie über die Claude Code CLI mit deinem Abo; den Token aus <code>claude setup-token</code> bekommt das Deployment als <code>CLAUDE_CODE_OAUTH_TOKEN</code>. Ohne eigene Stimme moderiert die Stimme vom Vorlesen.</p>
-  <div class="grid">
-    <label><span>Moderation <span class="hint">Voice-ID</span></span><input name="episodes.host" value="${esc(stored.episodes?.host ?? '')}" placeholder="${esc(tts.voice ?? d.elevenlabsVoice ?? '')}"></label>
-    <label><span>Gast <span class="hint">Voice-ID</span></span><input name="episodes.guest" value="${esc(stored.episodes?.guest ?? '')}" placeholder="${esc(d.episodeGuestVoice ?? '')}"></label>
-    <label><span>Claude-Modell <span class="hint">sonnet schont das Abo</span></span><input name="episodes.model" value="${esc(stored.episodes?.model ?? '')}" placeholder="${esc(d.episodeModel ?? 'sonnet')}"></label>
-    <label><span>Sprache <span class="hint">Podcast und Report</span></span><select name="episodes.language">${languageOptions(d)
-      .map((o) => `<option value="${o.value}"${(stored.episodes?.language ?? '') === o.value ? ' selected' : ''}>${esc(o.label)}</option>`)
-      .join('')}</select></label>
-  </div>
-</section>
 <section id="sync">
   ${head2('Sync', sync)}
   <p class="meta">${esc(SYNC_INTRO)}</p>
@@ -967,11 +939,10 @@ ${backup ? backupSection(backup, token) : ''}
 </html>`;
 }
 
-/** `link.top`: Der Link öffnet im ganzen Fenster, etwa die Anmeldung aus dem Rahmen des Players. */
 export function renderMessage(title, text, { link = null } = {}) {
   return `<!doctype html>
 <html lang="de">
 ${head(title)}
-<body class="page-message"><main class="message"><a href="/" class="brand" aria-label="Laterne">${icon('flame', 'brand-mark')}<span class="brand-name">Laterne</span></a><h1>${esc(title)}</h1><p>${esc(text)}</p>${link ? `<p><a href="${esc(link.href)}" class="btn primary"${link.top ? ' target="_top"' : ''}>${esc(link.label)}</a></p>` : ''}</main></body>
+<body class="page-message"><main class="message"><a href="/" class="brand" aria-label="Laterne">${icon('flame', 'brand-mark')}<span class="brand-name">Laterne</span></a><h1>${esc(title)}</h1><p>${esc(text)}</p>${link ? `<p><a href="${esc(link.href)}" class="btn primary">${esc(link.label)}</a></p>` : ''}</main></body>
 </html>`;
 }

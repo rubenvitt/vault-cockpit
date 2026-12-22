@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /**
- * Claude als Autor im Hintergrund (Folgen „Podcast“ und „Report“,
- * src/lesen/folgen.js): ruft die Claude Code CLI headless auf
+ * Claude als Autor im Hintergrund (Ingest, Fragen, Traum, Tagesbogen): ruft die Claude Code CLI headless auf
  * (`claude -p`), mit dem Abo-Token aus `claude setup-token` in
  * `CLAUDE_CODE_OAUTH_TOKEN`. Kein API-Key: Steht `ANTHROPIC_API_KEY` oder
  * `ANTHROPIC_AUTH_TOKEN` in der Umgebung, nähme die CLI den und rechnete pro
@@ -26,8 +25,8 @@ import { join } from 'node:path';
  * Einstellungen und CLAUDE.md des Nutzers. `--safe-mode` geht hier nicht: Es
  * schaltet auch Server aus `--mcp-config` ab.
  *
- * `write` mit `tools` oder `mcp` (Recherche für Themen-Folgen und Fragen,
- * src/lesen/folgen.js, src/fragen/chat.js): wie `agent`, dazu die genannten
+ * `write` mit `tools` oder `mcp` (Recherche für Fragen,
+ * src/fragen/chat.js): wie `agent`, dazu die genannten
  * eingebauten Werkzeuge (etwa WebSearch und WebFetch) und alle Werkzeuge des
  * MCP-Servers (`mcp`: `{ name, config }`, der nur lesende Vault-Zugang aus
  * src/lesen/research-mcp.js), keine Einstellungsdateien (`--setting-sources ""`)

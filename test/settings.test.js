@@ -37,6 +37,22 @@ test('Einstellungen: leere Felder fallen auf die Umgebung zurück', () => {
   assert.equal(h.version, 1);
 });
 
+test('Einstellungen: alte Schlüssel von Vorlesen und Folgen laden, überstehen Speichern und Neustart, auch mit unbekannten Werten', () => {
+  withDir((dir) => {
+    const file = join(dir, 'cockpit-settings.json');
+    const old = { tts: { provider: 'anderer-anbieter', key: 'sk_erfunden', voice: 'mit leerzeichen', model: null }, episodes: { host: 'Abc123', guest: null, model: 'opus', language: 'xx' } };
+    writeFileSync(file, JSON.stringify({ tz: TZ, ...old }));
+    const warned = [];
+    const s = createSettingsStore({ file, logger: { ...quiet, warn: (m) => warned.push(m) } });
+    assert.deepEqual(warned, []);
+    assert.equal(s.get().episodes.model, 'opus');
+    s.save({ ...s.stored(), tz: 'UTC' });
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    assert.deepEqual([saved.tz, saved.tts, saved.episodes], ['UTC', old.tts, old.episodes]);
+    assert.deepEqual(createSettingsStore({ file, logger: quiet }).stored().tts, old.tts);
+  });
+});
+
 test('Einstellungen: Brücke, Mail und Embeddings, mit Umgebung als Rückfall', () => {
   const env = { bridgeEnabled: false, bridgeTag: 'aufgabe', mailToken: 'fm_env', mailSenders: ['r@rubeen.dev'], mailbox: 'Vault', embedUrl: 'http://ollama:11434' };
   const s = createSettingsStore({ defaults: env, logger: quiet });

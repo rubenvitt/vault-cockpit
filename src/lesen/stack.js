@@ -15,12 +15,11 @@ import { ingestBadge } from './ingest-page.js';
  * Mit dem Ingest-Dienst trägt jeder Eintrag ein Abzeichen („Ingest bereit“,
  * „wird entworfen…“, „Ingest-Fehler“) oder den Knopf „Ingest entwerfen“
  * (src/lesen/ingest-page.js), gefragt mit einer Abfrage für den ganzen Stapel.
- * Gelesene und gehörte Texte (`isRead`) stehen nicht mehr in der Leseliste:
+ * Gelesene Texte (`isRead`) stehen nicht mehr in der Leseliste:
  * Sie warten unter „Weiter“ (src/lesen/weiter.js) auf die Entscheidung, ein
  * Hinweis oben verlinkt dorthin.
  *
- * Aufbau der Seite: im Seitenkopf „Unterwegs hören“ (und „Folge erzeugen“),
- * darunter eine Werkzeugzeile (Zeitfenster links; rechts die Sortierung oder,
+ * Aufbau der Seite: eine Werkzeugzeile (Zeitfenster links; rechts die Sortierung oder,
  * mit Zeitfenster, der Füllbalken), dann die Liste. Jeder Eintrag ist Titel
  * plus eine Metazeile, die ganze Zeile führt zur Leseansicht; das Abzeichen
  * steht rechts, „Im Vault ablegen“ im Menü „⋯“ (`<details>`).
@@ -36,11 +35,11 @@ const SORTS = [
 const started = (doc) => doc.progress > 0;
 
 /**
- * Gelesen oder gehört: zu Ende gelesen, mit Lesedatum oder in einer Folge
- * gehört (`heard_at`). Was im Podcast vorkam, gilt als gelesen.
+ * Gelesen: zu Ende gelesen, mit Lesedatum oder früher in einer Folge gehört
+ * (`heard_at`, setzt heute nichts mehr).
  */
 export const isRead = (doc) => Boolean(doc.read_at || doc.heard_at) || (doc.progress ?? 0) >= 1;
-/** Was noch gelesen werden will: Stapel, Hören, Folgen und Offline-Cache nehmen nur diese. */
+/** Was noch gelesen werden will: Stapel und Offline-Cache nehmen nur diese. */
 export const toRead = (docs) => docs.filter((d) => !isRead(d));
 
 // Lesezeit 0 heißt unbekannt (kein Text extrahiert): passt in kein Fenster.
@@ -167,7 +166,7 @@ export const stackItemJson = (d) => ({ ...docJson(d), remaining: known(d) ? (d.r
 /** `statusFor` liefert eine Map; ein schlichtes Objekt geht auch. */
 const statusIn = (m, id) => (m instanceof Map ? m.get(id) : m?.[id]) ?? null;
 
-export function stackRoutes({ store, vault = false, folgen = false, ingest = null }) {
+export function stackRoutes({ store, vault = false, ingest = null }) {
   /** Zeitfenster, Sortierung und Gruppe aus der Query, dazu die Texte des Stapels. */
   const query = (url) => {
     const zeit = Number(url.searchParams.get('zeit'));
@@ -203,15 +202,13 @@ export function stackRoutes({ store, vault = false, folgen = false, ingest = nul
             }
           : null;
         const selection = stackSelection(docs, { zeit: minutes, sort });
-        const weiter = decide ? `<p class="stapel-weiter"><a href="/lesen/weiter#entscheiden">${decide === 1 ? 'Ein Text ist' : `${decide} Texte sind`} gelesen oder gehört – wie weiter?</a></p>` : '';
-        const content = !docs.length ? `<p class="empty">${decide ? 'Alles auf dem Stapel ist gelesen oder gehört.' : 'Auf dem Stapel liegt nichts.'}</p>` : minutes ? windowBody(selection, extras) : list(selection.items, extras);
+        const weiter = decide ? `<p class="stapel-weiter"><a href="/lesen/weiter#entscheiden">${decide === 1 ? 'Ein Text ist' : `${decide} Texte sind`} gelesen – wie weiter?</a></p>` : '';
+        const content = !docs.length ? `<p class="empty">${decide ? 'Alles auf dem Stapel ist gelesen.' : 'Auf dem Stapel liegt nichts.'}</p>` : minutes ? windowBody(selection, extras) : list(selection.items, extras);
         const groups = groupChips('/lesen/stapel', filter, { zeit: minutes, sort: sortParam === sort && !minutes ? sort : null });
         // Eine Werkzeugzeile: Zeitfenster links; rechts der Füllbalken des Fensters oder die Sortierung.
         const right = !docs.length ? '' : minutes ? (selection.fits ? windowFill(selection, minutes) : '') : sorter(sort, filter.group);
         const tools = `<div class="stapel-werkzeug">${windowPicker(minutes, filter.group)}${right}</div>`;
-        // „Unterwegs hören“ ohne `gruppe`: /lesen/hoeren kennt nur `zeit`.
-        const heading = `<div class="stapel-kopfzeile"><h1>Stapel</h1><p class="stapel-kopf"><a href="/lesen/hoeren?zeit=${minutes ?? 15}" class="btn quiet">Unterwegs hören</a>${folgen ? ` <a href="/lesen/folgen/neu?zeit=${minutes ?? 30}" class="btn quiet">Folge erzeugen</a>` : ''}</p></div>`;
-        return { html: readingPage(ctx, { key: 'stapel', title: 'Stapel', heading, bodyClass: 'lesen-spalte', body: `<div class="stapel">${groups}${tools}${weiter}<section class="stapel-karte">${content}</section></div>`, scripts: ingest ? [assets.lesenIngest] : [] }) };
+        return { html: readingPage(ctx, { key: 'stapel', title: 'Stapel', bodyClass: 'lesen-spalte', body: `<div class="stapel">${groups}${tools}${weiter}<section class="stapel-karte">${content}</section></div>`, scripts: ingest ? [assets.lesenIngest] : [] }) };
       },
       /** Stapel als JSON: Einträge mit Restzeit, beim Zeitfenster `window` (x von y Min., n weitere, ob etwas passt). */
       async '/api/lesen/stapel'(ctx) {
@@ -228,7 +225,7 @@ export function stackRoutes({ store, vault = false, folgen = false, ingest = nul
           groups: groupsJson(filter.groups),
           showGroups: filter.groups.length > 0 || Boolean(filter.group),
           count: docs.length,
-          // Gelesen oder gehört, aber noch nicht entschieden: steht unter `/api/lesen/weiter`, nicht in `items`.
+          // Gelesen, aber noch nicht entschieden: steht unter `/api/lesen/weiter`, nicht in `items`.
           decide,
           // `ingest`: Status des Entwurfs (`bereit`, `entwirft` …) oder null; ohne Dienst fehlt das Feld.
           items: items.map((d) => (ingest ? { ...stackItemJson(d), ingest: d.no_ingest ? null : statusIn(statuses, d.id) } : stackItemJson(d))),
@@ -237,10 +234,10 @@ export function stackRoutes({ store, vault = false, folgen = false, ingest = nul
           ingestAvailable: Boolean(ingest?.available()?.ok),
           window: minutes ? { used: total, of: minutes, more: rest, fits } : null,
           vault,
-          episodes: folgen,
-          // Zeitfenster für „Unterwegs hören“ und „Folge erzeugen“ wie die Knöpfe der Seite.
-          listenZeit: minutes ?? 15,
-          episodeZeit: minutes ?? 30,
+          // shortcut: für App-Versionen vor dem Ausbau, weg wenn keine mehr läuft
+          episodes: false,
+          listenZeit: 0,
+          episodeZeit: 0,
         });
       },
     },

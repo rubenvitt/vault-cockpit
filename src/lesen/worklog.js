@@ -1,10 +1,10 @@
 import { esc } from '../web/layout.js';
 
 /**
- * Worklog: grob, was Claude im Hintergrund tut (Fragen, Folgen, Ingest,
+ * Worklog: grob, was Claude im Hintergrund tut (Fragen, Ingest,
  * Einpflanzen), zum Aufklappen neben dem Stand. Ein Log ist ein Array von
  * Einträgen `{ at, kind, items, text }`, das am Auftrag liegt (Gespräch,
- * Folge, Ingest) und mit ihm gespeichert wird.
+ * Ingest) und mit ihm gespeichert wird.
  *
  * - `logStep(log, text)`: ein Schritt des Cockpits („Recherche fertig …“).
  * - `logTool(log, name, input)`: ein Werkzeugaufruf von Claude, gemeldet von

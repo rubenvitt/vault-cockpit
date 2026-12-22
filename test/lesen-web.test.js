@@ -83,17 +83,20 @@ test('Lesen: nur angemeldet, /lesen führt zu „Weiter“, Navigation mit Lesen
     assert.equal(root.status, 303);
     assert.equal(root.headers.get('location'), '/lesen/weiter');
 
+    const folgen = await call('/lesen/folgen');
+    assert.deepEqual([folgen.status, folgen.headers.get('location')], [303, '/lesen/weiter'], 'Lesezeichen auf Gestrichenes');
+
     const html = await (await call('/lesen/eingang')).text();
     assert.match(html, /<a href="\/lesen" class="nav-link" aria-current="page">/);
     // Leiste unten und Kopf: dieselben fünf Plätze; Rückblick und Planen sind Ansichten der Woche.
     const tabs = html.match(/<nav class="tabbar"[^]*?<\/nav>/)[0];
     assert.deepEqual([...tabs.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1]), ['Woche', 'Lesen', 'Träume', 'Suche', 'Einstellungen']);
     assert.match(html, /<a href="\/graph" class="nav-link">/);
-    // Vier Reiter für den Ablauf, der Rest unter „Mehr“.
-    assert.match(html, /<nav class="subnav lesen-tabs" aria-label="Lesen"><a href="\/lesen\/weiter" class="subnav-link">Weiter<\/a><a href="\/lesen\/eingang" class="subnav-link" aria-current="page">Eingang<\/a><a href="\/lesen\/stapel"[^>]*>Stapel<\/a><a href="\/lesen\/folgen"[^>]*>Folgen<\/a><details class="menu subnav-mehr"><summary class="subnav-link">Mehr<svg/);
+    // Drei Reiter für den Ablauf, der Rest unter „Mehr“.
+    assert.match(html, /<nav class="subnav lesen-tabs" aria-label="Lesen"><a href="\/lesen\/weiter" class="subnav-link">Weiter<\/a><a href="\/lesen\/eingang" class="subnav-link" aria-current="page">Eingang<\/a><a href="\/lesen\/stapel"[^>]*>Stapel<\/a><details class="menu subnav-mehr"><summary class="subnav-link">Mehr<svg/);
     const menu = html.match(/<div class="subnav-menu">[^]*?<\/div><\/details>/)[0];
     assert.deepEqual([...menu.matchAll(/class="subnav-item"[^>]*><span>([^<]+)/g)].map((m) => m[1]), ['Markiert', 'Wiedersehen', 'Feeds']);
-    // Auf dem Desktop stehen dieselben Einträge als Reiter neben den vier (CSS blendet „Mehr“ dort aus).
+    // Auf dem Desktop stehen dieselben Einträge als Reiter neben den drei (CSS blendet „Mehr“ dort aus).
     const nav = html.match(/<nav class="subnav lesen-tabs"[^]*?<\/nav>/)[0];
     assert.deepEqual([...nav.matchAll(/class="subnav-link subnav-weit"[^>]*>([^<]+)/g)].map((m) => m[1]), ['Markiert', 'Wiedersehen', 'Feeds']);
     // Auf einer Seite aus „Mehr“ trägt der Knopf ihren Namen, der breite Reiter ist markiert.
@@ -154,29 +157,5 @@ test('Lesen: URL speichern erscheint mit Titel, Quelle und Lesezeit im Eingang; 
       assert.equal(store.list().length, 1);
     },
     { pages: { 'https://blatt.test/vom-lesen': ARTICLE } },
-  );
-});
-
-test('Lesen: Einmal-Link eines Transkripts ohne Anmeldung, HEAD verbraucht ihn nicht', async () => {
-  const seen = [];
-  const shared = {
-    path: '/geteilt.md',
-    async get(token, { consume }) {
-      seen.push([token, consume]);
-      return token === 'gut' ? { status: 200, body: '# Text\n', headers: { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' } } : { status: 404, body: 'weg\n', headers: { 'content-type': 'text/plain; charset=utf-8' } };
-    },
-  };
-  await withReading(
-    async ({ call }) => {
-      const ok = await call('/geteilt.md?t=gut', { cookie: false });
-      assert.equal(ok.status, 200);
-      assert.equal(ok.headers.get('content-type'), 'text/markdown; charset=utf-8');
-      assert.equal(await ok.text(), '# Text\n');
-      assert.equal((await call('/geteilt.md?t=gut', { method: 'HEAD', cookie: false })).status, 200);
-      assert.equal((await call('/geteilt.md?t=falsch', { cookie: false })).status, 404);
-      assert.equal((await call('/geteilt.md?t=gut', { method: 'POST', form: {}, cookie: false })).status, 405, 'nur GET und HEAD');
-      assert.deepEqual(seen, [['gut', true], ['gut', false], ['falsch', true]]);
-    },
-    { wrap: (r) => ({ ...r, shared }) },
   );
 });

@@ -30,10 +30,9 @@ const ZUNDER_TOKEN = 'zt_geheim_eigen_1234';
 const ENV_ZUNDER = 'zt_geheim_umgebung_5678';
 const MAIL_TOKEN = 'fmu1-geheim-mail-9012';
 const TTS_KEY = 'sk_geheim_elevenlabs_3456';
-const ENV_TTS = 'sk_geheim_umgebung_7890';
 const CAL_URL = 'https://cal.test/private/geheimer-pfad-4711/basic.ics';
 const CAL_PASSWORD = 'pw-geheim-kalender';
-const SECRETS = [ZUNDER_TOKEN, ENV_ZUNDER, MAIL_TOKEN, TTS_KEY, ENV_TTS, 'geheimer-pfad-4711', CAL_PASSWORD];
+const SECRETS = [ZUNDER_TOKEN, ENV_ZUNDER, MAIL_TOKEN, TTS_KEY, 'geheimer-pfad-4711', CAL_PASSWORD];
 
 const ATOM = `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom"><title>Atom-Seite</title><link rel="self" href="https://atom.test/feed.xml"/><link href="https://atom.test/"/>
@@ -195,7 +194,7 @@ test('Einstellungen als JSON: Felder, Stände, Kalender, Tokens, Kurzbefehle, Si
       const body = JSON.parse(text);
       keep('einstellungen', body);
 
-      assert.deepEqual(body.sections.map((s) => s.id), ['kalender', 'zunder', 'bruecke', 'feuer-notiz', 'mail', 'lesestapel', 'embeddings', 'vorlesen', 'sync', 'anzeige', 'anmeldung', 'tokens', 'kurzbefehle', 'sicherung']);
+      assert.deepEqual(body.sections.map((s) => s.id), ['kalender', 'zunder', 'bruecke', 'feuer-notiz', 'mail', 'lesestapel', 'embeddings', 'sync', 'anzeige', 'anmeldung', 'tokens', 'kurzbefehle', 'sicherung']);
       const section = (id) => body.sections.find((s) => s.id === id);
       const fieldOf = (name) => body.sections.flatMap((s) => s.fields).find((f) => f.name === name);
       assert.deepEqual(section('kalender').state, { text: '1 von 2 nicht erreichbar', tone: 'warn' });
@@ -205,7 +204,6 @@ test('Einstellungen als JSON: Felder, Stände, Kalender, Tokens, Kurzbefehle, Si
       assert.deepEqual(section('bruecke').state, { text: 'aus', tone: 'off' });
       assert.deepEqual(section('mail').state, { text: 'eigener Token', tone: 'ok' });
       assert.deepEqual(section('embeddings').state, { text: 'aus, nur Volltextsuche', tone: 'off' });
-      assert.deepEqual(section('vorlesen').state, { text: 'ElevenLabs', tone: 'ok' });
       assert.equal(section('anzeige').state, null);
       assert.equal(section('tokens').fields.length, 0);
 
@@ -218,14 +216,13 @@ test('Einstellungen als JSON: Felder, Stände, Kalender, Tokens, Kurzbefehle, Si
       assert.equal(fieldOf('mail.senders').value, 'r@example.dev, @rubeen.dev');
       assert.equal(fieldOf('mail.pollMinutes').value, '10');
       assert.equal(fieldOf('mail.pollMinutes').group, 'Ordner und Abstand');
-      assert.equal(fieldOf('tts.key').set, true);
-      assert.equal(fieldOf('tts.provider').value, 'elevenlabs');
+      assert.equal(fieldOf('tts.key'), undefined);
       assert.equal(fieldOf('episodes.model').value, 'opus');
-      assert.equal(fieldOf('episodes.host').placeholder, 'Abc123', 'Moderation fällt auf die Stimme vom Vorlesen zurück');
+      assert.equal(fieldOf('episodes.model').group, 'Fragen');
       assert.equal(fieldOf('hiddenEvents').value, 'Blockiert, Fokus');
       assert.equal(fieldOf('session.idleDays').value, '14');
       assert.equal(fieldOf('session.maxDays').placeholder, '90');
-      assert.ok(section('vorlesen').groups.Folgen);
+      assert.ok(section('lesestapel').groups.Fragen);
 
       // Kalender: Adresse nur als Host, Passwort nur als gesetzt, Prüfung maskiert.
       const [privat, arbeit] = body.calendars.items;
@@ -257,17 +254,15 @@ test('Einstellungen als JSON: Felder, Stände, Kalender, Tokens, Kurzbefehle, Si
       const env = JSON.parse(plainText);
       keep('einstellungen-standard', env);
       assert.deepEqual(env.sections.find((s) => s.id === 'zunder').state, { text: 'aus der Umgebung (https://zunder.env)', tone: 'ok' });
-      assert.deepEqual(env.sections.find((s) => s.id === 'vorlesen').state, { text: 'ElevenLabs, Key aus der Umgebung', tone: 'ok' });
       const envField = (name) => env.sections.flatMap((s) => s.fields).find((f) => f.name === name);
       assert.deepEqual([envField('zunder.token').set, envField('zunder.token').clear], [false, null]);
-      assert.equal(envField('tts.key').placeholder, 'aus der Umgebung');
       assert.equal(envField('zunder.url').placeholder, 'https://zunder.env');
       assert.equal(envField('hiddenEvents').value, 'Blockiert');
       assert.deepEqual(env.calendars.items, []);
       assert.deepEqual(env.sections.find((s) => s.id === 'kalender').state, { text: 'keine', tone: 'off' });
       assert.equal((await get('/api/einstellungen')).status, 200);
     },
-    { defaults: { zunderUrl: 'https://zunder.env', zunderToken: ENV_ZUNDER, elevenlabsKey: ENV_TTS } },
+    { defaults: { zunderUrl: 'https://zunder.env', zunderToken: ENV_ZUNDER } },
   );
 });
 
@@ -303,9 +298,9 @@ test('Einstellungen speichern: einzelne Felder, Geheimnisse bleiben, löschen nu
     await post('/api/einstellungen', { 'zunder.clear': '0', 'mail.clear': '' });
     assert.equal(settings.stored().zunder.token, ZUNDER_TOKEN);
     assert.equal(settings.stored().mail.token, MAIL_TOKEN);
-    await post('/api/einstellungen', { 'mail.clear': '1', 'tts.key': 'sk_neu_0000' });
+    await post('/api/einstellungen', { 'mail.clear': '1' });
     assert.equal(settings.stored().mail.token, null);
-    assert.equal(settings.stored().tts.key, 'sk_neu_0000');
+    assert.equal(settings.stored().tts.key, TTS_KEY);
 
     // Auswahl zurück auf Standard, Liste leeren.
     await post('/api/einstellungen', { 'bridge.enabled': '', hiddenEvents: '', 'mail.senders': 'neu@example.dev' });
@@ -361,7 +356,7 @@ test('Einstellungen speichern: Fehler mit Feld, nichts gespeichert; mit Sitzung 
       [{ 'zunder.url': 'ftp://zunder.test' }, 'zunder.url', /https:\/\//],
       [{ 'mail.pollMinutes': '0' }, 'mail.pollMinutes', /zwischen 1 und 1440/],
       [{ 'mail.senders': 'kein absender' }, 'mail.senders', /Absender/],
-      [{ 'tts.voice': 'nicht gültig!' }, 'tts.voice', /Voice-ID/],
+      [{ 'episodes.model': 'nicht gültig!' }, 'episodes.model', /Claude-Modell/],
       [{ 'session.idleDays': '30', 'session.maxDays': '7' }, 'session.maxDays', /längste Sitzung/],
       [{ 'cal.1.url': 'kaputt' }, 'cal.1.url', /keine gültige Adresse/],
       [{ 'cal.1.name': 'Privat' }, 'cal.1.name', /doppelt/],

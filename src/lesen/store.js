@@ -483,7 +483,7 @@ export function createReadingStore({ path, now = () => Date.now(), secrets = nul
     },
 
     /**
-     * Gehört (Folgen): setzt `heard_at` auf `at` (Standard jetzt); ein älterer
+     * Früher von den Folgen benutzt, heute nur noch, um in Tests alte Werte anzulegen: setzt `heard_at` auf `at` (Standard jetzt); ein älterer
      * Wert weicht dem neueren, ein neuerer bleibt. Unbekannte IDs fallen weg;
      * liefert die Dokumente.
      */
