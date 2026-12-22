@@ -3,9 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ActionError } from '../cockpit/actions.js';
 import { SettingsError } from '../cockpit/settings.js';
 import { SCOPES, grantsOf } from '../cockpit/tokens.js';
-import { SpeechError } from '../lesen/tts.js';
 import { readLimited, FormError } from './multipart.js';
-import { audioResponse } from '../lesen/folgen-page.js';
 
 /**
  * Login und JSON-API der iOS-App (VCP-91). Die App ist nativ und meldet sich
@@ -37,12 +35,8 @@ import { audioResponse } from '../lesen/folgen-page.js';
  * Der Login bei Pocket ID läuft mit `prompt=login` (src/web/http.js).
  * Einlösen ist je Absender begrenzt (hinter dem Proxy aus `X-Forwarded-For`).
  *
- * `GET /api/app/stapel?zeit=15`, `GET /api/app/text?id=…`,
- * `GET /api/app/audio?id=…&von=…&bis=…` (MP3 eines Satzes, nur mit Stimme vom
- * Server; welche, sagt `stimme` in `/api/app/stapel`), `POST /api/app/fortschritt`, `POST /api/app/markierung`, `GET /api/app/ich`,
- * `GET /api/app/folge?id=…` (MP3 einer fertigen Folge, mit `Range`, für den
- * nativen Player), `POST /api/app/abmelden` (widerruft den Token selbst).
- * Dieselbe Logik wie `/lesen/hoeren` und die `/aktion/lesen/…`-Aktionen.
+ * `GET /api/app/ich`, `POST /api/app/fortschritt` (Lesestelle, wie
+ * `/aktion/lesen/doc/fortschritt`), `POST /api/app/abmelden` (widerruft den Token selbst).
  * Fehler wie src/lesen/api.js: `{ error, status, message }`.
  */
 
@@ -74,7 +68,7 @@ class AppError extends Error {
   }
 }
 
-/** `tokens` aus src/cockpit/tokens.js, `reading` aus src/lesen/http.js (Aktionen und `listen`). */
+/** `tokens` aus src/cockpit/tokens.js, `reading` aus src/lesen/http.js (Aktionen). */
 export function createAppAccess({ tokens, reading, publicUrl, appId = `${APP_TEAM_ID}.${APP_BUNDLE_ID}`, allowDevScheme = false, trustProxy = false, logger = console, now = () => Date.now() }) {
   const codes = new Map();
   const redirectTo = !publicUrl.startsWith('https://') && allowDevScheme ? DEV_REDIRECT : new URL(APP_CALLBACK_PATH, publicUrl).href;
@@ -185,8 +179,6 @@ export function createAppAccess({ tokens, reading, publicUrl, appId = `${APP_TEA
     return null;
   }
 
-  const slim = (d) => ({ id: d.id, title: d.title || d.url, url: d.url, site: d.site, kind: d.kind, minutes: d.reading_minutes, remaining: d.remaining, progress: d.progress });
-
   /** Pfad → [Methode, Handler(req, res, url, device)]. */
   const API = {
     // Abmelden in der App: widerruft genau diesen Geräte-Token, danach gibt jeder Endpunkt 401.
@@ -199,40 +191,6 @@ export function createAppAccess({ tokens, reading, publicUrl, appId = `${APP_TEA
       },
     ],
     '/api/app/ich': ['GET', (req, res, url, device) => json(res, 200, { ok: true, name: device.name, scopes: grantsOf(device.scope), version: VERSION })],
-    '/api/app/stapel': [
-      'GET',
-      (req, res, url) => {
-        const { zeit, items } = reading.listen.queue(url.searchParams.get('zeit'));
-        // `stimme`: Anbieter der Stimme vom Server, `null` = Sprachausgabe des Geräts.
-        return json(res, 200, { ok: true, zeit, stimme: reading.listen.voice?.() ?? null, items: items.map(slim) });
-      },
-    ],
-    '/api/app/text': [
-      'GET',
-      (req, res, url) => {
-        const body = reading.listen.text(url.searchParams.get('id'));
-        return body ? json(res, 200, { ok: true, ...body }) : fail(res, 404, 'Diesen Artikel gibt es nicht');
-      },
-    ],
-    '/api/app/audio': [
-      'GET',
-      async (req, res, url) => {
-        const q = url.searchParams;
-        const data = await reading.listen.audio({ id: q.get('id'), von: q.get('von'), bis: q.get('bis') });
-        res.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': data.length, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' });
-        return res.end(req.method === 'HEAD' ? undefined : data);
-      },
-    ],
-    '/api/app/folge': [
-      'GET',
-      (req, res, url) => {
-        const path = reading.episodeAudio?.(url.searchParams.get('id') ?? '');
-        if (!path) return fail(res, 404, 'Diese Folge gibt es nicht oder sie ist noch nicht fertig');
-        const r = audioResponse(path, req.headers.range);
-        res.writeHead(r.status, { ...r.headers, 'x-content-type-options': 'nosniff' });
-        return res.end(req.method === 'HEAD' ? undefined : r.body);
-      },
-    ],
     '/api/app/fortschritt': [
       'POST',
       async (req, res, url, device) => {
@@ -301,7 +259,7 @@ export function createAppAccess({ tokens, reading, publicUrl, appId = `${APP_TEA
         if ((req.method === 'HEAD' ? 'GET' : req.method) !== method) return fail(res, 405, `Nur ${method}`);
         return await run(req, res, url, device);
       } catch (err) {
-        if (err instanceof AppError || err instanceof ActionError || err instanceof SpeechError) return fail(res, err.status ?? 400, err.message);
+        if (err instanceof AppError || err instanceof ActionError) return fail(res, err.status ?? 400, err.message);
         throw err;
       }
     },

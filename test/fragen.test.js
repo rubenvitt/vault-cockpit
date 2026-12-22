@@ -290,7 +290,6 @@ test('Fragen: Seiten, Aktionen und Unternavigation', () =>
     assert.match(page, /Neu in der Inbox: Plan/, 'unsichtbare angelegte Notiz nur als Name');
     assert.match(page, /1 Notiz gelesen/, 'vertrauliche gelesene Notiz fehlt in den Quellen');
     assert.match(page, /name="frage" value="Wie weiter\?"[\s\S]*class="chip">Wie weiter\?/);
-    assert.match(page, /href="\/lesen\/folgen\/thema\?thema=Wie\+l%C3%A4uft\+es%3F&amp;ziel=/);
     assert.match(page, /Als Notiz speichern/);
     assert.match(page, /Nachfragen/);
 

@@ -537,69 +537,22 @@ test('Markierungen: `<…>`, fremde Bilder und Code-Blöcke in Zitat und Notiz e
   assert.doesNotMatch(text, /<b>|<img|```dataviewjs|!\[\]/);
 });
 
-test('Gehört: heard vermerkt im Lesestapel, schreibt gehoert in eine vorhandene Notiz, eine neue bekommt es beim Anlegen', () => {
+test('Gehört: der Export trägt gehoert nach, ein neuerer Tag ersetzt den älteren, eine neue Notiz bekommt es beim Anlegen', () => {
   const { doc: other } = store.addDocument({ url: 'https://blatt.test/g', title: 'Gehört' });
   exporter.save(doc.id, { read: false });
   const path = pathOf();
-  assert.equal(exporter.notePath(other.id), null);
-
-  const r = exporter.heard([doc.id, other.id, doc.id, 'gibt-es-nicht']);
-  assert.deepEqual(r.map((x) => [x.state, x.doc]), [['geschrieben', doc.id], ['vermerkt', other.id], ['weg', 'gibt-es-nicht']]);
-  assert.equal(r[0].path, path);
-  assert.equal(store.get(other.id).heard_at, '2026-10-23T10:00:00.000Z');
-  assert.match(read(path), /^gehoert: 2026-10-23$/m);
-  assert.equal(idx.getNote(path).frontmatter.gehoert, '2026-10-23');
-  assert.equal(exporter.heard([doc.id])[0].state, 'aktuell');
-
-  // Ohne Notiz: das Anlegen trägt es ein.
-  const created = exporter.save(other.id, { read: false, fullText: true });
-  assert.match(read(created.path), /^gehoert: 2026-10-23\ningest: offen$/m);
-
-  // Später noch einmal gehört: der neuere Tag ersetzt den älteren.
-  const later = make({ now: () => new Date('2026-10-25T09:00:00Z') });
-  assert.equal(later.heard([doc.id])[0].state, 'geschrieben');
-  assert.equal(read(path).match(/^gehoert: .*$/gm).join(), 'gehoert: 2026-10-25');
-  later.stop();
-});
-
-test('Gehört: der Export trägt gehoert nach; scheitert der Editor, später; vertrauliche Notiz bleibt unberührt', () => {
-  exporter.save(doc.id, { read: false });
-  const path = pathOf();
   // 21:00 UTC am 22.10. ist in Berlin noch der 22.10.
-  store.markHeard([doc.id], '2026-10-22T21:00:00Z');
+  store.markHeard([doc.id, other.id], '2026-10-22T21:00:00Z');
   exporter.changed(doc.id);
   exporter.flush();
   assert.match(read(path), /^gehoert: 2026-10-22$/m);
+  const created = exporter.save(other.id, { read: false, fullText: true });
+  assert.match(read(created.path), /^gehoert: 2026-10-22\ningest: offen$/m);
 
-  // Der Sync ändert gleichzeitig: vorgemerkt, der nächste Lauf schreibt.
-  let calls = 0;
-  const flaky = {
-    ...editor,
-    setFrontmatter(args) {
-      if (!calls++) throw new Error('gerade anderweitig geändert');
-      return editor.setFrontmatter(args);
-    },
-  };
-  const svc = make({ editor: flaky });
-  const [r] = svc.heard([doc.id]);
-  assert.equal(r.state, 'fehler');
-  assert.deepEqual(svc.pending(), [doc.id]);
-  svc.flush();
-  assert.equal(read(path).match(/^gehoert: .*$/gm).join(), 'gehoert: 2026-10-23');
-  svc.stop();
-
-  // In einen vertraulichen Ordner verschoben: nur der Lesestapel.
-  const secret = '20-bereiche/Gesundheit/Stapel.md';
-  mkdirSync(join(root, '20-bereiche/Gesundheit'), { recursive: true });
-  renameSync(join(root, path), join(root, secret));
-  idx.refresh(path);
-  idx.refresh(secret);
-  const before = read(secret);
-  const later = make({ now: () => new Date('2026-10-25T09:00:00Z') });
-  assert.deepEqual(later.heard([doc.id]).map((x) => [x.state, x.path]), [['übersprungen', secret]]);
-  assert.equal(read(secret), before);
-  assert.equal(store.get(doc.id).heard_at, '2026-10-25T09:00:00.000Z');
-  later.stop();
+  store.markHeard([doc.id], '2026-10-25T09:00:00Z');
+  exporter.changed(doc.id);
+  exporter.flush();
+  assert.equal(read(path).match(/^gehoert: .*$/gm).join(), 'gehoert: 2026-10-25');
 });
 
 test('blockId: verschieden auch bei Client-IDs mit gleichem Anfang', () => {

@@ -7,7 +7,7 @@ import { hybridSearch } from '../semantic/search.js';
 import { toWebRequest, writeWebResponse } from '../http/bridge.js';
 
 /**
- * Vault-Zugang für Claudes Recherche (Themen-Folgen, src/lesen/folgen.js):
+ * Vault-Zugang für Claudes Recherche (Fragen, src/fragen/chat.js):
  * ein MCP-Server nur für einen Lauf, auf 127.0.0.1 mit zufälligem Port und
  * zufälligem Token, danach wieder zu. Nur lesen, und nie Vertrauliches: Die
  * Werkzeuge haben keinen Schalter für vertrauliche Ordner, Treffer, Links und
@@ -17,8 +17,8 @@ import { toWebRequest, writeWebResponse } from '../http/bridge.js';
  * `open()` liefert `mcp` für src/lesen/claude.js (`{ name, config }`),
  * `read()` die Pfade der Notizen, die Claude gelesen hat (für die Quellen),
  * und `close()`. Mit `open({ inbox })` (`({ title, text }) → { path }`) kommt
- * ein Werkzeug dazu, das eine neue Notiz in der Inbox anlegt (Fragen,
- * src/fragen/chat.js); `created()` nennt die angelegten.
+ * ein Werkzeug dazu, das eine neue Notiz in der Inbox anlegt; `created()`
+ * nennt die angelegten.
  */
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }], structuredContent: data });

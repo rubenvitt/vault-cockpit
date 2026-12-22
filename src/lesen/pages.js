@@ -4,16 +4,16 @@ import { hidden, flashToast } from '../web/render.js';
 
 /**
  * Seiten des Bereichs „Lesen“. Jede Seite bekommt `ctx` aus src/web/http.js:
- * `{ url, range, user, tz, write: { csrf, back }, flash, nav }` (`range`: `Range`-Header für Audio,
- * `nav`: Zusätze der Unternavigation, siehe `readingNav`).
+ * `{ url, user, tz, write: { csrf, back }, flash, nav }` (`nav`: Zusätze der
+ * Unternavigation, siehe `readingNav`).
  */
 
 /**
- * Unternavigation unter der Kopfzeile: vier Reiter für den Ablauf eines Textes
- * (Weiter · Eingang · Stapel · Folgen), der Rest unter „Mehr“ (ein `<details>`,
+ * Unternavigation unter der Kopfzeile: drei Reiter für den Ablauf eines Textes
+ * (Weiter · Eingang · Stapel), der Rest unter „Mehr“ (ein `<details>`,
  * geht ohne JavaScript). Steht man auf einer Seite aus „Mehr“, trägt der Knopf
  * ihren Namen (auf dem iPhone bleibt es bei „Mehr“, hervorgehoben: Für lange
- * Namen wie „Wiedersehen“ reicht der Platz neben vier Reitern nicht). Auf breiten Bildschirmen stehen die Einträge aus „Mehr“ als
+ * Namen wie „Wiedersehen“ reicht der Platz neben den Reitern nicht). Auf breiten Bildschirmen stehen die Einträge aus „Mehr“ als
  * eigene Reiter daneben, in Gruppen mit Trennstrich (Verarbeiten · Behalten ·
  * Feeds), und das Menü fällt weg (CSS, `.subnav-weit`).
  * Wissen und Fragen stehen unter „Suche“ (`searchNav` in src/web/layout.js).
@@ -22,7 +22,6 @@ const MAIN = [
   ['weiter', '/lesen/weiter', 'Weiter'],
   ['eingang', '/lesen/eingang', 'Eingang'],
   ['stapel', '/lesen/stapel', 'Stapel'],
-  ['folgen', '/lesen/folgen', 'Folgen'],
 ];
 const INGEST = ['ingest', '/lesen/ingest', 'Ingest', 'Entwürfe fürs Wiki abhaken', 'verarbeiten'];
 const MORE = [

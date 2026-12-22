@@ -41,9 +41,7 @@ import { createMailReader } from './lesen/mail.js';
 import { createReadingExport } from './lesen/vault-export.js';
 import { createEmbedCache } from './lesen/embed-cache.js';
 import { createSynthesisEvidence } from './lesen/synthesis-evidence.js';
-import { createSpeech, createSpeechCache } from './lesen/tts.js';
 import { createClaudeWriter } from './lesen/claude.js';
-import { createEpisodes } from './lesen/folgen.js';
 import { createResearchVault } from './lesen/research-mcp.js';
 import { createVaultChat } from './fragen/chat.js';
 import { createIngest, createNightlyClock } from './lesen/ingest.js';
@@ -162,10 +160,6 @@ const cockpitSettings = createSettingsStore({
     syncAdapter: process.env.SYNC_ADAPTER || 'obsidian-headless',
     embedUrl: process.env.EMBED_URL || null,
     embedModel: process.env.EMBED_MODEL || 'bge-m3',
-    ttsProvider: process.env.TTS_PROVIDER || null,
-    elevenlabsKey: process.env.ELEVENLABS_API_KEY || null,
-    ...(process.env.ELEVENLABS_VOICE_ID ? { elevenlabsVoice: process.env.ELEVENLABS_VOICE_ID } : {}),
-    ...(process.env.ELEVENLABS_MODEL ? { elevenlabsModel: process.env.ELEVENLABS_MODEL } : {}),
   },
 });
 
@@ -185,13 +179,6 @@ cockpitSettings.onChange(() => {
   } catch (err) {
     console.error(`Sync: Wechsel fehlgeschlagen, es läuft weiter ${sync.name}: ${err.message}`);
   }
-});
-
-// Vorlesen mit ElevenLabs („Unterwegs hören“): aus, bis unter Einstellungen →
-// Vorlesen ein Key steht. Jeder Satz landet einmal im Cache unter /data.
-const speech = createSpeech({
-  settings: () => cockpitSettings.get().tts,
-  cache: createSpeechCache({ dir: process.env.TTS_CACHE_DIR ?? '/data/tts-cache', maxBytes: (Number(process.env.TTS_CACHE_MB) || 500) * 1024 * 1024 }),
 });
 
 // Semantische Suche: Embeddings über einen Ollama-Server, eigener Vektorspeicher
@@ -446,33 +433,6 @@ const cockpitActions = createCockpitActions({
   onFlame: (task) => flameNote.afterFlame(task),
 });
 
-// Folgen aus dem Stapel (Vorlesen, Podcast, Report): ElevenLabs aus den
-// Einstellungen, Claude über die CLI mit CLAUDE_CODE_OAUTH_TOKEN; die MP3s und
-// der Stand liegen unter /data/folgen. Podcast und Report kommen als Transkript
-// unter 30-ressourcen/audio-reports in den Vault, die Texte bekommen „gehört“.
-// Zu einem Thema recherchiert Claude als Agent im ganzen Vault (eigener MCP-Server
-// je Lauf auf 127.0.0.1, nur lesend, ohne vertrauliche Ordner) und im Internet.
-const researchVault = createResearchVault({ index, semantic: currentSemantic, layoutHint: POLICY.layoutHint });
-const episodes = createEpisodes({
-  dir: process.env.FOLGEN_DIR ?? '/data/folgen',
-  store: reading,
-  tts: () => cockpitSettings.get().tts,
-  speech,
-  voices: () => cockpitSettings.get().episodes,
-  writer: createClaudeWriter({ model: () => cockpitSettings.get().episodes.model }),
-  // Wie beim Exporter: nicht in vertrauliche, ausgeschlossene oder Readwise-Ordner. Scheitert es, läuft die Folge ohne Transkript.
-  createNote: (input) => {
-    assertNoteFolder(POLICY, input.folder);
-    return editor.create(input);
-  },
-  sourceNote: (docId) => readingExport.notePath(docId),
-  heard: (docIds) => readingExport.heard(docIds),
-  research: researchVault,
-  // Als Funktion: Eine geänderte Zeitzone oder Sprache gilt ohne Neustart.
-  tz: () => cockpitSettings.get().tz,
-  language: () => cockpitSettings.get().episodes.language,
-});
-
 // Ingest ins Mycel-Wiki: Claude entwirft (eigenes Modell unter Einstellungen →
 // Lesestapel), der Nutzer hakt unter Lesen → Ingest ab, erst dann schreibt das
 // Cockpit über den Editor. Nachts entstehen Entwürfe für den Stapel: alle 10
@@ -509,14 +469,16 @@ const planter = createPlanter({
 const ingestClock = createNightlyClock({ ingest, settings: cockpitSettings, file: join(dirname(COCKPIT_SETTINGS_FILE), 'ingest-nacht.txt') });
 setInterval(() => ingestClock.tick(), 10 * 60_000).unref();
 
-// Fragen an den ganzen Vault (src/fragen): Claude sucht über denselben nur
-// lesenden Zugang wie bei den Folgen und antwortet mit Bausteinen. Neue Notizen
+// Fragen an den ganzen Vault (src/fragen): Claude sucht über einen nur
+// lesenden MCP-Server (je Lauf auf 127.0.0.1, ohne vertrauliche Ordner) und im
+// Internet und antwortet mit Bausteinen. Neue Notizen
 // legt es direkt in der Inbox an (wie die Schnelleingabe), Änderungen an
 // bestehenden schlägt es vor, geschrieben wird erst nach „Übernehmen“.
 const noteVisible = (path) => {
   const row = index.getNote(String(path ?? ''));
   return row && !row.sensitivity && !POLICY.isExcluded(row.path) ? row : null;
 };
+const researchVault = createResearchVault({ index, semantic: currentSemantic, layoutHint: POLICY.layoutHint });
 const vaultChat = createVaultChat({
   dir: process.env.FRAGEN_DIR ?? '/data/fragen',
   writer: createClaudeWriter({ model: () => cockpitSettings.get().episodes.model }),
@@ -665,18 +627,6 @@ const webHttp = process.env.WEB_CLIENT_ID
         triage: () => Boolean(jevDecider()),
         capture: (input) => cockpitActions.capture(input),
         embedCache,
-        speech,
-        episodes,
-        // Text der Transkripte zum Kopieren und für Einmal-Links: nur Notizen, die das Cockpit zeigen darf;
-        // false: vertraulich oder ausgeschlossen, dann auch nicht aus Claudes Skript; null: (noch) nicht im Index.
-        readNote: (path) => {
-          const p = String(path ?? '');
-          if (POLICY.isExcluded(p) || POLICY.sensitivityOf(p)) return false;
-          const row = index.getNote(p);
-          if (row?.sensitivity) return false;
-          return row?.content ?? null;
-        },
-        publicUrl: PUBLIC_URL,
         // Querverbindungen in der Leseansicht (VCP-73): Wikilinks nur in die Lesestapel-Notiz.
         connections: { index, semantic: currentSemantic, policy: POLICY, exporter: readingExport },
         // „In den Vault“ und „Im Vault ablegen“ (VCP-96) schreiben die Lesestapel-Notiz sofort.
@@ -799,14 +749,11 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`  Zunder      : ${z ? `${z} (! → Inbox, Brücke ${bridgeState()})` : `aus (Einstellungen → Zunder), Brücke ${bridgeState()}`}`);
   const e = cockpitSettings.get().embed;
   console.log(`  Semantik    : ${e ? `${e.model} über ${e.url}` : 'aus (Einstellungen → Embeddings)'}`);
-  const t = cockpitSettings.get().tts;
-  console.log(`  Folgen      : ${process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'Vorlesen, Podcast und Report, auch zu einem Thema mit Recherche im Vault und Internet' : 'nur Vorlesen (Podcast und Report brauchen CLAUDE_CODE_OAUTH_TOKEN)'}`);
   const ig = cockpitSettings.get().ingest;
   console.log(`  Ingest      : ${ingest.available().ok ? `Entwürfe per Knopf${ig.nightly ? `, nachts um ${ig.hour} Uhr (höchstens ${ig.limit})` : ''}, Modell ${ig.model}${ig.agent ? ', danach einpflanzen' : ''}` : 'aus (braucht CLAUDE_CODE_OAUTH_TOKEN)'}`);
   const tr = cockpitSettings.get().traum;
   console.log(`  Traum       : ${!traum ? 'aus (Fehler beim Start, siehe oben)' : !traumClaude.available() ? 'aus (braucht CLAUDE_CODE_OAUTH_TOKEN)' : tr.nightly ? `nachts um ${tr.hour} Uhr, Modell ${tr.model}, höchstens ${tr.maxPages} Seiten, Rückstau ${tr.quota} je Nacht${tr.conflicts ? ', mit Widersprüchen' : ''}` : 'aus (Einstellungen)'}`);
-  console.log(`  Fragen      : ${vaultChat.missing() ?? '/fragen, Antworten als Bausteine, Modell wie bei den Folgen'}`);
-  console.log(`  Vorlesen    : ${t ? `ElevenLabs (${t.model}, Stimme ${t.voice})` : 'Gerätestimme (Einstellungen → Vorlesen)'}`);
+  console.log(`  Fragen      : ${vaultChat.missing() ?? `/fragen, Antworten als Bausteine, Modell ${cockpitSettings.get().episodes.model}`}`);
   console.log(`  Cockpit     : ${webHttp ? `${PUBLIC_URL}/ (${cockpitSettings.get().calendars.length} Kalender, Einstellungen unter /einstellungen)` : 'aus (WEB_CLIENT_ID)'}`);
 });
 

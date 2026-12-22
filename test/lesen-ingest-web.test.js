@@ -241,14 +241,14 @@ test('Ingest: ohne Dienst keine Oberfläche, die App-JSON sagt enabled: false', 
   );
 });
 
-test('Ingest: Unternavigation mit Zahl der bereiten Entwürfe zwischen Stapel und Folgen/Markiert', async () => {
+test('Ingest: Unternavigation mit Zahl der bereiten Entwürfe hinter Stapel', async () => {
   await withIngest(async ({ html, add, ingest }) => {
     const a = add('Bereit A');
     add('Ohne Entwurf');
     ingest.put(a.id, 'bereit', { draft: draftFor('Bereit A') });
     const page = await html('/lesen/eingang');
     const nav = page.match(/<nav class="subnav[^"]*"[^]*?<\/nav>/)[0];
-    assert.deepEqual([...nav.matchAll(/class="subnav-link"[^>]*>([^<]+)/g)].map((m) => m[1]), ['Weiter', 'Eingang', 'Stapel', 'Folgen', 'Mehr']);
+    assert.deepEqual([...nav.matchAll(/class="subnav-link"[^>]*>([^<]+)/g)].map((m) => m[1]), ['Weiter', 'Eingang', 'Stapel', 'Mehr']);
     assert.deepEqual([...nav.matchAll(/class="subnav-item"[^>]*><span>([^<]+)/g)].map((m) => m[1]), ['Ingest', 'Markiert', 'Wiedersehen', 'Feeds']);
     // Breit: Gruppen mit Trennstrich (Verarbeiten · Behalten · Feeds).
     assert.deepEqual([...nav.matchAll(/class="subnav-(sep|link) subnav-weit[^"]*"[^>]*>([^<]*)/g)].map((m) => (m[1] === 'sep' ? '|' : m[2])), ['|', 'Ingest', '|', 'Markiert', 'Wiedersehen', '|', 'Feeds']);

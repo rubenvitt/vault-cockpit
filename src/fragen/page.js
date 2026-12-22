@@ -15,7 +15,7 @@ import { worklogHtml, worklogJson } from '../lesen/worklog.js';
  *
  * - `/fragen`: neue Frage und die bisherigen Gespräche; `/fragen?id=…` ein
  *   Gespräch mit Antworten als Bausteinen (src/fragen/ui.js), Nachfragen,
- *   Vorschlägen zum Übernehmen und „Als Notiz speichern“, „Als Folge vertonen“.
+ *   Vorschlägen zum Übernehmen und „Als Notiz speichern“.
  * - `/fragen/stand?id=…`: Stand der laufenden Antwort als JSON (gelesene
  *   Notizen, Worklog), damit die Seite ohne Neuladen weiß, wann sie fertig ist.
  * - `/api/fragen` und `/api/fragen?id=…`: dasselbe als JSON für die App.
@@ -80,11 +80,10 @@ export function answerHtml(t, n, ctx, { visible, links, progress = null }) {
   const follow = (turn.followups ?? []).length && n === t.turns.length - 1
     ? `<div class="fragen-weiter">${turn.followups.map((f) => `<form method="post" action="/aktion/fragen/frage" class="inline">${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: t.id, frage: f })}<button type="submit" class="chip">${esc(f)}</button></form>`).join('')}</div>`
     : '';
-  const episode = `/lesen/folgen/thema?${new URLSearchParams({ thema: question.text.replace(/\s+/g, ' ').slice(0, 300), ziel: 'Anknüpfend an meine Frage in Laterne; vertiefe, was die Antwort angerissen hat.' })}`;
   const save = turn.saved
     ? `<a href="${esc(noteHref(turn.saved))}" class="btn quiet">Gespeichert</a>`
     : `<form method="post" action="/aktion/fragen/notiz" class="inline">${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: t.id, turn: n })}<button type="submit" class="btn quiet">Als Notiz speichern</button></form>`;
-  return `<article class="fragen-antwort" id="${id}">${blocks}${created}${sources}${worklogHtml(turn.log, { tz: ctx.tz })}<div class="fragen-aktionen">${save}<a href="${esc(episode)}" class="btn quiet">Als Folge vertonen</a></div>${follow}</article>`;
+  return `<article class="fragen-antwort" id="${id}">${blocks}${created}${sources}${worklogHtml(turn.log, { tz: ctx.tz })}<div class="fragen-aktionen">${save}</div>${follow}</article>`;
 }
 
 function threadPage(chat, t, ctx, deps) {

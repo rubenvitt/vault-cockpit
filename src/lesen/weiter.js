@@ -5,25 +5,21 @@ import { readingPage } from './pages.js';
 import { docJson, jsonReply } from './json.js';
 import { isRead, remainingMinutes } from './stack.js';
 import { ENTWERFEN, EINPFLANZEN, INGEST, draftRow, ingestLink, oldestDraftFirst } from './ingest-page.js';
-import { BYTES_PER_SECOND, KINDS } from './folgen.js';
-import { clock, unheard } from './folgen-page.js';
 
 /**
  * „Weiter“ (`/lesen/weiter`): wo jeder Text im Ablauf steht und was als
- * Nächstes geht. Der Ablauf eines Textes: gespeichert → gelesen oder gehört →
+ * Nächstes geht. Der Ablauf eines Textes: gespeichert → gelesen →
  * Ingest-Entwurf → im Wiki → eingepflanzt. Statt „Ingest“ gehen nach dem Lesen
  * auch „In den Vault“ (nur die Rohquelle) und „Fertig, weg“.
  *
- * Gelesen heißt: zu Ende gelesen, mit Lesedatum oder in einer Folge gehört
+ * Gelesen heißt: zu Ende gelesen, mit Lesedatum oder früher in einer Folge gehört
  * (`isRead` in src/lesen/stack.js). Solche Texte verlassen die Leselisten
- * (Stapel, Hören, Folgen) und stehen hier unter „Entscheiden“, bis über sie
+ * (Stapel, Offline-Cache) und stehen hier unter „Entscheiden“, bis über sie
  * entschieden ist. Geschrieben wird dafür nichts: Der Stand ergibt sich aus
  * Status, Lesedatum, `heard_at`, Fortschritt und dem Ingest des Textes.
  *
  * Jeder Text steht in genau einer Stufe (`STAGES`, in dieser Reihenfolge
- * gezeigt): `pruefen` (Entwurf bereit), `anhoeren` (fertige Folge, noch nicht
- * gehört; ihre Texte warten hier statt unter „Entscheiden“, bis die Folge
- * gehört ist), `entscheiden` (gelesen, noch offen),
+ * gezeigt): `pruefen` (Entwurf bereit), `entscheiden` (gelesen, noch offen),
  * `fehler` (Entwurf oder Einpflanzen fehlgeschlagen), `weiterlesen`
  * (angefangen), `laeuft` (Claude entwirft oder pflanzt ein). Eingang und
  * ungelesener Stapel stehen nur als Zahl da, mit Link. Oben steht „Als
@@ -46,12 +42,11 @@ const ALLE_ENTWERFEN = '/aktion/lesen/weiter/entwerfen';
 const VAULT = '/aktion/lesen/doc/vault';
 const FERTIG = '/aktion/lesen/doc/fertig';
 
-export const STAGES = ['pruefen', 'anhoeren', 'entscheiden', 'fehler', 'weiterlesen', 'laeuft'];
-const STAGE_LABELS = { pruefen: 'Prüfen', anhoeren: 'Anhören', entscheiden: 'Entscheiden', fehler: 'Fehler', weiterlesen: 'Weiterlesen', laeuft: 'Läuft' };
+export const STAGES = ['pruefen', 'entscheiden', 'fehler', 'weiterlesen', 'laeuft'];
+const STAGE_LABELS = { pruefen: 'Prüfen', entscheiden: 'Entscheiden', fehler: 'Fehler', weiterlesen: 'Weiterlesen', laeuft: 'Läuft' };
 const STAGE_HINTS = {
   pruefen: 'Claude hat einen Entwurf fürs Wiki geschrieben. Abhaken, was hinein soll, dauert ein, zwei Minuten.',
-  anhoeren: 'Fertige Folgen, noch nicht gehört. Danach stehen ihre Texte unter „Entscheiden“.',
-  entscheiden: 'Gelesen oder gehört. Ins Wiki (Claude entwirft), nur als Rohquelle in den Vault oder fertig, weg.',
+  entscheiden: 'Gelesen. Ins Wiki (Claude entwirft), nur als Rohquelle in den Vault oder fertig, weg.',
   fehler: 'Hier hakt es. Erneut versuchen oder ansehen.',
   weiterlesen: 'Angefangen, noch nicht zu Ende.',
   laeuft: 'Claude arbeitet daran. Die Seite aktualisiert sich von selbst.',
@@ -71,21 +66,11 @@ function day(iso, tz) {
   return new Intl.DateTimeFormat('de-DE', { timeZone: tz, day: 'numeric', month: 'short' }).format(new Date(t));
 }
 
-/** Zuletzt fertige Folge je Text: `docId → { id, title, kind }`; `list()` liefert die neueste zuerst. */
-function heardIn(episodes) {
-  const out = new Map();
-  for (const ep of episodes?.list?.() ?? []) {
-    if (ep.status !== 'fertig') continue;
-    for (const id of ep.docs ?? []) if (!out.has(id)) out.set(id, { id: ep.id, title: ep.title, kind: ep.kind });
-  }
-  return out;
-}
-
-/** Wie gelesen: `gehoert` (mit Folge, falls bekannt) oder `gelesen`, mit Zeitpunkt; null, wenn ungelesen. */
-export function readInfo(doc, episodes = new Map()) {
+/** Wie gelesen: `gehoert` (früher in einer Folge) oder `gelesen`, mit Zeitpunkt; null, wenn ungelesen. */
+export function readInfo(doc) {
   if (!isRead(doc)) return null;
-  if (doc.heard_at && !(doc.read_at > doc.heard_at)) return { how: 'gehoert', at: doc.heard_at, episode: episodes.get(doc.id) ?? null };
-  return { how: 'gelesen', at: doc.read_at ?? null, episode: null };
+  if (doc.heard_at && !(doc.read_at > doc.heard_at)) return { how: 'gehoert', at: doc.heard_at };
+  return { how: 'gelesen', at: doc.read_at ?? null };
 }
 
 /**
@@ -129,18 +114,14 @@ export function stageOf(doc, ingest = null) {
 /**
  * Alles für Seite und JSON: Texte je Stufe, Zahlen für Eingang und
  * ungelesenen Stapel, und `next`, der eine nächste Schritt.
- * `ingest` und `episodes` sind optional (ohne Dienst keine Ingest-Stufen).
+ * `ingest` ist optional (ohne Dienst keine Ingest-Stufen).
  */
-export function weiterModel({ store, ingest = null, episodes = null }) {
-  const heard = heardIn(episodes);
-  // Ungehörte Folgen und ihre Texte: Die warten aufs Hören, nicht auf eine Entscheidung.
-  const toHear = (episodes?.list?.() ?? []).filter(unheard);
-  const waiting = new Set(toHear.flatMap((ep) => ep.docs ?? []));
+export function weiterModel({ store, ingest = null }) {
   const rows = new Map((ingest?.list() ?? []).map((e) => [e.doc_id, e]));
   const stack = store.list({ status: 'stapel', limit: -1 });
   const inbox = store.list({ status: 'eingang', limit: -1 });
   const docs = new Map([...inbox, ...stack].map((d) => [d.id, d]));
-  // Texte mit Ingest außerhalb von Eingang und Stapel (etwa aus einer Folge, schon „weg“), nur wenn es dort etwas zu tun gibt.
+  // Texte mit Ingest außerhalb von Eingang und Stapel (etwa schon „weg“), nur wenn es dort etwas zu tun gibt.
   for (const [id, e] of rows) if (!docs.has(id) && stageOf(null, e)) docs.set(id, store.get(id) ?? { id, ...e.doc, progress: 0 });
 
   const stages = Object.fromEntries(STAGES.map((k) => [k, []]));
@@ -148,15 +129,12 @@ export function weiterModel({ store, ingest = null, episodes = null }) {
   const idle = { eingang: [], stapel: [] };
   for (const doc of docs.values()) {
     const e = rows.get(doc.id) ?? null;
-    let stage = stageOf(doc, e);
-    // Nur über die Folge „gelesen“, die aber noch nicht gehört: steht unter „Anhören“.
-    if (stage === 'entscheiden' && waiting.has(doc.id) && !doc.read_at && !(doc.progress >= 1)) stage = null;
+    const stage = stageOf(doc, e);
     if (!stage) {
-      if (waiting.has(doc.id)) continue;
       idle[doc.status]?.push(doc);
       continue;
     }
-    stages[stage].push({ doc, stage, ingest: e, plant: plantOf(e), read: readInfo(doc, heard), track: trackOf(doc, e) });
+    stages[stage].push({ doc, stage, ingest: e, plant: plantOf(e), read: readInfo(doc), track: trackOf(doc, e) });
   }
   // Prüfen: wie Übersicht und Prüfseite, älteste Entwürfe zuerst; Entscheiden: zuletzt Gelesenes zuerst (frisch im Kopf); Weiterlesen: kürzeste Restzeit zuerst.
   const t = (iso) => Date.parse(iso ?? '') || 0;
@@ -165,10 +143,6 @@ export function weiterModel({ store, ingest = null, episodes = null }) {
   stages.pruefen.sort((a, b) => oldestDraftFirst(a.ingest, b.ingest) || rank.get(a.doc.id) - rank.get(b.doc.id));
   stages.entscheiden.sort((a, b) => t(b.read?.at ?? b.doc.status_changed_at) - t(a.read?.at ?? a.doc.status_changed_at));
   stages.weiterlesen.sort((a, b) => remainingMinutes(a.doc) - remainingMinutes(b.doc));
-  // Anhören: angefangene zuerst, sonst die neueste.
-  stages.anhoeren = toHear
-    .sort((a, b) => (b.position > 0) - (a.position > 0))
-    .map((ep) => ({ stage: 'anhoeren', episode: ep, docs: (ep.docs ?? []).map((id) => store.get(id)).filter(Boolean) }));
 
   const counts = {
     ...Object.fromEntries(STAGES.map((k) => [k, stages[k].length])),
@@ -185,17 +159,13 @@ export function weiterModel({ store, ingest = null, episodes = null }) {
 /**
  * Der eine nächste Schritt, nach Wert: fertige Entwürfe prüfen (Claude hat die
  * Arbeit schon getan), Gelesenes entscheiden, Fehler beheben, Angefangenes
- * weiterlesen, den Eingang sichten, dann vom Stapel lesen oder hören.
+ * weiterlesen, den Eingang sichten, dann vom Stapel lesen.
  */
 function nextStep(stages, counts, draftable) {
   const first = (k) => stages[k][0];
   if (counts.pruefen) return { stage: 'pruefen', text: counts.pruefen === 1 ? `Einen Entwurf prüfen: ${name(first('pruefen').doc)}` : `${counts.pruefen} Entwürfe warten aufs Prüfen`, href: ingestLink(first('pruefen').doc.id), label: counts.pruefen === 1 ? 'Prüfen' : 'Ersten prüfen' };
-  if (counts.anhoeren) {
-    const ep = first('anhoeren').episode;
-    return { stage: 'anhoeren', text: counts.anhoeren === 1 ? `Folge anhören: ${ep.title}` : `${counts.anhoeren} Folgen warten aufs Anhören, zuerst: ${ep.title}`, href: '/lesen/folgen#hoeren', label: ep.position > 0 ? 'Weiterhören' : 'Anhören' };
-  }
   if (counts.entscheiden) {
-    const text = counts.entscheiden === 1 ? `Gelesen oder gehört: ${name(first('entscheiden').doc)}. Wie weiter?` : `${counts.entscheiden} Texte sind gelesen oder gehört. Wie weiter?`;
+    const text = counts.entscheiden === 1 ? `Gelesen: ${name(first('entscheiden').doc)}. Wie weiter?` : `${counts.entscheiden} Texte sind gelesen. Wie weiter?`;
     return draftable.length ? { stage: 'entscheiden', text, action: ALLE_ENTWERFEN, label: draftable.length === 1 ? 'Ingest entwerfen' : `Alle ${draftable.length} entwerfen lassen` } : { stage: 'entscheiden', text, href: '#entscheiden', label: 'Entscheiden' };
   }
   if (counts.fehler) return { stage: 'fehler', text: `${plural(counts.fehler, 'Text hakt', 'Texte haken')}`, href: '#fehler', label: 'Ansehen' };
@@ -215,7 +185,7 @@ function nextStep(stages, counts, draftable) {
 function readLabel(read, tz) {
   if (!read) return null;
   const at = day(read.at, tz);
-  if (read.how === 'gehoert') return `gehört${at ? ` am ${at}` : ''}${read.episode ? ` in „${read.episode.title}“` : ''}`;
+  if (read.how === 'gehoert') return `gehört${at ? ` am ${at}` : ''}`;
   return at ? `gelesen am ${at}` : 'zu Ende gelesen';
 }
 
@@ -257,23 +227,6 @@ function actions(x, ctx, { available, planting, vault }) {
   }
 }
 
-/** Eine ungehörte Folge: Art, Länge, Stelle und ihre Texte, dazu Anhören und „Als gehört markieren“. */
-function episodeRow(x, ctx) {
-  const ep = x.episode;
-  const seconds = ep.bytes ? Math.round(ep.bytes / BYTES_PER_SECOND) : null;
-  const meta = [KINDS[ep.kind] ?? ep.kind, seconds ? clock(seconds) : ep.minutes ? `${ep.minutes} Min.` : null, ep.position > 0 ? `angefangen, bei ${clock(ep.position)}` : null].filter(Boolean).join(' · ');
-  const texts = x.docs.length ? `<p class="meta weiter-folge-texte">${x.docs.length === 1 ? 'Text' : `${x.docs.length} Texte`}: ${x.docs.map((d) => `<a href="${esc(docLink(d.id))}">${esc(name(d))}</a>`).join(', ')}</p>` : '';
-  const mark = `<form method="post" action="/aktion/lesen/folge/gehoert" class="act">${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: ep.id, gehoert: '1' })}<button type="submit" class="btn quiet">Als gehört markieren<span class="sr-only">: ${esc(ep.title)}</span></button></form>`;
-  return `<li class="weiter-item is-anhoeren" data-weiter-folge="${esc(ep.id)}">
-    <div class="weiter-item-text">
-      <div class="weiter-item-head"><a href="/lesen/folgen#hoeren" class="lesen-title">${esc(ep.title)}</a></div>
-      <span class="meta">${esc(meta)}</span>
-      ${texts}
-    </div>
-    <div class="weiter-acts"><a href="/lesen/folgen#hoeren" class="btn">${ep.position > 0 ? 'Weiterhören' : 'Anhören'}<span class="sr-only">: ${esc(ep.title)}</span></a>${mark}</div>
-  </li>`;
-}
-
 /**
  * Was vom üblichen Weg abweicht, als Wort für die Metazeile: Der Abschnitt sagt
  * schon, wo der Text steht (früher eine Reihe aus vier Status-Chips je Text).
@@ -289,7 +242,6 @@ function deviation(x) {
  * die Entwürfe in derselben Zeile wie die Ingest-Übersicht (`draftRow`).
  */
 function row(x, ctx, opts) {
-  if (x.stage === 'anhoeren') return episodeRow(x, ctx);
   const d = x.doc;
   if (x.stage === 'pruefen') return draftRow({ ...x.ingest, doc: x.ingest.doc ?? d }, ctx, { note: deviation(x) });
   const failed = x.stage === 'fehler';
@@ -329,7 +281,7 @@ function hero(model, ctx) {
  * zeigt die Seite nur, wo er eine Regel erklärt (`PAGE_HINTS`); die App bekommt
  * weiter alle.
  */
-const PAGE_HINTS = ['anhoeren', 'entscheiden'];
+const PAGE_HINTS = ['entscheiden'];
 function section(key, items, ctx, opts, tool = '') {
   if (!items.length) return '';
   return `<section class="weiter-stufe" id="${key}" aria-labelledby="weiter-${key}">
@@ -340,33 +292,25 @@ function section(key, items, ctx, opts, tool = '') {
 }
 
 /** Ungelesenes: nur Zahl und Weg dorthin, gelesen wird im Stapel. */
-function unreadSection({ counts }, folgen) {
+function unreadSection({ counts }) {
   if (!counts.eingang && !counts.stapel) return '';
-  const line = (href, label, meta, acts = '') => `<li><a href="${href}" class="lesen-title">${label}</a><span class="meta">${meta}</span>${acts}</li>`;
+  const line = (href, label, meta) => `<li><a href="${href}" class="lesen-title">${label}</a><span class="meta">${meta}</span></li>`;
   const parts = [
     counts.eingang ? line('/lesen/eingang', 'Eingang', `${plural(counts.eingang, 'Text', 'Texte')} zu sichten`) : '',
     counts.stapel
-      ? line('/lesen/stapel', 'Stapel', `${plural(counts.stapel, 'Text', 'Texte')}, etwa ${counts.stapelMinutes} Min.`, `<a href="/lesen/hoeren?zeit=15" class="btn quiet">Unterwegs hören</a>${folgen ? '<a href="/lesen/folgen/neu?zeit=30" class="btn quiet">Folge erzeugen</a>' : ''}`)
+      ? line('/lesen/stapel', 'Stapel', `${plural(counts.stapel, 'Text', 'Texte')}, etwa ${counts.stapelMinutes} Min.`)
       : '',
   ];
-  return `<section class="weiter-stufe weiter-ungelesen" aria-labelledby="weiter-ungelesen"><div class="weiter-stufe-kopf"><h2 id="weiter-ungelesen">Noch ungelesen</h2><span class="meta">Was du hörst oder zu Ende liest, landet von selbst oben unter „Entscheiden“.</span></div><ul class="weiter-unread">${parts.join('')}</ul></section>`;
+  return `<section class="weiter-stufe weiter-ungelesen" aria-labelledby="weiter-ungelesen"><div class="weiter-stufe-kopf"><h2 id="weiter-ungelesen">Noch ungelesen</h2><span class="meta">Was du zu Ende liest, landet von selbst oben unter „Entscheiden“.</span></div><ul class="weiter-unread">${parts.join('')}</ul></section>`;
 }
 
 // --- JSON --------------------------------------------------------------------
 
-const episodeItemJson = (x) => ({
-  stage: 'anhoeren',
-  episode: { id: x.episode.id, kind: x.episode.kind, kindLabel: KINDS[x.episode.kind] ?? x.episode.kind, title: x.episode.title, seconds: x.episode.bytes ? Math.round(x.episode.bytes / BYTES_PER_SECOND) : null, position: x.episode.position ?? null, bytes: x.episode.bytes ?? null, finishedAt: x.episode.finished_at ?? null },
-  docs: x.docs.map((d) => ({ id: d.id, title: d.title ?? null, url: d.url })),
-});
-
-const itemJson = (x) => (x.stage === 'anhoeren' ? episodeItemJson(x) : docItemJson(x));
-
-const docItemJson = (x) => ({
+const itemJson = (x) => ({
   ...docJson(x.doc),
   stage: x.stage,
   remaining: x.stage === 'weiterlesen' ? remainingMinutes(x.doc) : null,
-  read: x.read ? { how: x.read.how, at: x.read.at, episode: x.read.episode } : null,
+  read: x.read,
   ingest: x.ingest ? { status: x.ingest.status, error: x.ingest.error ?? null, plant: x.plant ? { status: x.plant.status, error: x.plant.error ?? null } : null } : null,
   state: stateLabel(x),
   track: x.track,
@@ -375,11 +319,11 @@ const docItemJson = (x) => ({
 // --- Routen ------------------------------------------------------------------
 
 /**
- * Seite, JSON und „Alle entwerfen“. `ingest`, `planter`, `episodes` wie in
+ * Seite, JSON und „Alle entwerfen“. `ingest`, `planter` wie in
  * src/lesen/http.js; `vault`: Lesestapel-Notizen angebunden („Nur in den Vault“).
  */
-export function weiterRoutes({ store, ingest = null, planter = null, episodes = null, vault = false }) {
-  const model = () => weiterModel({ store, ingest, episodes });
+export function weiterRoutes({ store, ingest = null, planter = null, vault = false }) {
+  const model = () => weiterModel({ store, ingest });
   return {
     pages: {
       async [WEITER](ctx) {
@@ -395,7 +339,7 @@ export function weiterRoutes({ store, ingest = null, planter = null, episodes = 
         const body = [
           hero(m, ctx),
           ...STAGES.map((k) => section(k, m.stages[k], ctx, opts, tools[k] ?? '')),
-          unreadSection(m, Boolean(episodes)),
+          unreadSection(m),
         ].join('');
         return { html: readingPage(ctx, { key: 'weiter', title: 'Wie weiter?', bodyClass: 'page-weiter lesen-spalte', body, scripts: ingest ? [assets.lesenIngest] : [] }) };
       },
@@ -410,7 +354,6 @@ export function weiterRoutes({ store, ingest = null, planter = null, episodes = 
           plantAvailable: Boolean(planter?.available?.()?.ok),
           draftable: m.draftable.length,
           vault,
-          episodes: Boolean(episodes),
         });
       },
     },

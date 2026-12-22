@@ -13,7 +13,7 @@ import { renderReview, REVIEW_CSS } from './review-render.js';
 import { renderPlan, planRoutes, PLAN_CSS } from './plan-page.js';
 import { renderHealth, healthAlert, HEALTH_CSS } from './health-render.js';
 import { offlineFiles, readingOfflineUrls, OFFLINE_CSS, OFFLINE_MARK, FILL_HEADER, SYNTHESIS_FOLDER } from './offline.js';
-import { SettingsError, MAX_CALENDARS, TTS_PROVIDERS, SYNC_ADAPTERS, reorderAreas } from '../cockpit/settings.js';
+import { SettingsError, MAX_CALENDARS, SYNC_ADAPTERS, reorderAreas } from '../cockpit/settings.js';
 import { shadowMarkdown, GRACE_MS } from '../sync/shadow-report.js';
 import { describeWeek, weekOf } from '../cockpit/week.js';
 import { ActionError, SETTABLE } from '../cockpit/actions.js';
@@ -31,15 +31,12 @@ import { TRAUM_CSS } from '../traum/http.js';
 
 const staticFile = (name, enc) => readFileSync(new URL(`./static/${name}`, import.meta.url), enc);
 const UI_JS = staticFile('ui.js', 'utf8');
-const PLAYER_JS = staticFile('player.js', 'utf8');
 const CLIENT_JS = staticFile('cockpit.js', 'utf8');
 const GRAPH_JS = staticFile('graph.js', 'utf8');
 const WHOLE_GRAPH_JS = staticFile('graph-alles.js', 'utf8');
 const OFFLINE_JS = staticFile('offline.js', 'utf8');
 const INBOX_JS = staticFile('lesen-eingang.js', 'utf8');
 const LESEN_DOC_JS = staticFile('lesen-doc.js', 'utf8');
-const LESEN_HOEREN_JS = staticFile('lesen-hoeren.js', 'utf8');
-const LESEN_FOLGEN_JS = staticFile('lesen-folgen.js', 'utf8');
 const LESEN_LINKS_JS = staticFile('lesen-verbinden.js', 'utf8');
 const LESEN_FEEDS_JS = staticFile('lesen-feeds.js', 'utf8');
 const LESEN_INGEST_JS = staticFile('lesen-ingest.js', 'utf8');
@@ -69,7 +66,7 @@ function areaAnchor(form) {
 }
 
 const hash = (s) => createHash('sha256').update(s).digest('base64url').slice(0, 10);
-const VERSION = { css: hash(CSS), ui: hash(UI_JS), player: hash(PLAYER_JS), js: hash(CLIENT_JS), graph: hash(GRAPH_JS), wholeGraph: hash(WHOLE_GRAPH_JS), graphLib: hash(GRAPH_LIB), offline: hash(OFFLINE_JS), inbox: hash(INBOX_JS), lesenDoc: hash(LESEN_DOC_JS), lesenHoeren: hash(LESEN_HOEREN_JS), lesenFolgen: hash(LESEN_FOLGEN_JS), lesenLinks: hash(LESEN_LINKS_JS), lesenFeeds: hash(LESEN_FEEDS_JS), lesenIngest: hash(LESEN_INGEST_JS), fragen: hash(FRAGEN_JS), dokumenteCrypto: hash(DOKUMENTE_CRYPTO_JS), dokumente: hash(DOKUMENTE_JS) };
+const VERSION = { css: hash(CSS), ui: hash(UI_JS), js: hash(CLIENT_JS), graph: hash(GRAPH_JS), wholeGraph: hash(WHOLE_GRAPH_JS), graphLib: hash(GRAPH_LIB), offline: hash(OFFLINE_JS), inbox: hash(INBOX_JS), lesenDoc: hash(LESEN_DOC_JS), lesenLinks: hash(LESEN_LINKS_JS), lesenFeeds: hash(LESEN_FEEDS_JS), lesenIngest: hash(LESEN_INGEST_JS), fragen: hash(FRAGEN_JS), dokumenteCrypto: hash(DOKUMENTE_CRYPTO_JS), dokumente: hash(DOKUMENTE_JS) };
 versionAssets(VERSION);
 
 /** Web-App-Manifest: Das Cockpit startet auf dem iPhone und unter Android wie eine App. */
@@ -99,7 +96,6 @@ const MANIFEST = JSON.stringify({
 const PUBLIC = new Map([
   ['/static/cockpit.css', { type: 'text/css; charset=utf-8', body: CSS, version: VERSION.css }],
   ['/static/ui.js', { type: 'text/javascript; charset=utf-8', body: UI_JS, version: VERSION.ui }],
-  ['/static/player.js', { type: 'text/javascript; charset=utf-8', body: PLAYER_JS, version: VERSION.player }],
   ['/static/cockpit.js', { type: 'text/javascript; charset=utf-8', body: CLIENT_JS, version: VERSION.js }],
   ['/static/graph.js', { type: 'text/javascript; charset=utf-8', body: GRAPH_JS, version: VERSION.graph }],
   ['/static/graph-alles.js', { type: 'text/javascript; charset=utf-8', body: WHOLE_GRAPH_JS, version: VERSION.wholeGraph }],
@@ -107,8 +103,6 @@ const PUBLIC = new Map([
   ['/static/offline.js', { type: 'text/javascript; charset=utf-8', body: OFFLINE_JS, version: VERSION.offline }],
   ['/static/lesen-eingang.js', { type: 'text/javascript; charset=utf-8', body: INBOX_JS, version: VERSION.inbox }],
   ['/static/lesen-doc.js', { type: 'text/javascript; charset=utf-8', body: LESEN_DOC_JS, version: VERSION.lesenDoc }],
-  ['/static/lesen-hoeren.js', { type: 'text/javascript; charset=utf-8', body: LESEN_HOEREN_JS, version: VERSION.lesenHoeren }],
-  ['/static/lesen-folgen.js', { type: 'text/javascript; charset=utf-8', body: LESEN_FOLGEN_JS, version: VERSION.lesenFolgen }],
   ['/static/lesen-verbinden.js', { type: 'text/javascript; charset=utf-8', body: LESEN_LINKS_JS, version: VERSION.lesenLinks }],
   ['/static/lesen-feeds.js', { type: 'text/javascript; charset=utf-8', body: LESEN_FEEDS_JS, version: VERSION.lesenFeeds }],
   ['/static/lesen-ingest.js', { type: 'text/javascript; charset=utf-8', body: LESEN_INGEST_JS, version: VERSION.lesenIngest }],
@@ -161,7 +155,7 @@ const HTML_HEADERS = {
   'content-type': 'text/html; charset=utf-8',
   'cache-control': 'no-store',
   'content-security-policy':
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; frame-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'none'",
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'same-origin',
 };
@@ -333,11 +327,6 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
     // `app=1`: Login der iOS-App, endet auf `/app/angemeldet` (Universal Link) statt mit einer Sitzung.
     const app = url.searchParams.get('app') === '1' ? appAccess?.start(url) : null;
     if (url.searchParams.get('app') === '1' && !app) return send(res, 400, renderMessage('Login nicht möglich', 'Der App-Login braucht gültige Werte für state und challenge.'));
-    // Im Rahmen des Players (/static/player.js) lässt sich Pocket ID nicht öffnen: anmelden im ganzen Fenster.
-    if (!app && req.headers['sec-fetch-dest'] === 'iframe') {
-      const next = safeNext(url.searchParams.get('next'));
-      return send(res, 200, renderMessage('Neu anmelden', 'Die Anmeldung ist abgelaufen.', { link: { href: `/login?next=${encodeURIComponent(next)}`, label: 'Anmelden', top: true } }));
-    }
     // App-Login immer mit erneuter Anmeldung bei Pocket ID (`prompt=login`): Sonst könnte eine fremde
     // App, solange Pocket ID im gemeinsamen Safari-Speicher angemeldet ist, ohne Rückfrage einen Login starten.
     const { url: target, pending } = await oidc.start(app ? { prompt: 'login' } : {});
@@ -871,13 +860,9 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
         pollMinutes: field('mail.pollMinutes'),
       },
       embed: { url: field('embed.url'), model: field('embed.model') },
-      tts: {
-        provider: TTS_PROVIDERS.includes(field('tts.provider')) ? field('tts.provider') : null,
-        key: form.get('tts.clear') ? null : field('tts.key') || stored.tts?.key || null,
-        voice: field('tts.voice'),
-        model: field('tts.model'),
-      },
-      episodes: { host: field('episodes.host'), guest: field('episodes.guest'), model: field('episodes.model'), language: field('episodes.language') },
+      // Kein Feld mehr dafür: Gespeichertes zu Vorlesen und Folgen bleibt liegen, wie es ist.
+      tts: stored.tts,
+      episodes: { ...stored.episodes, model: field('episodes.model') },
       ingest: { nightly: choice('ingest.nightly'), hour: field('ingest.hour'), model: field('ingest.model'), limit: field('ingest.limit'), agent: choice('ingest.agent') },
       traum: { nightly: choice('traum.nightly'), hour: field('traum.hour'), model: field('traum.model'), quota: field('traum.quota'), maxPages: field('traum.maxPages'), conflicts: choice('traum.conflicts') },
       sheet: {
@@ -1289,7 +1274,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   const OFFLINE_LISTS = new Set(['/lesen/stapel', '/lesen/eingang']);
   /** Seite aus dem Bereich Lesen (src/lesen/http.js). */
   async function readingPage(req, res, url, session, handler = READING_PAGES[url.pathname]) {
-    const r = await handler({ method: req.method, url, range: req.headers.range ?? null, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading?.nav ?? null });
+    const r = await handler({ method: req.method, url, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading?.nav ?? null });
     if (r.redirect) return redirect(res, r.redirect);
     // Leseansicht, Stapel (VCP-80) und Eingang (VCP-144) darf der Service Worker für offline behalten; welche Artikel, sagt `/api/lesen/offline`.
     const offline = r.html && (r.status ?? 200) === 200 && (url.pathname === '/lesen/doc' || (OFFLINE_LISTS.has(url.pathname) && !url.search)) ? { [OFFLINE_MARK]: 'lesen' } : {};
@@ -1332,14 +1317,13 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   if (sheets) ROUTES.add(sheets.path);
   if (notes || reading) ROUTES.add('/api/lesen/offline');
   for (const p of appAccess ? [...appAccess.paths, SITE_ASSOCIATION_PATH, APP_CALLBACK_PATH] : []) ROUTES.add(p);
-  if (reading?.shared) ROUTES.add(reading.shared.path);
 
   /**
    * Befehlspalette (`/static/ui.js`): Namen und Suchwörter der Ziele kennt das Script, hier
-   * steht nur, welche davon es in dieser Installation gibt. Planen (ohne Zunder), Folgen,
+   * steht nur, welche davon es in dieser Installation gibt. Planen (ohne Zunder),
    * Ingest, Fragen und Zustand sind eigene Routen und fehlen sonst.
    */
-  const PALETTE_PAGES = ['/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/folgen', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/einstellungen', '/zustand'];
+  const PALETTE_PAGES = ['/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/markiert', '/lesen/wiedersehen', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/einstellungen', '/zustand'];
   ROUTES.add('/api/palette');
 
   return {
@@ -1360,12 +1344,6 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
           ...file.headers,
         });
         return res.end(file.body);
-      }
-      // Ohne Anmeldung: Einmal-Link eines Transkripts; der Token im Link ist der Schlüssel, HEAD verbraucht ihn nicht.
-      if (reading?.shared && path === reading.shared.path && method === 'GET') {
-        const r = await reading.shared.get(url.searchParams.get('t'), { consume: req.method === 'GET' });
-        res.writeHead(r.status, r.headers);
-        return res.end(r.body);
       }
       // Ohne Anmeldung: Apple holt die Datei für Universal Links; `/app/angemeldet` sieht nur, wer den Link im Browser öffnet, der Code darin bleibt unbenutzt.
       if (appAccess && method === 'GET' && path === SITE_ASSOCIATION_PATH) return json(res, 200, appAccess.siteAssociation);

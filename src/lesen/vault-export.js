@@ -33,7 +33,7 @@ import { safeWikiMarkdown } from './wiki-markdown.js';
  * dort ein Datum, das Cockpit fasst es danach nicht mehr an. Der Ingest des
  * Cockpits (src/lesen/ingest.js) setzt es nicht (`markIngest: false`), sonst
  * holte der Skill den Text nach einem Abbruch ein zweites Mal. `gehoert:` trägt
- * den Tag, an dem der Text zuletzt gehört wurde (`heard`, aus den Folgen).
+ * den Tag, an dem der Text zuletzt gehört wurde (`heard_at`, setzt heute nichts mehr).
  *
  * Gefunden wird die Notiz über `lesestapel_id` im Frontmatter (Index), nicht
  * über einen Pfad: Umbenennen und Verschieben in Obsidian schadet nicht. Liegt
@@ -432,36 +432,6 @@ export function createReadingExport({ vaultPath, index, editor, policy, store, s
     /** Pfad der Lesestapel-Notiz zum Dokument oder null. */
     notePath: (docId) => locate(String(docId))?.path ?? null,
 
-    /**
-     * Gehört (Folgen): `heard_at` im Lesestapel setzen und, wo es schon eine
-     * beschreibbare Notiz gibt, sofort `gehoert:` mit dem Tag. Ohne Notiz
-     * bleibt es beim Lesestapel; eine später angelegte bekommt das Feld beim
-     * Anlegen. Liefert je Dokument den Zustand: `vermerkt` (ohne Notiz),
-     * `geschrieben`, `aktuell`, `übersprungen` (vertraulich oder importiert),
-     * `weg` (unbekannt) oder `fehler`; dann holt der entprellte Export es nach.
-     */
-    heard(docIds) {
-      const ids = [...new Set([...docIds].map(String))];
-      const docs = new Map(store.markHeard(ids, now()).map((d) => [d.id, d]));
-      return ids.map((id) => {
-        const doc = docs.get(id);
-        if (!doc) return { state: 'weg', doc: id };
-        const found = locate(id);
-        if (!found) return { state: 'vermerkt', doc: id };
-        if (!found.writable) return { state: 'übersprungen', path: found.path, doc: id, reason: `„${found.path}“ liegt in einem vertraulichen oder importierten Ordner` };
-        const gehoert = dayOf(doc.heard_at, settings.get().tz);
-        if (!laterThan(index.getNote(found.path)?.frontmatter.gehoert, gehoert)) return { state: 'aktuell', path: found.path, doc: id };
-        try {
-          editor.setFrontmatter({ path: found.path, set: { gehoert } });
-          return { state: 'geschrieben', path: found.path, doc: id };
-        } catch (err) {
-          store.markExportPending(id);
-          schedule();
-          logger.warn?.(`Lesestapel → Vault: „gehört“ später noch einmal — ${err.message}`);
-          return { state: 'fehler', path: found.path, doc: id, error: err.message };
-        }
-      });
-    },
     pending: () => store.listExportPending().map((r) => r.doc_id),
     status: () => ({ ...status }),
 

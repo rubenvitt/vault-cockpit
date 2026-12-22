@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createReadingStore } from '../src/lesen/store.js';
 import { isRead, stackRoutes } from '../src/lesen/stack.js';
-import { listenQueue } from '../src/lesen/listen.js';
 import { readInfo, stageOf, trackOf, weiterModel, weiterRoutes } from '../src/lesen/weiter.js';
 
 /** Lesestapel im Speicher; `add` legt einen Text auf den Stapel (oder mit `status` anderswohin). */
@@ -42,11 +41,11 @@ test('Weiter: gehört, mit Lesedatum oder zu Ende gelesen gilt als gelesen', () 
   assert.equal(isRead({ progress: 0 }), false);
   assert.equal(isRead({ progress: 0.5 }), false);
   assert.equal(isRead({ progress: 1 }), true);
-  assert.equal(isRead({ progress: 0, heard_at: '2026-10-24T08:00:00.000Z' }), true, 'im Podcast gehört = gelesen');
+  assert.equal(isRead({ progress: 0, heard_at: '2026-10-24T08:00:00.000Z' }), true, 'früher gehört = gelesen');
   assert.equal(isRead({ progress: 0, read_at: '2026-10-24T08:00:00.000Z' }), true);
-  assert.deepEqual(readInfo({ progress: 0, heard_at: '2026-10-24T08:00:00.000Z' }, new Map([[undefined, null]])), { how: 'gehoert', at: '2026-10-24T08:00:00.000Z', episode: null });
+  assert.deepEqual(readInfo({ progress: 0, heard_at: '2026-10-24T08:00:00.000Z' }), { how: 'gehoert', at: '2026-10-24T08:00:00.000Z' });
   assert.equal(readInfo({ progress: 0, heard_at: '2026-10-24T08:00:00.000Z', read_at: '2026-10-25T08:00:00.000Z' }).how, 'gelesen', 'später gelesen schlägt früher gehört');
-  assert.deepEqual(readInfo({ progress: 1 }), { how: 'gelesen', at: null, episode: null });
+  assert.deepEqual(readInfo({ progress: 1 }), { how: 'gelesen', at: null });
   assert.equal(readInfo({ progress: 0.3 }), null);
 });
 
@@ -90,9 +89,8 @@ test('Weiter: Modell sortiert nach Stufen, zählt Ungelesenes und nennt den näc
   store.markHeard([gehoert], '2026-10-24T08:00:00.000Z');
   ingest.put(bereit, 'bereit');
   ingest.put(weg, 'fehler', { error: 'Claude antwortete nicht' });
-  const episodes = { list: () => [{ id: 'ep1', status: 'fertig', heard_at: '2026-10-24T09:00:00.000Z', title: 'Podcast: Gehört im Podcast', kind: 'podcast', docs: [gehoert] }] };
 
-  const m = weiterModel({ store, ingest, episodes });
+  const m = weiterModel({ store, ingest });
   assert.deepEqual(titles(m.stages.pruefen), ['Entwurf bereit']);
   assert.deepEqual(titles(m.stages.entscheiden).sort(), ['Gehört im Podcast', 'Zu Ende gelesen']);
   assert.deepEqual(titles(m.stages.fehler), ['Schon weg'], 'Fehler auch für Texte, die nicht mehr auf dem Stapel liegen');
@@ -100,15 +98,15 @@ test('Weiter: Modell sortiert nach Stufen, zählt Ungelesenes und nennt den näc
   assert.deepEqual(m.stages.laeuft, []);
   assert.equal(m.counts.stapel, 1, 'nur Ungelesenes ohne Entwurf zählt als Stapel');
   assert.equal(m.counts.eingang, 1);
-  assert.deepEqual(m.stages.entscheiden.find((x) => x.doc.id === gehoert).read.episode, { id: 'ep1', title: 'Podcast: Gehört im Podcast', kind: 'podcast' });
+  assert.equal(m.stages.entscheiden.find((x) => x.doc.id === gehoert).read.how, 'gehoert');
   assert.deepEqual(new Set(m.draftable), new Set([gehoert, gelesen]));
   assert.equal(m.next.stage, 'pruefen', 'fertige Entwürfe zuerst: Claude hat die Arbeit schon getan');
 
   ingest.rows.delete(bereit);
-  const next = weiterModel({ store, ingest, episodes }).next;
+  const next = weiterModel({ store, ingest }).next;
   assert.equal(next.stage, 'entscheiden');
   assert.equal(next.label, 'Alle 2 entwerfen lassen');
-  assert.equal(weiterModel({ store, ingest: null, episodes }).next.href, '#entscheiden', 'ohne Ingest: zur Liste, nicht zum Entwerfen');
+  assert.equal(weiterModel({ store, ingest: null }).next.href, '#entscheiden', 'ohne Ingest: zur Liste, nicht zum Entwerfen');
 });
 
 test('Weiter: Seite mit „Als Nächstes“, Stufen als Zeilen und Knöpfen, alles ohne Inline-Skripte', async () => {
@@ -119,20 +117,20 @@ test('Weiter: Seite mit „Als Nächstes“, Stufen als Zeilen und Knöpfen, all
   const busy = add('In Arbeit');
   store.markHeard([gehoert], '2026-10-24T08:00:00.000Z');
   ingest.put(busy, 'entwirft');
-  const routes = weiterRoutes({ store, ingest, vault: true, episodes: { list: () => [{ id: 'e', status: 'fertig', heard_at: '2026-10-24T09:00:00.000Z', title: 'Podcast: Gehört', docs: [gehoert] }] } });
+  const routes = weiterRoutes({ store, ingest, vault: true });
   const { html } = await routes.pages['/lesen/weiter'](ctx());
   noInline(html);
   assert.match(html, /<a href="\/lesen\/weiter" class="subnav-link" aria-current="page">Weiter<\/a>/);
-  assert.match(html, /<h2 id="weiter-next">Als Nächstes<\/h2><p>Gelesen oder gehört: Gehört &lt;b&gt;fett&lt;\/b&gt;\. Wie weiter\?<\/p>/);
+  assert.match(html, /<h2 id="weiter-next">Als Nächstes<\/h2><p>Gelesen: Gehört &lt;b&gt;fett&lt;\/b&gt;\. Wie weiter\?<\/p>/);
   assert.match(html, /<section class="weiter-stufe" id="entscheiden"/);
-  assert.match(html, /gehört am 24\. Okt\. in „Podcast: Gehört“/);
+  assert.match(html, /gehört am 24\. Okt\./);
   assert.match(html, /action="\/aktion\/lesen\/ingest\/entwerfen"[^]*Ins Wiki: entwerfen/);
   assert.match(html, /action="\/aktion\/lesen\/doc\/vault"[^]*name="volltext" value="1"[^]*Nur in den Vault/);
   assert.match(html, /action="\/aktion\/lesen\/doc\/fertig"[^]*Fertig, weg/);
   // Keine Reihe aus Status-Chips mehr: Der Abschnitt sagt, wo der Text steht, der Rest steht in der Metazeile.
   assert.ok(!html.includes('weiter-spur'));
   const item = (id) => html.match(new RegExp(`<li class="weiter-item[^"]*" data-weiter-doc="${id}"[^]*?\\n  </li>`))[0];
-  assert.match(item(gehoert), /^<li class="weiter-item is-entscheiden"[^]*<span class="meta">10 Min\. · gehört am 24\. Okt\. in „Podcast: Gehört“<\/span>/);
+  assert.match(item(gehoert), /^<li class="weiter-item is-entscheiden"[^]*<span class="meta">10 Min\. · gehört am 24\. Okt\.<\/span>/);
   assert.match(item(gehoert), /<div class="weiter-acts">(<form [^]*?<\/form>){3}<\/div>/, 'drei Wege, zum Text führt der Titel');
   assert.match(html, /href="\/lesen\/doc\?id=[^"]+#weiter" class="btn">Weiterlesen/);
   assert.equal(html.match(/class="btn primary"/g).length, 1, 'der eine Hauptknopf steht unter „Als Nächstes“');
@@ -143,7 +141,7 @@ test('Weiter: Seite mit „Als Nächstes“, Stufen als Zeilen und Knöpfen, all
   assert.match(html, /\/static\/lesen-ingest\.js/);
   assert.ok(!html.includes('<b>fett</b>'), 'Titel maskiert');
   // Hinweise nur, wo sie eine Regel erklären.
-  assert.match(html, /<p class="meta">Gelesen oder gehört\. Ins Wiki/);
+  assert.match(html, /<p class="meta">Gelesen\. Ins Wiki/);
   assert.ok(!html.includes('Die Seite aktualisiert sich von selbst'));
 
   // Ohne Lesestapel-Notizen kein „Nur in den Vault“; ohne Claude kein Entwerfen.
@@ -189,7 +187,7 @@ test('Weiter: „Prüfen“ zeigt die Entwürfe wie die Ingest-Übersicht, Fehle
   assert.match(failed, /name="force" value="1"><button type="submit" class="btn">Erneut entwerfen/);
   assert.match(html, /<span class="meta">10 Min\. · zu Ende gelesen · Entwurf verworfen<\/span>/);
   // Ungelesenes nur als Zahl mit Weg dorthin.
-  assert.match(html, /<ul class="weiter-unread"><li><a href="\/lesen\/stapel" class="lesen-title">Stapel<\/a><span class="meta">1 Text, etwa 6 Min\.<\/span><a href="\/lesen\/hoeren\?zeit=15" class="btn quiet">Unterwegs hören<\/a><\/li><\/ul>/);
+  assert.match(html, /<ul class="weiter-unread"><li><a href="\/lesen\/stapel" class="lesen-title">Stapel<\/a><span class="meta">1 Text, etwa 6 Min\.<\/span><\/li><\/ul>/);
 });
 
 test('Weiter: leer heißt erledigt', async () => {
@@ -225,10 +223,10 @@ test('Weiter: JSON für die App mit Stufen, Spur und nächstem Schritt', async (
   const data = JSON.parse(body);
   assert.equal(data.next.stage, 'entscheiden');
   assert.equal(data.counts.entscheiden, 1);
-  assert.deepEqual(data.stages.map((s) => s.key), ['pruefen', 'anhoeren', 'entscheiden', 'fehler', 'weiterlesen', 'laeuft']);
-  const item = data.stages[2].items[0];
+  assert.deepEqual(data.stages.map((s) => s.key), ['pruefen', 'entscheiden', 'fehler', 'weiterlesen', 'laeuft']);
+  const item = data.stages[1].items[0];
   assert.equal(item.heardAt, '2026-10-24T08:00:00.000Z');
-  assert.deepEqual(item.read, { how: 'gehoert', at: '2026-10-24T08:00:00.000Z', episode: null });
+  assert.deepEqual(item.read, { how: 'gehoert', at: '2026-10-24T08:00:00.000Z' });
   assert.equal(item.track[0].label, 'Gehört');
   assert.equal(data.draftable, 1);
 });
@@ -240,44 +238,10 @@ test('Stapel: Gehörtes und Gelesenes verlassen die Leseliste, ein Hinweis führ
   add('Offen', { minutes: 5 });
   store.markHeard([gehoert]);
   const { html } = await stackRoutes({ store }).pages['/lesen/stapel'](ctx('/lesen/stapel'));
-  assert.match(html, /<a href="\/lesen\/weiter#entscheiden">2 Texte sind gelesen oder gehört – wie weiter\?<\/a>/);
+  assert.match(html, /<a href="\/lesen\/weiter#entscheiden">2 Texte sind gelesen – wie weiter\?<\/a>/);
   assert.match(html, /class="lesen-title">Offen</);
   assert.ok(!/class="lesen-title">(Gehört|Gelesen)</.test(html));
   const json = JSON.parse((await stackRoutes({ store }).pages['/api/lesen/stapel'](ctx('/api/lesen/stapel'))).body);
   assert.equal(json.count, 1);
   assert.equal(json.decide, 2);
-  // Unterwegs hören fängt Gehörtes nicht noch einmal an.
-  assert.deepEqual(listenQueue(store, 15).items.map((d) => d.title), ['Offen']);
-});
-
-test('Weiter: ungehörte Folge steht unter „Anhören“, ihre Texte erst nach dem Hören unter „Entscheiden“', async () => {
-  const { store, add } = setup();
-  const a = add('Im Podcast A');
-  const b = add('Im Podcast B', { progress: 1 });
-  store.markHeard([a, b], '2026-10-24T08:00:00.000Z');
-  const ep = { id: 'ep', status: 'fertig', heard_at: null, kind: 'podcast', title: 'Podcast: A und 1 weitere', bytes: 16_000 * 600, position: 0, docs: [a, b] };
-  const episodes = { list: () => [ep] };
-  let m = weiterModel({ store, episodes });
-  assert.equal(m.counts.anhoeren, 1);
-  assert.deepEqual(m.stages.anhoeren[0].docs.map((d) => d.title), ['Im Podcast A', 'Im Podcast B']);
-  assert.deepEqual(titles(m.stages.entscheiden), ['Im Podcast B'], 'zu Ende gelesen bleibt zu entscheiden, nur Gehörtes wartet auf die Folge');
-  assert.equal(m.counts.stapel, 0, 'wartet auf die Folge, zählt nicht als Stapel');
-  assert.deepEqual([m.next.stage, m.next.label, m.next.href], ['anhoeren', 'Anhören', '/lesen/folgen#hoeren']);
-
-  const { html } = await weiterRoutes({ store, episodes }).pages['/lesen/weiter'](ctx());
-  noInline(html);
-  assert.match(html, /<section class="weiter-stufe" id="anhoeren"/);
-  assert.match(html, /Podcast · 10:00/);
-  assert.match(html, /2 Texte: <a href="\/lesen\/doc\?id=[^"]+">Im Podcast A<\/a>/);
-  assert.match(html, /action="\/aktion\/lesen\/folge\/gehoert"[^]*name="gehoert" value="1"[^]*Als gehört markieren/);
-  assert.ok(!html.includes('weiter-summe'), 'keine Chip-Leiste mehr');
-
-  ep.position = 120;
-  assert.equal(weiterModel({ store, episodes }).next.label, 'Weiterhören');
-  ep.heard_at = '2026-10-25T08:00:00.000Z';
-  m = weiterModel({ store, episodes });
-  assert.equal(m.counts.anhoeren, 0);
-  assert.deepEqual(titles(m.stages.entscheiden).sort(), ['Im Podcast A', 'Im Podcast B']);
-  const json = JSON.parse((await weiterRoutes({ store, episodes: { list: () => [{ ...ep, heard_at: null }] } }).pages['/api/lesen/weiter'](ctx('/api/lesen/weiter'))).body);
-  assert.deepEqual(json.stages[1].items[0].episode, { id: 'ep', kind: 'podcast', kindLabel: 'Podcast', title: 'Podcast: A und 1 weitere', seconds: 600, position: 120, bytes: 16_000 * 600, finishedAt: null });
 });
