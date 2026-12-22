@@ -1177,6 +1177,14 @@ Notizansicht, Balken als SVG, weil die Content-Security-Policy keine Inline-Stil
 erlaubt). Wikilinks und Notizkarten zeigen nur auf Notizen, die das Cockpit
 zeigen darf.
 
+- **Skills**: Claude arbeitet nach den Skills aus dem Vault
+  (`_System/claude-skills/<name>/SKILL.md`, `src/fragen/skills.js`), bei jedem Lauf
+  frisch gelesen. Eine normale Frage nimmt `wiki-query`; die übrigen stehen auf
+  `/fragen` zur Wahl. **Kristallisieren** (`wiki-crystallize`) nimmt das ganze
+  Gespräch als Material. Was ein Skill schreiben will, kommt als Vorschlag mit Haken
+  und wird zusammen übernommen; eine neue Fassung ersetzt die offenen Vorschläge
+  der alten. Zunder liest ein gewählter Skill nur. Was es hier nicht gibt (Mail, Kalender,
+  Shell, Programme), nennt die Auswahl, und Claude lässt diese Schritte aus.
 - **Nachfragen**: Jede Frage bekommt die letzten sechs Fragen und Antworten des
   Gesprächs mit. Unter der letzten Antwort stehen Claudes Vorschläge für die
   nächste Frage als Knöpfe. Gespräche liegen als `<id>.json` unter `FRAGEN_DIR`
@@ -1200,7 +1208,8 @@ stehen die gelesenen Notizen und Webseiten. Modell unter
 **Einstellungen → Lesestapel → Fragen** (Standard `sonnet`), Abbruch nach 20 Minuten. JSON für die
 App: `/api/fragen` (Gespräche) und `/api/fragen?id=…` (ein Gespräch mit
 Bausteinen); gefragt wird mit `POST /aktion/fragen/frage` (`frage`, `id` für eine
-Nachfrage, `internet=1`).
+Nachfrage, `skill`, `internet=1`), übernommen mit `POST /aktion/fragen/uebernehmen`
+(`id`, `turn`, `block` oder `bloecke=0,2`).
 
 ### Dokumente
 
@@ -1760,7 +1769,7 @@ npm ci && npm test
 - `src/graph/` — Graph um eine Notiz mit Aufgaben- und Termin-Knoten, Graph über den ganzen Vault mit vorberechnetem Layout (`whole.js`)
 - `src/health/` — Zustand der Hintergrunddienste für `/zustand` und `/health`, Maskieren von Fehlertexten
 - `src/lesen/` — Lesestapel: SQLite-Speicher (`store.js`), SSRF-sicheres Holen (`fetch.js`), Readability und Säubern (`extract.js`), Seiten und Routen (`pages.js`, `http.js`), Leseansicht mit gespeicherten Markierungen (`doc.js`, Textanker in `anchor.js`), Querverbindungen (`connections.js`, Embeddings der Markierungen in `embed-cache.js`)
-- `src/fragen/` — Fragen an den Vault: Gespräche und Claudes Lauf (`chat.js`), Bausteine der Antworten mit Schema, Prüfung und HTML (`ui.js`), Seiten und Aktionen (`page.js`)
+- `src/fragen/` — Fragen an den Vault: Gespräche und Claudes Lauf (`chat.js`), Bausteine der Antworten mit Schema, Prüfung und HTML (`ui.js`), Skills aus dem Vault (`skills.js`), Seiten und Aktionen (`page.js`)
 - `src/web/` — Web-Cockpit: OIDC-Login mit PKCE, signiertes Sitzungs-Cookie, HTML der Wochenansicht, Einstellungen, Suche und Graph
 - `sync/` — Image des Sidecars `vault-sync` (Obsidian Headless mit Status-Wrapper)
 

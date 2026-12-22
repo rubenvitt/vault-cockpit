@@ -52,7 +52,7 @@ const BLOCK = {
       text: { ...str, description: 'Markdown zum Anhängen (append; kommt direkt hinter die letzte Zeile, Listen laufen weiter; für einen neuen Absatz mit einer Leerzeile beginnen) oder Inhalt der neuen Notiz (create)' },
       old_text: str,
       new_text: str,
-      set: { type: 'array', items: obj(['key', 'value'], { key: str, value: { ...str, description: 'Wert; leer entfernt das Feld' } }) },
+      set: { type: 'array', items: obj(['key', 'value'], { key: str, value: { ...str, description: 'Wert; leer entfernt das Feld' }, values: { type: 'array', items: str, description: 'Statt value für Listen (tags, sources, relations): alle Einträge' } }) },
       folder: str,
       name: str,
       why: { ...str, description: 'Ein Satz, warum' },
@@ -172,8 +172,23 @@ function normalizeProposal(b) {
     const newText = String(b.new_text ?? '').slice(0, MAX_TEXT);
     return oldText.trim() && oldText !== newText ? { type: 'proposal', action, path: p, old_text: oldText, new_text: newText, why } : null;
   }
-  const set = list(b.set).slice(0, 20).map((s) => ({ key: cell(s?.key).slice(0, 60), value: cell(s?.value) })).filter((s) => /^[A-Za-z0-9_-]+$/.test(s.key));
+  const set = list(b.set).slice(0, 20).map((s) => ({ key: cell(s?.key).slice(0, 60), value: cell(s?.value), ...(Array.isArray(s?.values) && s.values.length ? { values: list(s.values).map(cell).filter(Boolean) } : {}) })).filter((s) => /^[A-Za-z0-9_-]+$/.test(s.key));
   return set.length ? { type: 'proposal', action, path: p, set, why } : null;
+}
+
+/** Vorschlag, über den noch nicht entschieden ist. */
+export const isOpen = (b) => b.type === 'proposal' && !b.applied && !b.dismissed;
+const fieldText = (s) => `${s.key}: ${s.values ? s.values.join(', ') : s.value || '(entfernen)'}`;
+
+/** Vorschläge mit Stand, damit Claude sie bei einer Nachfrage kennt. */
+export function proposalsText(blocks) {
+  return blocks
+    .filter((b) => b.type === 'proposal')
+    .map((b) => {
+      const what = b.action === 'replace' ? `${b.old_text}\n→\n${b.new_text}` : b.action === 'frontmatter' ? b.set.map(fieldText).join('\n') : b.text;
+      return `<vorschlag art="${b.action}" ziel="${b.path ?? `${b.folder}/${b.name}.md`}" stand="${b.applied ? 'übernommen' : b.dismissed ? 'verworfen' : 'offen'}">\n${what}\n</vorschlag>`;
+    })
+    .join('\n');
 }
 
 const LABELS = { append: 'Anhängen', replace: 'Ersetzen', frontmatter: 'Frontmatter', create: 'Neue Notiz' };
@@ -281,14 +296,17 @@ function renderProposal(b, i, ctx) {
   let preview;
   if (b.action === 'append') preview = `<pre class="fragen-plus">${esc(b.text)}</pre>${b.heading ? `<p class="meta">unter „${esc(b.heading)}“</p>` : '<p class="meta">am Ende der Notiz</p>'}`;
   else if (b.action === 'replace') preview = `<pre class="fragen-minus">${esc(b.old_text)}</pre><pre class="fragen-plus">${esc(b.new_text) || '<i>(entfernen)</i>'}</pre>`;
-  else if (b.action === 'frontmatter') preview = `<pre class="fragen-plus">${b.set.map((s) => esc(s.value ? `${s.key}: ${s.value}` : `${s.key}: (entfernen)`)).join('\n')}</pre>`;
+  else if (b.action === 'frontmatter') preview = `<pre class="fragen-plus">${b.set.map((s) => esc(fieldText(s))).join('\n')}</pre>`;
   else preview = `<pre class="fragen-plus">${esc(b.text)}</pre>`;
   const state = b.applied
     ? `<p class="fragen-erledigt">Übernommen${b.applied.path ? `: ${noteLink(ctx, b.applied.path)}` : ''}</p>`
     : b.dismissed
       ? '<p class="meta">Verworfen</p>'
       : `<div class="fragen-vorschlag-knoepfe">${form(ctx, '/aktion/fragen/uebernehmen', { block: i }, 'Übernehmen', 'btn primary')}${form(ctx, '/aktion/fragen/verwerfen', { block: i }, 'Verwerfen')}</div>`;
-  return `<section class="fragen-vorschlag${b.applied ? ' is-done' : ''}"><div class="fragen-vorschlag-kopf"><span class="folge-art">${LABELS[b.action]}</span><span>${where}</span></div>${b.why ? `<p>${esc(b.why)}</p>` : ''}${preview}${state}</section>`;
+  const problem = b.error && isOpen(b) ? `<p class="problem">Nicht übernommen: ${esc(b.error)}</p>` : '';
+  // Mehrere offene Vorschläge: Haken, die das gemeinsame Formular am Ende der Antwort abschickt.
+  const pick = ctx.write && ctx.pick && isOpen(b) ? `<input type="checkbox" name="bloecke" value="${i}" form="${ctx.pick}" checked aria-label="${esc(`${LABELS[b.action]}: ${b.path ? titleOf(b.path) : b.name}`)}">` : '';
+  return `<section class="fragen-vorschlag${b.applied ? ' is-done' : ''}"><div class="fragen-vorschlag-kopf">${pick}<span class="folge-art">${LABELS[b.action]}</span><span>${where}</span></div>${b.why ? `<p>${esc(b.why)}</p>` : ''}${preview}${problem}${state}</section>`;
 }
 
 /** Webquellen einer Antwort, nur http(s). */

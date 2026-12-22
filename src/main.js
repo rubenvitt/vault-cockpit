@@ -44,6 +44,7 @@ import { createSynthesisEvidence } from './lesen/synthesis-evidence.js';
 import { createClaudeWriter } from './lesen/claude.js';
 import { createResearchVault } from './lesen/research-mcp.js';
 import { createVaultChat } from './fragen/chat.js';
+import { createSkills } from './fragen/skills.js';
 import { createIngest, createNightlyClock } from './lesen/ingest.js';
 import { createPlanter } from './lesen/einpflanzen.js';
 import { createAgentLock } from './lesen/agent-lock.js';
@@ -483,6 +484,8 @@ const vaultChat = createVaultChat({
   dir: process.env.FRAGEN_DIR ?? '/data/fragen',
   writer: createClaudeWriter({ model: () => cockpitSettings.get().episodes.model }),
   research: researchVault,
+  skills: createSkills({ vaultPath: VAULT_PATH }),
+  zunder,
   // Ein Text, der mit `!` oder `>` anfängt, wäre in der Schnelleingabe eine Aufgabe oder ein Artikel.
   inbox: ({ title, text }) => cockpitActions.capture({ title, text: /^\s*[!>]/.test(text) ? `\u200b${text}` : text }),
   task: (text) => cockpitActions.capture({ text }),
