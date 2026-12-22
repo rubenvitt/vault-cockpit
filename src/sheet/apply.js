@@ -1,8 +1,8 @@
 import { addDays, localDate, weekId, weekOf, zonedToUtc } from '../cockpit/week.js';
 import { answerText, line, plain, RESULTS } from './blocks.js';
 import { dayStart, dayTasks } from './collect.js';
-import { FEUER_TYPE, planFeuer } from '../cockpit/feuer.js';
-import { parentOf, RITUAL_KINDS, ritualEntries, ritualNote } from './ritual.js';
+import { baseName, FEUER_TYPE, planFeuer } from '../cockpit/feuer.js';
+import { linkLine, markRow, parentOf, RITUAL_KINDS, ritualEntries, ritualNote } from './ritual.js';
 import { feuerInput, fillTracker, trackerValues, weekEntries, weekReviewText } from './week.js';
 
 /**
@@ -336,9 +336,24 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       async prepare(e, sheet) {
         needsNote(sheet);
         const link = linkTo(sheet.entries.find((x) => x.kind === 'ritualNote').before.path);
-        return { path: sheet.ritual.path, sections: previewSections(sheet.ritual.path, [[parentOf(sheet).heading, (before) => (before?.includes(link) ? before : [before ?? '', `- ${link}`].filter(Boolean).join('\n'))]]) };
+        return { path: sheet.ritual.path, sections: previewSections(sheet.ritual.path, [[parentOf(sheet).heading, (before) => linkLine(before, link)]]) };
       },
       run: (e) => KIND.note.run(e),
+      undo: (e) => KIND.note.undo(e),
+    },
+    ritualTable: {
+      async prepare(e, sheet) {
+        needsNote(sheet);
+        const path = sheet.ritual.table;
+        const note = baseName(sheet.entries.find((x) => x.kind === 'ritualNote').before.path);
+        const headings = [...String(collector.index.getNote(path)?.content ?? '').matchAll(/^## (.+)$/gm)].map((m) => m[1].trim());
+        const sections = headings.map((heading) => {
+          const before = editor.sectionOf({ path, heading });
+          return { heading, before, after: markRow(before, sheet, note) };
+        }).filter((s) => s.after !== null);
+        return { path, sections: sections.slice(0, 1) };
+      },
+      run: async (e) => ({ ...(await KIND.note.run(e)), hint: e.before.sections.length ? null : 'In der Tabelle war keine passende Zeile.' }),
       undo: (e) => KIND.note.undo(e),
     },
     ritualClose: {
@@ -464,7 +479,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
           e.state = 'failed';
           e.error = line(err.message, 300);
           // Beim nächsten Versuch die Notiz neu lesen, außer es steht schon etwas darin.
-          if (['note', 'evaluation', 'weekNote', 'tracker', 'ritualNote', 'ritualLink'].includes(e.kind) && !e.started) delete e.before;
+          if (['note', 'evaluation', 'weekNote', 'tracker', 'ritualNote', 'ritualLink', 'ritualTable'].includes(e.kind) && !e.started) delete e.before;
         }
         save();
       }

@@ -843,8 +843,8 @@ const RITUAL_NOTES = {
   [OLD_STORM]: '---\ntype: feuersturm\nstatus: aktiv\nstart: "2025-11-17"\nende: "2026-02-08"\nzyklus: "[[Zyklus 2026-H1]]"\n---\n# Feuersturm\n\n## Ziele (max. 3)\n\n### Ziel 1: Regal\n\n### Ziel 2: Chor\n\n## 12-Wochen-Review\n',
   '20-phoenix/reviews/Feuer-Review W1 - 2026-Q1.md': '---\ntype: feuer-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\nwoche: W1\nscore: 60\n---\n## Was lief gut?\n\nHolz gekauft\n',
   '20-phoenix/reviews/Feuer-Review W12 - 2026-Q1.md': '---\ntype: feuer-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\nwoche: W12\nscore: 80\n---\n',
-  [CYCLE]: '---\ntype: phönix-zyklus\nstatus: aktiv\nende: "2026-02-15"\nära: "[[Ära 1]]"\n---\n# Zyklus\n\n## Zyklus-Ziele\n\n### Werkstatt\n\n## Reviews & Bilanzen\n\n- alt\n',
-  '20-phoenix/Ära 1.md': '---\ntype: ära\n---\n# Ära\nVision: Ruhe.\n',
+  [CYCLE]: '---\ntype: phönix-zyklus\nstatus: aktiv\nende: "2026-02-15"\nära: "[[Ära 1]]"\n---\n# Zyklus\n\n## Zyklus-Ziele\n\n### Werkstatt\n\n## Phasen\n\n| Phase | Start | Ende | Status |\n|---|---|---|---|\n| Sturm 1 | 17.11.2025 | 08.02.2026 | 🔥 läuft |\n| Asche 1 | 09.02.2026 | 15.02.2026 | – |\n\n## Reviews & Bilanzen\n\n- alt\n- [[Zyklus-Retro Zyklus 2026-H1]] — *wird am Ende erstellt*\n',
+  '20-phoenix/Ära 1.md': '---\ntype: ära\n---\n# Ära\nVision: Ruhe.\n\n## Zyklen\n\n| # | Zyklus | Status | Link |\n|---|---|---|---|\n| 1 | 2026-H1 | 🔥 Aktiv | [[Zyklus 2026-H1]] |\n',
 };
 const said = (text) => ({ confirmed: true, value: { text } });
 
@@ -892,15 +892,34 @@ test('rituals: storm review, then ashes, then cycle retro, each written, linked 
   await send(s, retro, { achieved: said('Die Werkstatt steht'), correction: { confirmed: true, value: { option: 'nein' } } });
   await s.sheets.idle();
   const done = s.sheets.get(retro.id);
-  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualLink', 'applied'], ['ritualClose', 'applied']]);
+  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualLink', 'applied'], ['ritualTable', 'applied'], ['ritualClose', 'applied']]);
   const file = '20-phoenix/zyklen/Zyklus-Retro Zyklus 2026-H1.md';
   assert.match(s.note(file), /\[\[Feuersturm 2026-Q1\]\] · Ø 70\/100 · erfolgreich/);
   assert.match(s.note(file), /Kurskorrektur nötig: \*\*nein\*\*/);
-  assert.match(s.note(CYCLE), /- alt\n- \[\[Zyklus-Retro/);
+  assert.match(s.note(CYCLE), /- alt\n- \[\[Zyklus-Retro Zyklus 2026-H1\]\]\n/);
+  assert.match(s.note(CYCLE), /\| 08\.02\.2026 \| ✅ abgeschlossen → \[\[Feuersturm 2026-Q1\]\] · \[\[Feuersturm-Review Feuersturm 2026-Q1\\\|Review\]\] Ø 70 · Erfolgreich \|/);
+  assert.match(s.note(CYCLE), /\| 15\.02\.2026 \| 🌑 läuft → \[\[Aschezeit 2026-02\]\] \|/);
+  const era = '20-phoenix/Ära 1.md';
+  assert.match(s.note(era), /✅ Abgeschlossen \| \[\[Zyklus 2026-H1\]\] · \[\[Zyklus-Retro Zyklus 2026-H1\\\|Retro\]\] \|/);
   for (const e of [...done.entries].reverse()) await s.sheets.undo(retro.id, e.id);
   assert.equal(s.hasNote(file), false);
-  assert.equal(s.note(CYCLE).includes('Retro'), false);
+  assert.match(s.note(CYCLE), /wird am Ende erstellt/);
+  assert.match(s.note(era), /🔥 Aktiv \| \[\[Zyklus 2026-H1\]\] \|/);
   assert.match(s.note(CYCLE), /status: aktiv/);
+});
+
+test('rituals: done elsewhere, the prepared sheet disappears; a broken one does not stop the day', async () => {
+  const s = setup({ notes: RITUAL_NOTES, claude: [] });
+  await s.sheets.create({ date: DAY, kind: 'stormReview' });
+  const path = '20-phoenix/reviews/Feuersturm-Review Feuersturm 2026-Q1.md';
+  writeFileSync(join(s.root, path), '---\ntype: feuersturm-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\n---\n');
+  s.index.refresh(path);
+  assert.deepEqual((await s.sheets.today()).rituals.map((r) => r.kind), ['ashes']);
+  const { getNote } = s.index;
+  s.index.getNote = (p) => { if (p === OLD_STORM || p === path) throw new Error('kaputt'); return getNote(p); };
+  await s.sheets.tick();
+  assert.equal(s.store.get(`${DAY}-plan`).state, 'open');
+  assert.equal(s.store.get('2026-02-08-ashes'), null);
 });
 
 test('rituals: prepared on their own, and kept out of the history of the day', async () => {
