@@ -77,6 +77,7 @@ public final class SheetStore {
         await send()
         await remote.refresh()
         settle()
+        await takeAnswers()
         poll()
     }
 
@@ -116,6 +117,7 @@ public final class SheetStore {
                 try? await Task.sleep(for: pollInterval)
                 guard !Task.isCancelled, let self, self.isWorking else { break }
                 await self.remote.refresh()
+                await self.takeAnswers()
             }
             self?.polling = nil
         }
@@ -123,7 +125,7 @@ public final class SheetStore {
 
     private var isWorking: Bool {
         guard let day else { return false }
-        return SheetKind.allCases.contains { day.isBusy($0) || day.sheet($0)?.state == .working }
+        return day.inbox?.contains { $0.state == .sorting } == true || SheetKind.allCases.contains { day.isBusy($0) || day.sheet($0)?.state == .working }
     }
 
     public func stop() {
@@ -248,6 +250,41 @@ public final class SheetStore {
     static func fields(_ draft: SheetDrafts.Draft) -> [String: String] {
         let answers = (try? JSONEncoder().encode(draft.answers)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         return ["id": draft.sheet.id, "fassung": String(draft.sheet.revision), "sendung": draft.sendID, "antworten": answers]
+    }
+
+    // MARK: Eingang
+
+    /// Holt Antworten auf Fragen eines offenen Bogens in dessen Entwurf. Dort bleiben sie änderbar.
+    private func takeAnswers() async {
+        for item in day?.inbox ?? [] where item.state == .answer {
+            guard let answer = item.answer,
+                  let sheet = SheetKind.allCases.compactMap({ day?.sheet($0) }).first(where: { $0.id == answer.sheet && $0.state == .open }),
+                  sheet.blocks.contains(where: { $0.id == answer.block }),
+                  append(item.text, recording: item.id, toBlock: answer.block, draftID: openDraft(for: sheet))
+            else { continue }
+            await change(item, "uebernommen", quiet: true)
+        }
+    }
+
+    /// Lenkt einen Eintrag um; der Server nimmt ihn am alten Ziel zurück.
+    public func move(_ item: InboxItem, to place: CapturePlace) async {
+        await change(item, "umlenken", ["ziel": place.rawValue])
+    }
+
+    public func remove(_ item: InboxItem) async { await change(item, "zuruecknehmen") }
+
+    private func change(_ item: InboxItem, _ action: String, _ fields: [String: String] = [:], quiet: Bool = false) async {
+        guard busy.insert(item.id).inserted else { return }
+        defer { busy.remove(item.id) }
+        do {
+            let reply = try await context.api.action("/aktion/eingang/\(action)", fields: fields.merging(["id": item.id]) { $1 }, as: InboxReply.self)
+            if let i = remote.model?.inbox?.firstIndex(where: { $0.id == item.id }) {
+                if reply.item.state == .removed { remote.model?.inbox?.remove(at: i) } else { remote.model?.inbox?[i] = reply.item }
+            }
+            if !quiet { context.toasts.show(reply.message) }
+        } catch {
+            if !quiet { context.report(error) }
+        }
     }
 
     // MARK: Aktionen

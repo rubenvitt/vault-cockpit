@@ -14,11 +14,14 @@ public struct CaptureOutbox: Sendable {
         public var failedAt: Date?
         /// Erlebtes: geht in die Tagesnotiz statt durch den Capture-Router.
         public var isMoment: Bool?
+        /// Der Server ordnet ein.
+        public var isAuto: Bool?
         /// Gesprochenes wartet kurz, damit sich das Ziel noch ändern lässt.
         public var holdUntil: Date?
 
-        public init(id: String, text: String, created: Date, error: String? = nil, failedAt: Date? = nil, isMoment: Bool? = nil, holdUntil: Date? = nil) {
+        public init(id: String, text: String, created: Date, error: String? = nil, failedAt: Date? = nil, isMoment: Bool? = nil, isAuto: Bool? = nil, holdUntil: Date? = nil) {
             self.isMoment = isMoment
+            self.isAuto = isAuto
             self.holdUntil = holdUntil
             self.id = id
             self.text = text
@@ -28,13 +31,16 @@ public struct CaptureOutbox: Sendable {
         }
 
         /// „Aufgabe“, „Artikel“ oder „Notiz“ wie im Puffer des Webs, dazu „Erlebtes“.
-        public var kind: String { isMoment == true ? CapturePlace.moment.title : CaptureText.kind(of: text) }
+        public var kind: String {
+            if isMoment == true { return CapturePlace.moment.title }
+            return isAuto == true && !CaptureText.isArticle(text) ? "Eintrag" : CaptureText.kind(of: text)
+        }
 
-        public var place: CapturePlace { isMoment == true ? .moment : CaptureText.isTask(text) ? .task : .note }
+        public var place: CapturePlace { isMoment == true ? .moment : CaptureText.isTask(text) ? .task : isAuto == true ? .auto : .note }
 
         /// Derselbe Eintrag mit anderem Ziel.
         public func moved(to place: CapturePlace, holdUntil: Date?) -> Entry {
-            Entry(id: id, text: CapturePlace.text(text, for: place), created: created, isMoment: place == .moment ? true : nil, holdUntil: holdUntil)
+            Entry(id: id, text: CapturePlace.text(text, for: place), created: created, isMoment: place == .moment ? true : nil, isAuto: place == .auto ? true : nil, holdUntil: holdUntil)
         }
     }
 

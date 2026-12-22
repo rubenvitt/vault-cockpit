@@ -21,6 +21,8 @@ public struct SheetDay: Decodable, Equatable, Sendable {
     public let reviewHour: Int
     /// Wochenbögen, die an diesem Tag dran sind; nil am freien Tag und bei älteren Servern.
     public var weekly: SheetWeek?
+    /// Eingang: Offenes und was an diesem Tag abgelegt wurde; nil bei älteren Servern.
+    public var inbox: [InboxItem]?
 
     public func sheet(_ kind: SheetKind) -> DaySheet? {
         switch kind {
@@ -279,6 +281,45 @@ public struct SheetEvaluation: Codable, Equatable, Sendable {
     public let score: Int?
     public let scoreReason: String?
     public let question: Question?
+}
+
+/// Gesprochenes oder Getipptes, das der Server einordnet (src/sheet/inbox.js).
+public struct InboxItem: Decodable, Equatable, Identifiable, Sendable {
+    public enum State: String, Decodable, Sendable {
+        case sorting, filed, open, answer, removed
+    }
+
+    public struct Answer: Decodable, Equatable, Sendable {
+        public let sheet: String
+        public let block: String
+    }
+
+    public let id: String
+    public let text: String
+    public let at: String
+    public let state: State
+    /// `task`, `note`, `moment` oder `answer`.
+    public let target: String?
+    /// Wo es liegt, in Worten.
+    public let location: String?
+    public let url: URL?
+    public let path: String?
+    public let answer: Answer?
+    public let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, text, at, state, target, url, path, answer, error
+        case location = "where"
+    }
+
+    public var place: CapturePlace? { target.flatMap(CapturePlace.init(rawValue:)) }
+}
+
+/// Antwort der Eingang-Aktionen (`/aktion/eingang/…`).
+struct InboxReply: ActionReply, Equatable, Sendable {
+    let ok: Bool
+    let message: String
+    let item: InboxItem
 }
 
 /// Antwort der Bogen-Aktionen (`/aktion/blatt/…`): `{ok, message, sheet}`.

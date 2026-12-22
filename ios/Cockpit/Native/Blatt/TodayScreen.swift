@@ -92,6 +92,7 @@ struct TodayScreen: View {
             if day.free { Text(day.date == day.today ? "Heute ist frei." : "Dieser Tag ist frei.").font(.title3.weight(.semibold)) }
             sheets(day)
         }
+        inbox(day)
         if !day.free { tasks(day) }
         events(day)
     }
@@ -165,6 +166,54 @@ struct TodayScreen: View {
         .font(.subheadline)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+    }
+
+    // MARK: Eingang
+
+    /// Was eingegangen ist und wo es liegt; ein Tipp lenkt um. Offenes steht oben.
+    @ViewBuilder private func inbox(_ day: SheetDay) -> some View {
+        let items = (day.inbox ?? []).filter { $0.state != .removed }
+        if !items.isEmpty {
+            InkSection(title: "Eingang") {
+                ForEach(items.filter { $0.state != .filed } + items.filter { $0.state == .filed }) { item in
+                    inboxRow(item)
+                    InkLine()
+                }
+            }
+        }
+    }
+
+    private func inboxRow(_ item: InboxItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: item.text).lineLimit(3)
+            Text(verbatim: inboxState(item)).font(.footnote).foregroundStyle(item.error == nil ? Ink.muted : Ink.signal)
+            if item.state != .sorting {
+                HStack(spacing: 6) {
+                    ForEach(CapturePlace.targets, id: \.self) { place in
+                        InkChip(text: place.title, isOn: item.state == .filed && item.place == place) { Task { await store.move(item, to: place) } }
+                    }
+                    Spacer(minLength: 0)
+                    Button { Task { await store.remove(item) } } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Zurücknehmen")
+                }
+                .disabled(store.busy.contains(item.id))
+            }
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func inboxState(_ item: InboxItem) -> String {
+        if let error = item.error { return "Noch nicht abgelegt: \(error)" }
+        switch item.state {
+        case .sorting: return "Wird eingeordnet"
+        case .answer: return "Antwort auf: \(item.location ?? "")"
+        case .filed where item.target == "answer": return "Steht im Bogen: \(item.location ?? "")"
+        case .filed: return item.location ?? "Abgelegt"
+        case .open, .removed: return "Wohin damit?"
+        }
     }
 
     // MARK: Aufgaben und Termine
