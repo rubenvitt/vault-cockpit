@@ -27,7 +27,7 @@ const PLAN = [
   'Höchstens 5 Bausteine, nur was an diesem Tag wirklich offen ist. Jeder hat in `reason` einen Satz Begründung aus den Daten.',
   'Zweck (`use`):',
   '- tasks (sort, immer, wenn es Aufgaben gibt): Fächer today, tomorrow, rest (ohne Datum liegen lassen), drop. Die ersten drei unter today sind die wichtigsten. Lieber zu kurz als zu voll: Rechne die freie Zeit zwischen den Terminen. Gewicht: brand vor glut vor ohne vor rauch vor asche. Vorbereitung vor den Termin, zu dem sie gehört. drop nur vorschlagen, wenn vieles dafür spricht.',
-  '- flame (timeslot, höchstens einmal): ein zusammenhängender Block von 60 bis 120 Minuten für eine Aufgabe, die auf das Wochenziel einzahlt, in einer Lücke mit Abstand zu Terminen, nicht am Montagvormittag. Weglassen, wenn keine Lücke reicht.',
+  '- flame (timeslot, höchstens einmal): ein zusammenhängender Block von 60 bis 120 Minuten für die Aufgabe, die auf das Wochenziel einzahlt, ohne Wochenziel für die wichtigste, in einer Lücke mit Abstand zu Terminen, nicht am Montagvormittag und nicht vor `now`. Nur weglassen, wenn keine Lücke reicht.',
   '- note: alles andere, etwa ein unklarer Termin („Was ist das, und musst du etwas vorbereiten?“) oder Vorbereitung für die nächsten zwei Tage.',
   'Greife Muster aus `history` auf, wenn sie heute zutreffen.',
 ];
@@ -54,9 +54,9 @@ export const weekday = (date) => WEEKDAY.format(new Date(`${date}T00:00:00Z`));
 
 const historyOf = (recent) => recent.map((s) => ({ date: s.date, kind: s.kind, conclusion: s.evaluation?.conclusion ?? null, patterns: s.evaluation?.patterns ?? [] }));
 
-export function createRequest(mode, { sheet, recent, notes }) {
+export function createRequest(mode, { sheet, recent, notes, now = null }) {
   const { day } = sheet;
-  const base = { date: sheet.date, weekday: weekday(sheet.date), events: day.events, sources: day.sources };
+  const base = { date: sheet.date, weekday: weekday(sheet.date), now, events: day.events, sources: day.sources };
   const input =
     mode === 'free'
       ? base

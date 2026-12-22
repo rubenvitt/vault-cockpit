@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ActionError } from '../cockpit/actions.js';
 import { addDays, localDate, zonedParts } from '../cockpit/week.js';
 import { CAPTURE_ID } from '../capture/router.js';
-import { answerText, cleanAnswers, cleanSheet, fallbackSheet, line, plain, sheetSchema } from './blocks.js';
+import { answerText, cleanAnswers, cleanSheet, fallbackSheet, freeGap, line, plain, sheetSchema } from './blocks.js';
 import { createApplier, H, planEntries } from './apply.js';
 import { clock, sectionText } from './collect.js';
 import { createRequest, evaluateRequest, evaluationSchema } from './prompts.js';
@@ -72,7 +72,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     const plan = mode === 'review' ? store.get(sheetId(date, 'plan')) : null;
     const top = mode === 'review' ? topOf(plan, day) : [];
     const sheet = { id, date, kind, revision, free, state: 'open', createdAt: stamp(), day, log, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
-    const ctx = { tasks: day.tasks, leftover: day.tasks.filter((t) => !top.some((x) => x.id === t.id && x.done)), top };
+    const ctx = { tasks: day.tasks, leftover: day.tasks.filter((t) => !top.some((x) => x.id === t.id && x.done)), top, gap: freeGap(day.events, sheet.date === today() ? clock(now(), settings.get().tz) : undefined) };
     let made = null;
     if (claude.available()) {
       const recent = free ? [] : store.recent(date, HISTORY);
@@ -82,7 +82,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         today: sectionText(collector.noteOf(date), H.notes).slice(0, 6000),
       };
       try {
-        made = cleanSheet(await claude.write({ ...createRequest(mode, { sheet, recent, notes }), schema: sheetSchema(mode), timeoutMs: TIMEOUT_MS }), mode, ctx);
+        made = cleanSheet(await claude.write({ ...createRequest(mode, { sheet, recent, notes, now: sheet.date === today() ? clock(now(), settings.get().tz) : null }), schema: sheetSchema(mode), timeoutMs: TIMEOUT_MS }), mode, ctx);
       } catch (err) {
         logger.warn?.(`Bogen ${id}: Claude hat keinen Bogen geliefert, Kurzbogen: ${err.message}`);
       }
