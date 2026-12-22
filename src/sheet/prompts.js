@@ -82,7 +82,7 @@ const RITUAL = {
     '- note: höchstens eine weitere Frage.',
   ],
   ashes: [
-    'Du begleitest den Beginn einer Ruhewoche nach zwölf Wochen Arbeit. Ruhig, ohne Leistungssprache, ohne Zahlen. `situation`: zwei bis drei Sätze, was getragen hat und was schwer war.',
+    'Du begleitest den Beginn einer Ruhewoche nach zwölf Wochen Arbeit. Ruhig, ohne Leistungssprache, ohne Zahlen, Scores oder Zielerreichung. `situation`: zwei bis drei Sätze, was getragen hat und was schwer war, nicht, was geschafft wurde.',
     'Alle Antworten sind freiwillig. `reason` leer lassen. Keine Aufgaben, keine Pläne.',
     '- energy (scale), moment, learned, keep, letGo, recovery, avoid, outlook (je einmal, meist text): Energie, wichtigster Moment, über sich gelernt, mitnehmen, loslassen, Erholung, bewusst nicht, leiser Ausblick. Knüpfe die Fragen an den Rückblick an, wo es natürlich ist.',
   ],
