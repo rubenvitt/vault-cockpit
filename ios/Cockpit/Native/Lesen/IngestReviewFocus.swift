@@ -521,7 +521,7 @@ struct IngestDecisionCard: View {
             choose(take)
         } label: {
             HStack(spacing: 6) {
-                if take {
+                if active {
                     Image(systemName: "checkmark")
                         .font(.subheadline.weight(.bold))
                         .accessibilityHidden(true)
