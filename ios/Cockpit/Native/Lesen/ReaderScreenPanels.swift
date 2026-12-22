@@ -557,7 +557,7 @@ struct ReaderSideSheet: View {
     @ViewBuilder private var stack: some View {
         if let model = store.model {
             Section {
-                area("Eingang", count: model.counts.eingang, path: "/lesen/eingang", icon: "tray")
+                area("Sichten", count: model.counts.eingang, path: "/lesen/eingang", icon: "tray")
                 area("Stapel", count: model.counts.stapel, path: "/lesen/stapel", icon: "books.vertical")
                 area("Markiert", count: nil, path: "/lesen/markiert", icon: "highlighter")
                 area("Wissen", count: nil, path: "/wissen", icon: "brain")

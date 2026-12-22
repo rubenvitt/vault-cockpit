@@ -344,7 +344,7 @@ final class AppModel {
     /// Zeigt das Blatt und beginnt eine Aufnahme; eine laufende geht weiter.
     func speak() async {
         guard let cockpit else { return }
-        open(.week(nil, focusCapture: false))
+        open(.today())
         guard cockpit.dictation.recording == nil else { return }
         if nowPlaying?.isPlaying == true { nowPlaying?.toggle() }
         await cockpit.dictation.toggle()
