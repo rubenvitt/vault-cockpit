@@ -88,7 +88,16 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
     return [...new Map([...pages, ...planned].map((t) => [t.id, t])).values()];
   }
 
+  /** Feuer-Notiz der Woche, in der `date` liegt. */
+  async function feuerOf(date) {
+    const { tz } = settings.get();
+    const week = describeWeek(weekOf(dayStart(date, tz), tz), tz);
+    const today = localDate(now(), tz);
+    return findFeuer(index, week, { current: week.monday <= today && today <= week.sunday });
+  }
+
   return {
+    feuer: feuerOf,
     notePath,
     noteOf,
     rawTasks,
@@ -113,7 +122,7 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
           return r.events;
         }, []),
       ]);
-      const feuer = free ? null : await read(sources, 'vault', async () => findFeuer(index, week, { current: week.monday <= localDate(now(), tz) && localDate(now(), tz) <= week.sunday }), null);
+      const feuer = free ? null : await read(sources, 'vault', () => feuerOf(date), null);
       const event = (e) => ({ title: line(e.title, 200), date: localDate(new Date(e.start), tz), allDay: Boolean(e.allDay), from: e.allDay ? null : clock(e.start, tz), to: e.allDay ? null : clock(e.end, tz), location: line(e.location, 120) || null });
       const dayEnd = dayStart(addDays(date, 1), tz);
       const order = dayTasks(raw, date);
