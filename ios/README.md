@@ -524,6 +524,10 @@ gegen die echte Keychain prüfen.
 
 ## Widget und Aufnahmeknopf
 
+> Noch nicht in der ausgelieferten App: Der API-Key darf die App-ID nicht anlegen. Einmalig im
+> Developer-Portal unter „Identifiers“ `dev.rubeen.cockpit.widgets` anlegen, „App Groups“ einschalten und
+> `group.dev.rubeen.cockpit` zuordnen. Dann in `project.yml` die Abhängigkeit `Widgets` wieder einschalten.
+
 `Widgets/` (`dev.rubeen.cockpit.widgets`, nur iPhone und iPad) zeigt Wochenziel, erste Aufgabe und
 nächsten Termin auf Start- und Sperrbildschirm, ohne Netz den letzten Stand mit Uhrzeit. „Sprechen“
 gibt es im mittleren Widget und als Steuerung fürs Kontrollzentrum. Die Aufnahme startet nur über

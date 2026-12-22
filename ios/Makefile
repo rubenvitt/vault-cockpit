@@ -25,6 +25,7 @@ mac: project
 
 test: project shared-test
 	$(XCODEBUILD) test
+	$(subst -scheme $(SCHEME),-scheme Widgets,$(XCODEBUILD)) build
 
 # Logik in CockpitShared ohne Simulator (läuft auch unter Linux).
 shared-test:
