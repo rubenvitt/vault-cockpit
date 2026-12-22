@@ -11,7 +11,6 @@ cd ios
 make project   # erzeugt Cockpit.xcodeproj
 make build     # Simulator-Build ohne Signieren
 make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die App braucht iOS 26.1)
-make mac       # macOS-App (Mac Catalyst) ohne Signieren
 ```
 
 - `DESTINATION='platform=iOS Simulator,name=iPhone 17'` wählt einen anderen Simulator.
@@ -334,113 +333,6 @@ Fehler-Domain, Code und Host (Kategorie `login`).
 Ohne Netz zeigt jeder Bildschirm den zuletzt gespeicherten Stand („Offline, Stand von …“);
 Schreibendes aus Schnelleingabe und Leseansicht wartet in deren Puffern.
 
-## macOS-App (Mac Catalyst)
-
-Dieselbe App läuft als macOS-App über Mac Catalyst („an iPad angepasst“), ab macOS 14.4 (wie
-iOS 17.4 für den Login mit https-Callback). Dafür unterstützt das Target auch das iPad
-(`TARGETED_DEVICE_FAMILY` `1,2`, Catalyst setzt die iPad-Familie voraus). Die Bundle-ID ist auf
-dem Mac dieselbe (`DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO`): eine App in App Store
-Connect, und die `apple-app-site-association` des Servers gilt unverändert, der Server braucht
-nichts Neues.
-
-- **Entitlements:** Auf dem Mac gelten `Cockpit/Cockpit-macOS.entitlements` und
-  `ShareExtension/ShareExtension-macOS.entitlements` (`CODE_SIGN_ENTITLEMENTS[sdk=macosx*]`, für
-  die App über `COCKPIT_MAC_ENTITLEMENTS`): wie auf iOS, dazu App Sandbox, Netzwerk und
-  Dateiauswahl. Der Direktvertrieb nimmt `Cockpit/Cockpit-macOS-direct.entitlements` (ohne
-  Sandbox, siehe unten). Diese Dateien pflegt xcodegen nicht; ändern sich App Group,
-  Keychain-Gruppe oder Domains, auch dort nachtragen.
-- **Unterschiede im Code** (`#if targetEnvironment(macCatalyst)`): Links nach außen öffnen im
-  Standardbrowser statt im `SFSafariViewController` (`ExternalLink.present`), der Gerätename des
-  Tokens heißt „Mac · Mac15,3 · …“ (`hw.model`), das Fenster ist mindestens 420 × 640 groß
-  (`MacWindow`). Haptik (`sensoryFeedback`) bleibt auf dem Mac stumm.
-- **Ein Fenster:** `UIApplicationSupportsMultipleScenes` ist `false`, weil `AppModel` für die ganze
-  App gilt.
-- **Teilen:** Die Share Extension „Zum Lesestapel“ steht auf dem Mac im Teilen-Menü (Safari,
-  Vorschau usw.).
-- **CI:** `ios-test` baut nach den Tests auch `make mac`. Für TestFlight siehe unten
-  (`PLATFORM=mac`, Repo-Variable `TESTFLIGHT_MAC`).
-- **Vertrieb:** über TestFlight (App Store Connect) oder direkt als DMG von GitHub mit
-  Selbst-Update (nächster Abschnitt). Beide haben dieselbe Bundle-ID; auf einem Mac nur einen
-  der beiden Wege nutzen.
-
-## macOS-App direkt: DMG und Selbst-Update
-
-Ohne App Store: Jeder Push auf `main`, der die App ändert (`ios/` ohne Markdown), gibt eine neue
-Version (Workflow „macOS-Release“, `.github/workflows/mac-release.yml`) im Release
-[`macos-0.0.0`](https://github.com/rubenvitt/vault-cockpit/releases/tag/macos-0.0.0) mit
-
-- `Cockpit.dmg` zum Installieren: öffnen, Cockpit in „Programme“ ziehen. Fester Link auf die
-  neueste: <https://github.com/rubenvitt/vault-cockpit/releases/download/macos-0.0.0/Cockpit.dmg>,
-- `Cockpit-mac-X.Y.Z.zip` für das Update in der App.
-
-**Ein mitlaufendes Release** statt eines Releases je Version: Jede neue Version ersetzt Dateien,
-Titel („Cockpit für macOS X.Y.Z“) und Notizen, in dieser Reihenfolge: neues Archiv hochladen,
-Titel ändern, dann erst das alte Archiv löschen. Bricht ein Lauf dazwischen ab, passen Titel und
-Archiv trotzdem zusammen; die Versionen selbst stehen als Git-Tags
-`mac/vX.Y.Z` (ohne Release). Grund ist BRAT, das das Obsidian-Plugin aus den Releases desselben
-Repos holt: Es liest die Version aus jedem Release-Tag (`semver.coerce`) und nimmt die höchste,
-ein Release `mac/v1.0.0` schlüge also das Plugin-Release `0.1.0` (und BRAT fände dort kein
-`manifest.json`). Der Tag `macos-0.0.0` ergibt bei BRAT die Version 0.0.0 und liegt damit hinter
-jeder Plugin-Version; als Vorabversion nimmt BRAT ihn ohne Beta-Modus gar nicht. Ein Tag ganz ohne
-Ziffern (`macos`) reicht nicht: BRAT 2.0.x sortiert ihn dann nach Datum und nähme das neuere
-Mac-Release. Ältere DMGs
-gibt es dadurch nicht mehr zum Download.
-
-**Version** wie bei semantic-release aus den Conventional Commits seit dem letzten Tag `mac/v…`,
-nur Commits unter `ios/` (`ios/scripts/mac-release.js`, Tests in `test/mac-release.test.js`):
-`feat` → Minor, `!` oder `BREAKING CHANGE:` → Major, alles andere → Patch. Ein Push nur auf den
-Server gibt kein Release. Die erste Version ist `1.0.0`. Manuell gestartet (Actions →
-„macOS-Release“ → Run workflow, nur von `main`) gibt es auch ohne neue Commits ein Patch-Release. Der Tag
-`mac/vX.Y.Z` entsteht nach dem Bauen, aber vor dem Veröffentlichen, so hängt jede Version an
-genau einem Commit. Scheitert der Build, gibt es keinen Tag, und der nächste Lauf nimmt dieselbe
-Version. Scheitert erst das Veröffentlichen, setzt „Re-run failed jobs“ es mit demselben Commit
-fort. Die Release-Notizen sind die
-Commit-Betreffe ohne Präfix, nach „Neu“, „Behoben“ und „Sonst“ gruppiert.
-
-**Bauen** (`ios/scripts/mac-direct.sh`, lokal mit `VERSION=1.2.3 ASC_KEY_ID=… ASC_ISSUER_ID=…`):
-archiviert mit `MARKETING_VERSION=X.Y.Z`, Hardened Runtime, ohne Sandbox
-(`COCKPIT_MAC_ENTITLEMENTS`) und mit `COCKPIT_SELF_UPDATE=YES`. Danach exportiert es mit Developer
-ID (`method developer-id`, automatisch signiert), notarisiert mit dem API-Key (`notarytool`),
-heftet das Ticket an App und DMG (`stapler`) und prüft mit `spctl`. Ergebnis unter
-`ios/build/mac-direct/`.
-
-**Update in der App** (`Cockpit/MacUpdater.swift`, nur Mac Catalyst und nur mit
-`CockpitSelfUpdate = YES`; TestFlight und App Store bleiben unberührt): Kurz nach dem Start und
-dann alle 6 Stunden liest die App das Release `macos-0.0.0` (öffentlich, kein Token) und vergleicht die
-Version im Titel mit der eigenen (`MacUpdateFeed` in `CockpitShared`). Ist sie neuer, zeigt sie die Notizen mit „Jetzt aktualisieren“, „Auf GitHub ansehen“ und „Später“.
-„Später“ gilt bis zum nächsten Start. Von Hand: Menü „Cockpit“ → „Nach Updates suchen …“ oder
-Einstellungen → „Diese App“.
-
-Beim Aktualisieren lädt die App `Cockpit-mac-X.Y.Z.zip` (Version aus dem Titel) und prüft vor dem Einspielen:
-
-1. den SHA-256 aus GitHub,
-2. Bundle-ID und Version,
-3. die Signatur gegen das eigene Team (`codesign -R`, Team aus der Keychain-Gruppe),
-4. Gatekeeper (`spctl`, also Developer ID und notarisiert).
-
-Danach startet sie ein kleines Skript in eigener Sitzung (`posix_spawn`, unter Catalyst gibt es
-kein `Process`) und beendet sich. Das Skript tauscht das Bundle aus und öffnet die neue App;
-klappt der Tausch nicht, legt es die alte zurück. Das geht nur aus einem beschreibbaren Ordner.
-Läuft Cockpit von der DMG oder aus „Downloads“ (App Translocation), bietet der Dialog die DMG
-zum Herunterladen an. Sparkle kommt nicht in Frage, weil es AppKit braucht und unter Mac Catalyst
-nicht läuft. Ohne Sandbox kann die App sich selbst ersetzen; die Share Extension behält ihre
-Sandbox.
-
-Einmal einrichten:
-
-- Repo-Secrets wie für TestFlight (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64`,
-  `APPLE_TEAM_ID`). Für Developer ID und das Notarisieren braucht der API-Key die Rolle „Admin“.
-- Zertifikat „Developer ID Application“: Ohne weiteres signiert der Export mit dem von Apple
-  verwalteten Zertifikat (Cloud-Signing; legt der Account Holder bzw. ein Admin mit Zugriff auf
-  Cloud-verwaltete Zertifikate an). Scheitert das, das Zertifikat im Developer-Portal anlegen,
-  als `.p12` exportieren und als `DEVELOPER_ID_P12_BASE64` (base64) und
-  `DEVELOPER_ID_P12_PASSWORD` hinterlegen. Dann signiert der Export manuell: Mit dem API-Key
-  sucht das automatische Signieren nur das Cloud-Zertifikat. `scripts/developer-id-profiles.js`
-  holt deshalb die Developer-ID-Profile für App und Share Extension (oder legt sie an). Das
-  Skript signiert dann auch die DMG.
-- Die App-ID `dev.rubeen.cockpit` hat App Groups, Associated Domains und Keychain Sharing
-  schon; die Profile übernehmen diese Fähigkeiten.
-
 ## TestFlight
 
 Lokal, mit API-Key unter `~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8`:
@@ -452,16 +344,8 @@ ASC_KEY_ID=… ASC_ISSUER_ID=… ios/scripts/testflight.sh
 Das Skript erzeugt das Projekt, archiviert signiert (automatisch, `-allowProvisioningUpdates`)
 und lädt hoch. Die Build-Nummer ist ein UTC-Zeitstempel (`JJJJMMTT.HHMM`) und steigt so von
 selbst. `EXPORT_DESTINATION=export` signiert nur und legt die `.ipa` unter
-`ios/build/testflight/export` ab, ohne Upload. `PLATFORM=mac` archiviert die macOS-App (Mac
-Catalyst) und lädt sie als `.pkg` hoch (Export unter `ios/build/testflight-mac/export`). Weitere
+`ios/build/testflight/export` ab, ohne Upload.  Weitere
 Variablen stehen im Kopf des Skripts.
-
-Für die macOS-App braucht die App in App Store Connect einmalig die Plattform macOS (App →
-„Plattform hinzufügen“ → macOS, gleiche Version wie iOS). Danach im Repo die Variable
-`TESTFLIGHT_MAC=true` setzen: Der Workflow lädt dann bei jedem Lauf nach dem iOS-Build dieselbe
-Nummer als macOS-Build hoch und verteilt ihn an dieselben Gruppen (`PLATFORM=MAC_OS` in
-`testflight-distribute.js`). Scheitert nur der Mac-Upload, geht der iOS-Build trotzdem raus; der
-Schritt ist dann im Lauf rot markiert. Auf dem Mac kommt der Build über die TestFlight-App.
 
 Auf diesem Mac (Xcode 27) scheitert das automatische Signieren mit dem API-Key an
 „Authentication failed … bearer token“, obwohl der Key mit der API funktioniert. Lokal deshalb

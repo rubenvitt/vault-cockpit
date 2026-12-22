@@ -24,12 +24,6 @@ settings:
     COCKPIT_SERVER_URL: https://vault.rubeen.dev
     # Host von COCKPIT_SERVER_URL für Associated Domains (xcconfig kann ihn nicht ableiten).
     COCKPIT_SERVER_HOST: vault.rubeen.dev
-    # Entitlements der Mac-App: App Store/TestFlight mit Sandbox; scripts/mac-direct.sh setzt für
-    # den Direktvertrieb Cockpit/Cockpit-macOS-direct.entitlements (ohne Sandbox, für das Update).
-    COCKPIT_MAC_ENTITLEMENTS: Cockpit/Cockpit-macOS.entitlements
-    # YES nur im Direktvertrieb (scripts/mac-direct.sh): MacUpdater sucht neue Releases auf GitHub.
-    # App Store und TestFlight aktualisieren selbst, dort bleibt es aus.
-    COCKPIT_SELF_UPDATE: NO
 
 packages:
   Shared:
@@ -50,25 +44,15 @@ targets:
         product: CockpitShared
       - target: ShareExtension
       # shortcut: Das Widget ist noch nicht eingebettet, weil seine App-ID bei Apple fehlt (README, „Widget
-      # und Aufnahmeknopf“). Danach die zwei Zeilen wieder einschalten. Nur iPhone und iPad; der
-      # Direktvertrieb für den Mac bräuchte sonst ein weiteres Profil.
+      # und Aufnahmeknopf“). Danach die zwei Zeilen wieder einschalten.
       # - target: Widgets
-      #   platformFilter: iOS
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rubeen.cockpit
         PRODUCT_NAME: Cockpit
-        # iPhone und iPad; Mac Catalyst setzt die iPad-Familie voraus.
         TARGETED_DEVICE_FAMILY: "1,2"
-        # macOS-App aus demselben Code (Mac Catalyst, „an iPad angepasst“), mit derselben
-        # Bundle-ID wie auf iOS: dieselbe App in App Store Connect, und die
-        # apple-app-site-association des Servers gilt für den Login auch auf dem Mac.
-        SUPPORTS_MACCATALYST: YES
-        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
-        # Auf dem Mac braucht die App die Sandbox (außer im Direktvertrieb, siehe
-        # COCKPIT_MAC_ENTITLEMENTS); die Dateien pflegt xcodegen nicht (siehe README).
-        CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: $(COCKPIT_MAC_ENTITLEMENTS)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: YES
     info:
@@ -87,25 +71,22 @@ targets:
         CockpitServerURL: $(COCKPIT_SERVER_URL)
         CockpitKeychainGroup: $(AppIdentifierPrefix)dev.rubeen.cockpit.shared
         CockpitAppGroup: group.dev.rubeen.cockpit
-        CockpitSelfUpdate: $(COCKPIT_SELF_UPDATE)
         UIBackgroundModes: [audio]
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
-        # Ein Fenster: AppModel gilt für die ganze App (auf iPad und Mac sonst ⌘N für ein zweites).
+        # Ein Fenster: AppModel gilt für die ganze App (auf dem iPad sonst ⌘N für ein zweites).
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        # iPad (und damit Mac Catalyst) verlangt alle vier für geteilte Fenster.
+        # iPad verlangt alle vier für geteilte Fenster.
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        # Kategorie im Finder/Launchpad auf dem Mac.
-        LSApplicationCategoryType: public.app-category.productivity
         # Nur für einen lokalen Entwicklungsserver per http (Debug-Überschreibung).
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -140,11 +121,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rubeen.cockpit.share
         TARGETED_DEVICE_FAMILY: "1,2"
-        # Wie die App: auf dem Mac im Teilen-Menü, mit Sandbox.
-        SUPPORTS_MACCATALYST: YES
-        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
-        CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: ShareExtension/ShareExtension-macOS.entitlements
     info:
       path: ShareExtension/Info.plist
       properties:
@@ -226,5 +204,5 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rubeen.cockpit.tests
         TARGETED_DEVICE_FAMILY: "1,2"
-        SUPPORTS_MACCATALYST: YES
+        SUPPORTS_MACCATALYST: NO
         GENERATE_INFOPLIST_FILE: YES
