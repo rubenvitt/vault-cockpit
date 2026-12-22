@@ -906,11 +906,12 @@ installiert, Version per Build-Arg `CLAUDE_CODE_VERSION`, leer = ohne) mit dem
 Abo-Token `CLAUDE_CODE_OAUTH_TOKEN`: keine Werkzeuge (`--tools ""`), `--safe-mode`
 (kein CLAUDE.md, keine Hooks, Skills, Plugins oder MCP-Server), leeres
 Arbeitsverzeichnis, die Texte über stdin, das Ergebnis als JSON nach
-`--json-schema`. Nur [Fragen](#fragen-an-den-vault) bekommt Werkzeuge zum Suchen;
-weil `--safe-mode` auch MCP-Server abschaltet, läuft es stattdessen mit
-`--setting-sources ""` (keine Einstellungsdateien, Hooks oder Plugins), einem
-frischen `CLAUDE_CONFIG_DIR` wie beim Einpflanzen, `--disable-slash-commands`,
-`--strict-mcp-config` und den erlaubten Werkzeugen als Liste.
+`--json-schema`. Werkzeuge bekommen nur [Fragen](#fragen-an-den-vault), das
+Einpflanzen und der [Traum](#traum), jeweils als feste Liste
+(`--strict-mcp-config`). Weil `--safe-mode` auch MCP-Server abschaltet, laufen sie
+stattdessen mit einem frischen `CLAUDE_CONFIG_DIR` und `--disable-slash-commands`,
+Fragen außerdem mit `--setting-sources ""` (keine Einstellungsdateien, Hooks oder
+Plugins).
 
 **Ingest-Oberfläche** (`src/lesen/ingest-page.js`, nur mit Ingest-Dienst, siehe
 [Ingest](#ingest)): In der Unternavigation steht **Ingest** unter
