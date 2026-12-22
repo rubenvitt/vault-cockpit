@@ -368,6 +368,16 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       return done;
     },
 
+    /** Freitextfragen der offenen Bögen; Gesprochenes kann eine davon beantworten. */
+    openQuestions() {
+      const at = today();
+      const targets = weekTargets(at);
+      return [[at, 'plan'], [at, 'review'], ...WEEK_KINDS.map((kind) => [targets[kind], kind])]
+        .map(([date, kind]) => store.get(sheetId(date, kind)))
+        .filter((s) => s?.state === 'open')
+        .flatMap((s) => s.blocks.filter((b) => b.kind === 'text').map((b) => ({ id: `${s.id}/${b.id}`, sheet: s.id, block: b.id, question: b.question })));
+    },
+
     unjot(cid) {
       const known = state.get(`erlebtes:${cid}`);
       if (!known || known.pending || known.undone) throw new ActionError('Diesen Eintrag gibt es nicht mehr', 404);

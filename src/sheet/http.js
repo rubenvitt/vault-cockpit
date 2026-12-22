@@ -1,7 +1,7 @@
 import { ActionError } from '../cockpit/actions.js';
 
 /** Aktionen und Leseweg des Tagesbogens für `createWebHttp`. */
-export function sheetRoutes({ sheets }) {
+export function sheetRoutes({ sheets, inbox = null }) {
   const json = (text) => {
     try {
       const v = JSON.parse(text || '{}');
@@ -14,7 +14,10 @@ export function sheetRoutes({ sheets }) {
   const free = (v) => (v === '1' ? true : v === '0' ? false : null);
   return {
     path: '/api/blatt',
-    today: (date) => sheets.today(date),
+    async today(date) {
+      const day = await sheets.today(date);
+      return inbox ? { ...day, inbox: inbox.list(day.date) } : day;
+    },
     actions: {
       '/aktion/blatt/erstellen': async (form) => ({
         message: 'Bogen erstellt',
@@ -30,6 +33,15 @@ export function sheetRoutes({ sheets }) {
         return { message: 'Steht in der Tagesnotiz', path, undo: { action: '/aktion/blatt/erlebtes/zurueck', fields: { cid } } };
       },
       '/aktion/blatt/erlebtes/zurueck': async (form) => (sheets.unjot(form.get('cid')), { message: 'Aus der Tagesnotiz genommen' }),
+      ...(inbox && {
+        '/aktion/eingang': async (form) => ({ message: 'Angekommen', item: inbox.add({ text: form.get('text'), cid: form.get('cid'), at: form.get('zeit'), target: form.get('ziel') }) }),
+        '/aktion/eingang/umlenken': async (form) => {
+          const item = await inbox.move(form.get('id'), form.get('ziel'));
+          return { message: item.error ?? `Liegt jetzt hier: ${item.where}`, item };
+        },
+        '/aktion/eingang/zuruecknehmen': async (form) => ({ message: 'Zurückgenommen', item: await inbox.remove(form.get('id')) }),
+        '/aktion/eingang/uebernommen': async (form) => ({ message: 'Steht im Bogen', item: await inbox.taken(form.get('id')) }),
+      }),
       '/aktion/blatt/nochmal': async (form) => ({ message: 'Noch ein Versuch', sheet: await sheets.retry(form.get('id')) }),
       '/aktion/blatt/rueckfrage': async (form) => ({ message: 'Antwort angekommen', sheet: await sheets.answer(form.get('id'), form.get('antwort')) }),
       '/aktion/blatt/zuruecknehmen': async (form) => ({ message: 'Zurückgenommen', sheet: await sheets.undo(form.get('id'), form.get('eintrag')) }),

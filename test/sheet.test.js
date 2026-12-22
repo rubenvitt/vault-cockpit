@@ -8,6 +8,10 @@ import { createCollector } from '../src/sheet/collect.js';
 import { createFlameCalendar } from '../src/sheet/lichtung.js';
 import { createSheets } from '../src/sheet/service.js';
 import { createSheetStore } from '../src/sheet/store.js';
+import { createInbox } from '../src/sheet/inbox.js';
+import { createCapture } from '../src/vault/capture.js';
+import { createCaptureRouter } from '../src/capture/router.js';
+import { createStateStore } from '../src/capture/state.js';
 import { fillTracker, weekTargets } from '../src/sheet/week.js';
 import { written } from '../src/sheet/apply.js';
 import { createEditor } from '../src/vault/edit.js';
@@ -133,7 +137,7 @@ function setup({ tasks = TASKS, notes = {}, claude = null, now = new Date('2026-
     store, editor, settings, state: jots, claude: writer, zunder: () => zunder, flameCalendar: () => flameCalendar, now: () => clock.now, logger: quiet,
     collector: createCollector({ index, settings, zunder: () => zunder, calendars, now: () => clock.now, logger: quiet }),
   });
-  return { root, dir, index, store, zunder, asked, flames, flameCalendar, calendars, events, jots, clock, make, sheets: make(), note: (p = NOTE) => readFileSync(join(root, p), 'utf8'), writeNote: (t) => writeFileSync(join(root, NOTE), t), hasNote: (p = NOTE) => existsSync(join(root, p)) };
+  return { root, dir, index, writer, settings, store, zunder, asked, flames, flameCalendar, calendars, events, jots, clock, make, sheets: make(), note: (p = NOTE) => readFileSync(join(root, p), 'utf8'), writeNote: (t) => writeFileSync(join(root, NOTE), t), hasNote: (p = NOTE) => existsSync(join(root, p)) };
 }
 const send = (s, sheet, answers, sendId = 'send-0001') => s.sheets.submit({ id: sheet.id, revision: sheet.revision, answers, sendId });
 
@@ -729,4 +733,105 @@ test('fillTracker keeps foreign cells, adds a missing row, leaves odd rows alone
   assert.equal(fillTracker(table, 2, { score: '50/100' }), `${table}\n| W2 | – | 50/100 |`);
   assert.equal(fillTracker('| Woche | Score |\n|---|---|\n| W1 | [[a|b]] |  |', 1, { score: '1' }), null);
   assert.equal(fillTracker('Kein Text', 1, {}), null);
+});
+
+// --- Eingang ---
+
+function setupInbox({ claude = [], ...options } = {}) {
+  const s = setup({ claude, ...options });
+  mkdirSync(join(s.root, 'inbox'), { recursive: true });
+  const state = createStateStore();
+  const editor = createEditor({ vaultPath: s.root, index: s.index });
+  const router = createCaptureRouter({ capture: createCapture({ vaultPath: s.root, folder: 'inbox' }), zunder: s.zunder, state, now: () => s.clock.now, logger: quiet });
+  const make = () => createInbox({
+    state, editor, sheets: s.sheets, zunder: () => s.zunder, now: () => s.clock.now, logger: quiet, claude: s.writer, settings: s.settings,
+    async capture({ text, title, captureId }) {
+      const r = await router.route({ text, title, source: 'cockpit', captureId });
+      if (r.path) s.index.refresh(r.path);
+      return r;
+    },
+  });
+  const inbox = make();
+  const add = async (text, cid, target) => {
+    inbox.add({ text, cid, target, at: '2026-02-10T06:30:00Z' });
+    await inbox.idle();
+    return inbox.list(DAY).find((i) => i.id === cid);
+  };
+  return { ...s, state, inbox, add, makeInbox: make };
+}
+
+test('inbox: sorts by itself, keeps the source text, resending files nothing twice', async () => {
+  const s = setupInbox({ claude: [
+    { target: 'task', sure: true, title: 'Schrauben kaufen', due: '2026-02-12' },
+    { target: 'moment', sure: true },
+    { target: 'note', sure: true },
+    { target: 'task', sure: false, title: 'Unklar' },
+    new Error('aus'),
+  ] });
+  const before = s.zunder.all.size;
+  const task = await s.add('Ich muss Donnerstag noch Schrauben kaufen', 'c1');
+  assert.deepEqual([task.state, task.target], ['filed', 'task']);
+  assert.match(task.where, /^Aufgabe · /);
+  assert.deepEqual([s.zunder.all.size, s.zunder.all.get('new1').title, s.zunder.all.get('new1').due], [before + 1, 'Schrauben kaufen', '2026-02-12']);
+  await s.add('Ich muss Donnerstag noch Schrauben kaufen', 'c1');
+  assert.equal(s.zunder.all.size, before + 1);
+
+  assert.equal((await s.add('Spaziergang am See', 'c2')).where, 'Tagesnotiz');
+  assert.match(s.note(), /- 07:30 Spaziergang am See/);
+  const note = await s.add('Regal könnte höher sein', 'c3');
+  assert.equal(note.error, null);
+  assert.match(s.note(note.path), /Regal könnte höher sein/);
+  // Unsicheres und Unerreichbares bleibt sichtbar offen, auch am nächsten Tag.
+  assert.deepEqual([(await s.add('Hm', 'c4')).state, (await s.add('Noch was', 'c5')).state], ['open', 'open']);
+  s.clock.now = new Date('2026-02-11T07:00:00Z');
+  assert.deepEqual(s.inbox.list('2026-02-11').map((i) => i.id).sort(), ['c4', 'c5']);
+});
+
+test('inbox: redirecting takes the old filing back, changed ones stay put', async () => {
+  const s = setupInbox({ claude: [{ target: 'note', sure: true }] });
+  const note = await s.add('Fenster putzen', 'c1');
+  const task = await s.inbox.move('c1', 'task');
+  assert.equal(s.hasNote(note.path), false);
+  assert.deepEqual([task.target, s.zunder.all.get('new1').title], ['task', 'Fenster putzen']);
+  await s.inbox.move('c1', 'moment');
+  assert.equal(s.zunder.all.get('new1').status, 'dropped');
+  assert.match(s.note(), /Fenster putzen/);
+  // Zurück zur Notiz: eine neue, nicht die gemerkte alte.
+  const again = await s.inbox.move('c1', 'note');
+  assert.ok(s.hasNote(again.path));
+  assert.doesNotMatch(s.note(), /Fenster putzen/);
+  writeFileSync(join(s.root, again.path), 'Von Hand geändert');
+  await assert.rejects(s.inbox.move('c1', 'task'), /seitdem geändert/);
+  await assert.rejects(s.inbox.remove('c1'), /seitdem geändert/);
+  assert.equal(s.inbox.list(DAY)[0].state, 'filed');
+});
+
+test('inbox: explicit targets need no Claude, failures stay open, a restart finishes the rest', async () => {
+  const s = setupInbox({ claude: [] });
+  const { createTask } = s.zunder;
+  s.zunder.createTask = async () => { throw new Error('Zunder antwortet nicht'); };
+  const failed = await s.add('Müll rausbringen', 'c1', 'task');
+  assert.deepEqual([failed.state, failed.error], ['open', 'Zunder antwortet nicht']);
+  s.zunder.createTask = createTask;
+  assert.equal((await s.inbox.move('c1', 'task')).state, 'filed');
+  assert.equal(s.asked.length, 0);
+  await s.inbox.remove('c1');
+  assert.equal(s.zunder.all.get('new1').status, 'dropped');
+  assert.deepEqual(s.inbox.list(DAY), []);
+  s.state.set('eingang:c2', { id: 'c2', text: 'Nach dem Neustart', at: '2026-02-10T06:00:00Z', moves: 0, state: 'sorting', wanted: 'moment' });
+  const next = s.makeInbox();
+  next.resume();
+  await next.idle();
+  assert.match(s.note(), /Nach dem Neustart/);
+  assert.throws(() => s.inbox.add({ text: ' ', cid: 'c3' }), /leer/);
+});
+
+test('inbox: an answer waits for the open sheet, unknown questions do not count', async () => {
+  const sheet = { situation: 'Ruhig.', blocks: [{ id: 'q', kind: 'text', use: 'note', question: 'Was brauchst du für den Zahnarzt?', reason: '' }] };
+  const s = setupInbox({ claude: [sheet, { target: 'answer', sure: true, question: `${DAY}-plan/q` }, { target: 'answer', sure: true, question: 'erfunden' }] });
+  await s.sheets.create({ date: DAY, kind: 'plan' });
+  const item = await s.add('Die Versichertenkarte', 'c1');
+  assert.deepEqual([item.state, item.answer, item.where], ['answer', { sheet: `${DAY}-plan`, block: 'q' }, 'Was brauchst du für den Zahnarzt?']);
+  assert.equal((await s.inbox.taken('c1')).state, 'filed');
+  assert.equal((await s.add('Und noch etwas', 'c2')).state, 'open');
 });

@@ -154,3 +154,27 @@ export function evaluateRequest(sheet, { recent, answers }) {
     }),
   };
 }
+
+export const sortSchema = obj(['target', 'sure'], {
+  target: { type: 'string', enum: ['task', 'note', 'moment', 'answer', 'unsure'] },
+  sure: { type: 'boolean' },
+  title: str,
+  due: str,
+  question: str,
+});
+
+const SORT = [
+  'Du ordnest einen gesprochenen oder getippten Satz ein. `target`:',
+  '- task: etwas, das die Person noch tun will oder muss. `title`: kurz, mit ihren Worten, ohne Datum. `due` (JJJJ-MM-TT) nur, wenn sie einen Tag nennt; rechne von `spokenOn` aus.',
+  '- moment: etwas, das sie erlebt, getan oder gefühlt hat.',
+  '- note: ein Gedanke, eine Idee, etwas zum Merken ohne Handlung.',
+  '- answer: beantwortet erkennbar eine der `questions`; `question` = deren ID. Im Zweifel nicht.',
+  '- unsure: mehrere verschiedene Dinge in einem Satz oder unklar.',
+  '`sure` nur, wenn du dir sicher bist. Ein offener Eintrag ist besser als ein falsch abgelegter.',
+];
+
+export const sortRequest = ({ text, at, today, questions }) => ({
+  system: [...COMMON, '', ...SORT].join('\n'),
+  prompt: 'Ordne den Satz aus den Daten auf stdin im verlangten Format ein.',
+  input: JSON.stringify({ text, spokenOn: at, today, questions: questions.map(({ id, question }) => ({ id, question })) }),
+});

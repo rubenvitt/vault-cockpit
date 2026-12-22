@@ -53,6 +53,7 @@ import { traumRoutes } from './traum/http.js';
 import { countUnseen } from './traum/report.js';
 import { createCollector } from './sheet/collect.js';
 import { sheetRoutes } from './sheet/http.js';
+import { createInbox } from './sheet/inbox.js';
 import { createFlameCalendar } from './sheet/lichtung.js';
 import { createSheets } from './sheet/service.js';
 import { createSheetStore } from './sheet/store.js';
@@ -601,6 +602,13 @@ const sheets = createSheets({
   },
 });
 sheets.resume();
+const inbox = createInbox({
+  state: captureState, sheets, editor, settings: cockpitSettings,
+  claude: createClaudeWriter({ model: () => cockpitSettings.get().sheet.model }),
+  capture: (input) => cockpitActions.capture(input),
+  zunder: () => cockpit.zunder(),
+});
+inbox.resume();
 setInterval(() => sheets.tick().catch((err) => console.warn(`Tagesbogen: ${err.message}`)), 10 * 60_000).unref();
 
 const documentKeyring = createKeyring({ file: join(DATA_DIR, 'dokumente-schluessel.json') });
@@ -682,7 +690,7 @@ const webHttp = process.env.WEB_CLIENT_ID
       // Dokumente (VCP-154): Seite /dokumente, Upload, Schlüsselbund, Chiffrat zum Öffnen im Browser.
       documents: documentRoutes({ documents, store: documentStore, keyring: documentKeyring }),
       // Träume (VCP-156): Berichte, Lauf starten, Rückgängig, Sperre lösen.
-      sheets: sheetRoutes({ sheets }),
+      sheets: sheetRoutes({ sheets, inbox }),
       traum: traum ? traumRoutes({ traum, index, editor, vaultPath: VAULT_PATH, policy: POLICY }) : null,
       oidc: createOidcLogin({
         issuer: ISSUER,

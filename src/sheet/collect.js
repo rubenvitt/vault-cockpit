@@ -140,7 +140,7 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
       return {
         date,
         week: week.id,
-        goal: feuer?.goal ?? null,
+        goal: feuer?.goal?.replace(/\*\*/g, '') ?? null,
         feuer: feuer ? { path: feuer.path, title: feuer.title } : null,
         tasks: order.map(slim),
         done: raw.filter((t) => t.planned_on === date && t.status === 'done').sort(byRank).map(slim),

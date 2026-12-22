@@ -1347,6 +1347,11 @@ Wochen-Tracker des Feuersturms; die Planung legt Feuer-Notiz, Schritte und Flamm
 Wochennummer kommen aus der Notiz vom Typ `feuersturm`, in deren Zeitraum (`start`, `ende`) die Woche liegt.
 Ohne eine solche Notiz wird keine Woche geplant. Vorhandene Notizen werden nie überschrieben.
 
+Der Eingang (`src/sheet/inbox.js`) nimmt Gesprochenes und Getipptes aus der App an, sichert es und ordnet es danach
+ein: Aufgabe (Zunder), Notiz (Inbox-Ordner), Erlebtes (Tagesnotiz) oder Antwort auf eine Frage im offenen Bogen.
+Was Claude nicht sicher zuordnet, bleibt offen. Jeder Eintrag lässt sich umlenken oder zurücknehmen, solange er am
+Ziel unverändert ist. Der Text geht an denselben Claude-Zugang wie die Bögen.
+
 ### Traum
 
 Ein nächtlicher Lauf (VCP-156, `src/traum/`) konsolidiert das Mycel aus dem
