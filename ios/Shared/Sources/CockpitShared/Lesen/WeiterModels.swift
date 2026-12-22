@@ -14,10 +14,8 @@ public struct WeiterModel: Decodable, Equatable, Sendable {
     public let plantAvailable: Bool
     /// So viele Texte reiht „Alle entwerfen lassen“ ein.
     public let draftable: Int
-    /// „Nur in den Vault“ geht (Lesestapel-Notizen angebunden).
-    public let vault: Bool
 
-    enum CodingKeys: String, CodingKey { case next, counts, stages, ingestAvailable, plantAvailable, draftable, vault }
+    enum CodingKeys: String, CodingKey { case next, counts, stages, ingestAvailable, plantAvailable, draftable }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -27,7 +25,6 @@ public struct WeiterModel: Decodable, Equatable, Sendable {
         ingestAvailable = try c.decodeIfPresent(Bool.self, forKey: .ingestAvailable) ?? false
         plantAvailable = try c.decodeIfPresent(Bool.self, forKey: .plantAvailable) ?? false
         draftable = try c.decodeIfPresent(Int.self, forKey: .draftable) ?? 0
-        vault = try c.decodeIfPresent(Bool.self, forKey: .vault) ?? false
     }
 
     /// Stufen mit Einträgen, in der Reihenfolge des Servers.

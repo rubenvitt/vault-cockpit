@@ -1,18 +1,18 @@
 import CockpitShared
 import SwiftUI
 
-/// Was im Eingang mit der obersten Karte geschehen kann: die drei Entscheidungen und „Im Vault
-/// ablegen“. Jede hat ihre Wischrichtung, Farbe und ihr Symbol.
+/// Was im Eingang mit der obersten Karte geschehen kann: die drei Entscheidungen und
+/// „Ingest“. Jede hat ihre Wischrichtung, Farbe und ihr Symbol.
 enum TriageMove: Hashable, CaseIterable {
-    case weg, stapel, lesen, vault
+    case weg, stapel, lesen, ingest
 
-    /// Entscheidung für `/aktion/lesen/sortieren`; „Ablegen“ ist eine eigene Aktion.
+    /// Entscheidung für `/aktion/lesen/sortieren`; „Ingest“ ist eine eigene Aktion.
     var decision: InboxDecision? {
         switch self {
         case .weg: .weg
         case .stapel: .stapel
         case .lesen: .lesen
-        case .vault: nil
+        case .ingest: nil
         }
     }
 
@@ -30,7 +30,7 @@ enum TriageMove: Hashable, CaseIterable {
         case .weg: "Weg"
         case .stapel: "Stapel"
         case .lesen: "Lesen"
-        case .vault: "In den Vault"
+        case .ingest: "Ingest"
         }
     }
 
@@ -39,7 +39,7 @@ enum TriageMove: Hashable, CaseIterable {
         case .weg: "Weg"
         case .stapel: "Auf den Stapel"
         case .lesen: "Jetzt lesen"
-        case .vault: "Im Vault ablegen"
+        case .ingest: "Ingest entwerfen"
         }
     }
 
@@ -48,23 +48,23 @@ enum TriageMove: Hashable, CaseIterable {
         case .weg: "xmark"
         case .stapel: "arrow.down.to.line"
         case .lesen: "arrow.right"
-        case .vault: "archivebox"
+        case .ingest: "sparkles"
         }
     }
 
-    /// Weg rot, Stapel grün, Lesen Akzent, Vault blau.
+    /// Weg rot, Stapel grün, Lesen Akzent, Ingest blau.
     var color: Color {
         switch self {
         case .weg: Theme.danger
         case .stapel: Theme.stack
         case .lesen: Theme.accent
-        case .vault: Theme.vault
+        case .ingest: Theme.vault
         }
     }
 }
 
-/// Wischen auf der Karte: links weg, rechts lesen, nach unten auf den Stapel, nach oben in den
-/// Vault (nur, wo „Ablegen“ geht). Die Richtung steht nach 14 pt fest und muss 1,4-mal überwiegen
+/// Wischen auf der Karte: links weg, rechts lesen, nach unten auf den Stapel, nach oben zum
+/// Ingest (nur, wo er geht). Die Richtung steht nach 14 pt fest und muss 1,4-mal überwiegen
 /// (schräg bleibt die Karte liegen); ausgelöst wird ab 28 % der Kartenbreite bzw. 110 pt nach
 /// oben oder unten. Am Rand (24 pt) gehört die Berührung der Zurück-Geste von iOS.
 struct EingangSwipe: Equatable {
@@ -82,7 +82,7 @@ struct EingangSwipe: Equatable {
     private(set) var isRejected: Bool
     /// Verschiebung der Karte, nur entlang der Achse (nach oben nur mit `allowsUp`).
     private(set) var offset: CGSize = .zero
-    /// „Im Vault ablegen“ geht für diese Karte.
+    /// „Ingest“ geht für diese Karte.
     let allowsUp: Bool
 
     /// `startX`: wo der Finger aufsetzte, `width`: Breite des Bildschirms (beides global).
@@ -117,7 +117,7 @@ struct EingangSwipe: Equatable {
         guard !isRejected, let axis else { return nil }
         switch axis {
         case .horizontal: return offset.width < 0 ? .weg : (offset.width > 0 ? .lesen : nil)
-        case .vertical: return offset.height > 0 ? .stapel : (offset.height < 0 ? .vault : nil)
+        case .vertical: return offset.height > 0 ? .stapel : (offset.height < 0 ? .ingest : nil)
         }
     }
 
@@ -149,7 +149,7 @@ struct EingangSwipe: Equatable {
             return (leaning == .lesen ? predicted.width > reach : predicted.width < -reach) ? leaning : nil
         case .vertical:
             let reach = Self.verticalCommit * 2
-            if leaning == .vault { return allowsUp && predicted.height < -reach ? leaning : nil }
+            if leaning == .ingest { return allowsUp && predicted.height < -reach ? leaning : nil }
             return predicted.height > reach ? leaning : nil
         }
     }
@@ -287,7 +287,7 @@ struct EingangCard: View {
         case .lesen: .topLeading
         case .weg: .topTrailing
         case .stapel: .top
-        case .vault: .bottom
+        case .ingest: .bottom
         case nil: .top
         }
     }

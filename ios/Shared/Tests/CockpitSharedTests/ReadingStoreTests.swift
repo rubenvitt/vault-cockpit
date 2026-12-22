@@ -84,7 +84,7 @@ final class ReadingStoreTests: XCTestCase {
         XCTAssertFalse(store.isLoadingNext)
         XCTAssertEqual(store.model?.left, 4)
         XCTAssertEqual(store.model?.today.seen, 2)
-        // Aus einem Feed „nur lesen“: kein Ablegen für diese Karte.
+        // Aus einem Feed „nur lesen“: kein Ingest für diese Karte.
         XCTAssertEqual(store.model?.vault, false)
         let filed = await store.file()
         XCTAssertFalse(filed)
@@ -255,8 +255,8 @@ final class ReadingStoreTests: XCTestCase {
     // MARK: Stapel
 
     @MainActor
-    func testStackQueryAndFile() async throws {
-        let transport = server(["/aktion/lesen/ablegen": "lesen-aktion-sortieren"])
+    func testStackQuery() async throws {
+        let transport = server()
         let context = try context(transport)
         let store = StackStore(context: context)
         await store.load(StackQuery(zeit: 15, sort: "kurz", group: "ohne"))
@@ -268,21 +268,6 @@ final class ReadingStoreTests: XCTestCase {
         await store.setZeit(nil)
         XCTAssertNil(queryValue(transport.requests[1], "zeit"))
         XCTAssertEqual(store.query, StackQuery(sort: "kurz", group: "ohne"))
-
-        let item = try XCTUnwrap(store.model?.items.first)
-        transport.hold = true
-        let filing = Task { await store.file(item) }
-        await waitUntil { transport.heldCount == 1 }
-        XCTAssertFalse(store.model?.items.contains { $0.id == item.id } ?? true)
-        XCTAssertEqual(store.model?.count, 3)
-        XCTAssertTrue(store.busy.contains(item.id))
-        transport.hold = false
-        transport.release()
-        let ok = await filing.value
-        XCTAssertTrue(ok)
-        XCTAssertEqual(formFields(transport.requests[2]), ["id": item.id])
-        XCTAssertEqual(context.toasts.toasts.last?.action?.label, "Rückgängig")
-        XCTAssertEqual(path(of: transport.requests[3]), "/api/lesen/stapel")
     }
 
     @MainActor

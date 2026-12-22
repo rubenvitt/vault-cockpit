@@ -168,12 +168,12 @@ final class ReaderStoreTests: XCTestCase {
         await store.load()
 
         transport.respond(offline)
-        let vault = await store.moveToVault()
-        XCTAssertTrue(vault)
+        let drafted = await store.draftIngest()
+        XCTAssertTrue(drafted)
         XCTAssertEqual(store.model?.doc.status, .archive)
         XCTAssertEqual(buffer.entries.map(\.id), ["/aktion/lesen/doc/vault:\(docID)"])
         XCTAssertEqual(buffer.entries[0].fields, ["id": docID, "volltext": "1", "wiki": "1"])
-        XCTAssertEqual(context.toasts.toasts.last?.message, "In den Vault wartet auf Netz und geht automatisch raus.")
+        XCTAssertEqual(context.toasts.toasts.last?.message, "Ingest wartet auf Netz und geht automatisch raus.")
 
         transport.respond { _ in (409, json(#"{"error":"action_failed","message":"Nicht in den Vault geschrieben"}"#)) }
         let back = await store.setStatus(.stack)
@@ -267,6 +267,29 @@ final class ReaderStoreTests: XCTestCase {
         await buffer.flush()
         buffer.discard(try XCTUnwrap(buffer.entries.first))
         XCTAssertEqual(try highlights(), kept)
+    }
+
+    /// Vor „nur per Ingest“ gepuffert: geht unverändert raus, auch ohne `wiki`.
+    @MainActor
+    func testOldVaultEntriesAreStillSentUnchanged() async throws {
+        let file = try temporaryDirectory().appending(path: "lesen.json")
+        try json(#"""
+        [{"id":"/aktion/lesen/ablegen:a","action":"/aktion/lesen/ablegen","fields":{"id":"a"},"label":"Eintrag: A","quiet":false,"docID":"a","created":1,"rev":"r1"},
+         {"id":"/aktion/lesen/doc/vault:b","action":"/aktion/lesen/doc/vault","fields":{"id":"b","volltext":"1","wiki":"1"},"label":"In den Vault: B","quiet":false,"docID":"b","created":2,"rev":"r2"},
+         {"id":"/aktion/lesen/doc/vault:c","action":"/aktion/lesen/doc/vault","fields":{"id":"c","volltext":"1"},"label":"In den Vault: C","quiet":false,"docID":"c","created":3,"rev":"r3"}]
+        """#).write(to: file)
+        let transport = FakeTransport(offline)
+        let buffer = ReadingBuffer(context: makeContext(transport, directory: try temporaryDirectory()), outbox: ReadingOutbox(file: file), retryInterval: 3600)
+        await buffer.flush()
+        XCTAssertEqual(buffer.waitingCount, 3, "ohne Netz bleibt alles liegen")
+
+        transport.respond { _ in (200, json(#"{"ok":true,"message":"Ingest wird entworfen"}"#)) }
+        let before = transport.requests.count
+        await buffer.flush()
+        let sent = transport.requests.dropFirst(before)
+        XCTAssertEqual(sent.map { path(of: $0) }, ["/aktion/lesen/ablegen", "/aktion/lesen/doc/vault", "/aktion/lesen/doc/vault"])
+        XCTAssertEqual(sent.map(formFields), [["id": "a"], ["id": "b", "volltext": "1", "wiki": "1"], ["id": "c", "volltext": "1"]])
+        XCTAssertTrue(buffer.entries.isEmpty)
     }
 
     /// Lesefortschritt, den der frühere Player liegen ließ, geht über den Puffer raus.

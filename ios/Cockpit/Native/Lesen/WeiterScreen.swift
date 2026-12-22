@@ -166,8 +166,6 @@ struct WeiterScreen: View {
             Task { await store.draft(item, force: true) }
         case .replant:
             Task { await store.plant(item) }
-        case .vault:
-            Task { await store.toVault(item) }
         case .finish:
             Task { await store.finish(item) }
         }
@@ -202,7 +200,7 @@ struct WeiterScreen: View {
 
 /// Was ein Knopf an einem Eintrag tut.
 enum WeiterAction {
-    case review, read, draft, redraft, replant, vault, finish
+    case review, read, draft, redraft, replant, finish
 }
 
 /// Ein Knopf an einem Eintrag; `primary` in Akzentfarbe.
@@ -344,7 +342,6 @@ struct WeiterItemRow: View {
             if item.doc.isReadOnly { return [WeiterButton("Fertig, weg", .finish, primary: true)] }
             var list: [WeiterButton] = []
             if weiter.ingestAvailable, item.ingest?.status != "uebernommen" { list.append(WeiterButton("Ins Wiki: entwerfen", .draft, primary: true)) }
-            if weiter.vault { list.append(WeiterButton("Nur in den Vault", .vault)) }
             list.append(WeiterButton("Fertig, weg", .finish))
             return list
         case "fehler":

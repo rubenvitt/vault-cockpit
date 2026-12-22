@@ -43,7 +43,6 @@ final class WeiterTests: XCTestCase {
         XCTAssertEqual(model.counts.stapel, 1)
         XCTAssertEqual(model.draftable, 2)
         XCTAssertTrue(model.ingestAvailable)
-        XCTAssertTrue(model.vault)
         XCTAssertFalse(model.isClear)
 
         // Ältere Server schicken unter „Anhören“ noch Folgen statt Texte: laden, aber nicht zeigen.
@@ -139,12 +138,12 @@ final class WeiterTests: XCTestCase {
         let item = try XCTUnwrap(store.model?.stages.first { $0.key == "entscheiden" }?.items.first)
         transport.respond { request in
             if path(of: request) == "/api/lesen/weiter" { return (200, try fixture("lesen-weiter")) }
-            return (409, json(#"{"error":"action_failed","message":"Nicht in den Vault geschrieben"}"#))
+            return (409, json(#"{"error":"action_failed","message":"Geht gerade nicht"}"#))
         }
-        let ok = await store.toVault(item)
+        let ok = await store.finish(item)
         XCTAssertFalse(ok)
         XCTAssertTrue(store.model?.stages.flatMap(\.items).contains { $0.id == item.id } ?? false, "wieder da")
-        XCTAssertEqual(context.toasts.toasts.last?.message, "Nicht in den Vault geschrieben")
+        XCTAssertEqual(context.toasts.toasts.last?.message, "Geht gerade nicht")
     }
 
     @MainActor
@@ -156,13 +155,11 @@ final class WeiterTests: XCTestCase {
         let decide = try XCTUnwrap(model.stages.first { $0.key == "entscheiden" }?.items.first)
         let failed = try XCTUnwrap(model.stages.first { $0.key == "fehler" }?.items.first)
         await store.draft(decide)
-        await store.toVault(decide)
         await store.draft(failed, force: true)
         await store.draftAll()
         let sent = transport.requests.filter { $0.httpMethod == "POST" }.map { (path(of: $0), formFields($0)) }
-        XCTAssertEqual(sent.map(\.0), ["/aktion/lesen/ingest/entwerfen", "/aktion/lesen/doc/vault", "/aktion/lesen/ingest/entwerfen", "/aktion/lesen/weiter/entwerfen"])
+        XCTAssertEqual(sent.map(\.0), ["/aktion/lesen/ingest/entwerfen", "/aktion/lesen/ingest/entwerfen", "/aktion/lesen/weiter/entwerfen"])
         XCTAssertEqual(sent[0].1, ["id": decide.doc.id])
-        XCTAssertEqual(sent[1].1["volltext"], "1")
-        XCTAssertEqual(sent[2].1["force"], "1")
+        XCTAssertEqual(sent[1].1["force"], "1")
     }
 }

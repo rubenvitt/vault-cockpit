@@ -2,8 +2,8 @@ import CockpitShared
 import SwiftUI
 
 /// Stapel nativ (`/lesen/stapel` im Web): Zeitfenster füllen (5, 15, 30, 60 Min.) oder alles nach
-/// „Passt jetzt“, „Neueste“, „Kürzeste“, Gruppen-Chips. Zeilen öffnen die Leseansicht (angefangene an der Lesestelle); „Im Vault
-/// ablegen“ per Wischen oder Kontextmenü, sofort aus der Liste mit Rückgängig.
+/// „Passt jetzt“, „Neueste“, „Kürzeste“, Gruppen-Chips. Zeilen öffnen die Leseansicht (angefangene an der Lesestelle); „Ingest
+/// entwerfen“ geht am Abzeichen, per Wischen und im Kontextmenü.
 ///
 /// Mit Ingest trägt jede Zeile ihr Abzeichen (`ingestBadge` im Web): „Ingest bereit“ und
 /// „Ingest-Fehler“ öffnen die Prüfansicht, „wird entworfen…“ aktualisiert sich (der `IngestStore`
@@ -187,8 +187,7 @@ struct StapelScreen: View {
     /// Zeile: Tipp öffnet die Leseansicht; das Ingest-Abzeichen darunter ist ein eigener Knopf
     /// (deshalb Knöpfe statt eines `NavigationLink`, der die ganze Zeile übernähme).
     private func row(_ item: StackItem, stack: ReadingStackModel) -> some View {
-        // „Nur lesen“ (Feed oder Gruppe): weder ablegen noch Ingest, nur lesen.
-        let vault = stack.vault && !item.isReadOnly
+        // „Nur lesen“ (Feed oder Gruppe): kein Ingest, nur lesen.
         let ingestOn = stack.ingest == true && !item.isReadOnly
         let status = ingestStatus(item, stack)
         return VStack(alignment: .leading, spacing: 2) {
@@ -196,7 +195,7 @@ struct StapelScreen: View {
                 openReader(item)
             } label: {
                 HStack(spacing: 8) {
-                    StapelRow(item: item, busy: store.busy.contains(item.id))
+                    StapelRow(item: item)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
@@ -214,11 +213,11 @@ struct StapelScreen: View {
         .listRowBackground(Theme.bg)
         .listRowSeparatorTint(Theme.line)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if vault {
+            if ingestOn, canDraft(status, stack) {
                 Button {
-                    file(item)
+                    draft(item)
                 } label: {
-                    Label("Im Vault ablegen", systemImage: "archivebox")
+                    Label("Ingest entwerfen", systemImage: "sparkles")
                 }
                 .tint(Theme.accent)
             }
@@ -229,13 +228,6 @@ struct StapelScreen: View {
                 model.libraryPath.append(.reader(id: item.id, resume: item.started))
             } label: {
                 Label(item.started ? "Weiterlesen" : "Lesen", systemImage: "book")
-            }
-            if vault {
-                Button {
-                    file(item)
-                } label: {
-                    Label("Im Vault ablegen", systemImage: "archivebox")
-                }
             }
             if ingestOn {
                 if IngestBadge.opensReview(status) {
@@ -260,21 +252,16 @@ struct StapelScreen: View {
                 }
             }
         }
-        // Nur, was geht: „Nur lesen“ bietet VoiceOver weder Ablegen noch Ingest an.
+        // Nur, was geht: „Nur lesen“ bietet VoiceOver keinen Ingest an.
         .accessibilityActions {
-            if vault {
-                Button("Im Vault ablegen") { file(item) }
-            }
             if ingestOn {
-                Button("Ingest") {
-                    if IngestBadge.opensReview(status) { openReview(item) } else if canDraft(status, stack) { draft(item) }
+                if IngestBadge.opensReview(status) {
+                    Button("Ingest prüfen") { openReview(item) }
+                } else if canDraft(status, stack) {
+                    Button("Ingest entwerfen") { draft(item) }
                 }
             }
         }
-    }
-
-    private func file(_ item: StackItem) {
-        Task { await store.file(item) }
     }
 
     private func openReader(_ item: StackItem) {
@@ -366,7 +353,6 @@ struct StapelScreen: View {
 /// Eintrag des Stapels: Titel, „Weiterlesen · noch 8 Min. · Quelle“, bei angefangenen ein Balken.
 struct StapelRow: View {
     let item: StackItem
-    let busy: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -394,7 +380,6 @@ struct StapelRow: View {
             }
         }
         .padding(.vertical, 6)
-        .opacity(busy ? 0.5 : 1)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.displayTitle), \(item.meta)")
     }

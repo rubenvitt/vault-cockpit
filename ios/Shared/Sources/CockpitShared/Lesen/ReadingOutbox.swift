@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Puffer der Leseansicht ohne Netz (wie die Aktionen in `cockpit-puffer`, static/offline.js):
-/// Fortschritt, Status, „Fertig, weg“ und „In den Vault“. Der Schlüssel eines Eintrags ist Aktion
+/// Fortschritt, Status, „Fertig, weg“ und „Ingest“. Der Schlüssel eines Eintrags ist Aktion
 /// und Ziel (`/aktion/lesen/doc/fortschritt:<id>`), damit nur der letzte Stand rausgeht. Liegt als
 /// eine JSON-Datei auf der Platte und übersteht Neustarts und Abmelden.
 public struct ReadingOutbox: Sendable {
@@ -95,8 +95,10 @@ public enum ReadingAction {
     public static let progress = "/aktion/lesen/doc/fortschritt"
     public static let status = "/aktion/lesen/doc/status"
     public static let finish = "/aktion/lesen/doc/fertig"
+    /// „Ingest entwerfen“ nach dem Lesen (`wiki=1`). Ohne `wiki` nur noch aus alten Puffern, die unverändert rausgehen.
     public static let vault = "/aktion/lesen/doc/vault"
     public static let sort = "/aktion/lesen/sortieren"
+    /// Eingang: „Ingest“ statt einer Entscheidung.
     public static let file = "/aktion/lesen/ablegen"
     public static let save = "/aktion/lesen/speichern"
     public static let pdf = "/aktion/lesen/pdf"
@@ -108,7 +110,7 @@ public enum ReadingAction {
         progress: "Lesefortschritt",
         status: "Status",
         finish: "Fertig, weg",
-        vault: "In den Vault",
+        vault: "Ingest",
     ]
 }
 

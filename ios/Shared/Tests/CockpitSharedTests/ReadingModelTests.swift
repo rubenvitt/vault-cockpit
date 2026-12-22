@@ -46,7 +46,7 @@ final class ReadingModelTests: XCTestCase {
         XCTAssertTrue(model.showGroups)
         XCTAssertTrue(model.vault)
 
-        // Ältere Server: kein Vorrat, kein Vorschlag, „Ablegen“ nach `vault`.
+        // Ältere Server: kein Vorrat, kein Vorschlag, „Ingest“ nach `vault`.
         XCTAssertEqual(model.next, [])
         XCTAssertNil(model.doc?.suggestion)
         XCTAssertNil(model.vaultEnabled)
