@@ -517,7 +517,7 @@ test('Sicherung als JSON: Stand, Datei herunterladen mit Geräte-Token, Fehler m
   await withSettingsApp(async ({ call, get, post, settings }) => {
     const status = await get('/api/einstellungen/sicherung');
     assert.equal(status.body.empty, false, 'der Geräte-Token zählt als eingerichtet');
-    assert.deepEqual(status.body.files.map((f) => [f.name, f.present]), [['cockpit-settings.json', false], ['api-tokens.json', true], ['capture-state.json', false], ['session-secret', false], ['credentials-key', false], ['lesestapel.db', false], ['dokumente-schluessel.json', false]]);
+    assert.deepEqual(status.body.files.map((f) => [f.name, f.present]), [['cockpit-settings.json', false], ['api-tokens.json', true], ['capture-state.json', false], ['session-secret', false], ['credentials-key', false], ['lesestapel.db', false], ['boegen.json', false], ['dokumente-schluessel.json', false]]);
     keep('sicherung', status.body);
 
     settings.save(FULL);
@@ -698,5 +698,24 @@ test('Feeds als JSON: Gruppen mit Feeds, ohne Gruppe, Zustand; Aktionen und OPML
     assert.deepEqual((await get('/api/lesen/feeds')).body.ungrouped.map((f) => f.title), ['Blog']);
     const missing = await post('/aktion/lesen/feed/entfernen', { id: atom.id });
     assert.deepEqual([missing.status, missing.body.error], [404, 'action_failed']);
+  });
+});
+
+test('sheet settings: off by default, token never leaves, calendar only when complete', async () => {
+  const settings = createSettingsStore({ logger: quiet });
+  assert.deepEqual(settings.get().sheet, { enabled: false, planHour: 5, reviewHour: 18, model: 'sonnet', notesFolder: 'daily-notes', lichtung: null });
+  assert.throws(() => validateSettings({ sheet: { notesFolder: '../x' } }), (e) => e.field === 'sheet.notesFolder');
+  assert.throws(() => validateSettings({ sheet: { reviewHour: 24 } }), (e) => e.field === 'sheet.reviewHour');
+  await withSettingsApp(async ({ post, get, settings: live }) => {
+    const token = 'lt_geheim_kalender_2468';
+    const res = await post('/api/einstellungen', { 'sheet.enabled': 'an', 'sheet.lichtungUrl': 'https://cal.test', 'sheet.lichtungToken': token, 'sheet.flameCalendar': 'c1' });
+    assert.equal(res.status, 200);
+    assert.deepEqual(live.get().sheet.lichtung, { url: 'https://cal.test/', token, calendarId: 'c1' });
+    assert.ok(!JSON.stringify((await get('/api/einstellungen')).body).includes(token));
+    // Ein Teilformular ohne die Felder lässt den Token stehen, der Haken löscht ihn.
+    await post('/api/einstellungen', { 'sheet.planHour': '6' });
+    assert.equal(live.get().sheet.lichtung.token, token);
+    await post('/api/einstellungen', { 'sheet.clear': '1' });
+    assert.equal(live.get().sheet.lichtung, null);
   });
 });

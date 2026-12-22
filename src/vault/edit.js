@@ -279,6 +279,47 @@ export function createEditor({ vaultPath, index }) {
       });
     },
 
+    /** Inhalt des Abschnitts `## heading`, wie `setSection` ihn vergleicht; `null`: gibt es nicht. */
+    sectionOf({ path, heading }) {
+      const lines = readFileSync(resolveTarget(path).absolute, 'utf8').split(/\r?\n/);
+      const heads = findHeadings(lines, frontmatterEnd(lines));
+      const match = heads.find((h) => h.level === 2 && h.text === heading);
+      if (!match) return null;
+      const end = heads.find((h) => h.line > match.line && h.level <= 2)?.line ?? lines.length;
+      return lines.slice(match.line + 1, end).join('\n').trim();
+    },
+
+    /**
+     * Setzt den Inhalt eines ganzen Abschnitts (`## heading` bis zur nächsten Überschrift
+     * gleicher oder höherer Ebene) und liefert den vorigen als `before` (`null`: gab es nicht).
+     * `text: null` entfernt den Abschnitt. Mit `expect` nur, wenn er noch genau so dasteht. Ein
+     * neuer Abschnitt kommt vor die erste vorhandene Überschrift aus `beforeAny`, sonst ans Ende.
+     */
+    setSection({ path, heading, text, expect = undefined, beforeAny = [] }) {
+      return modify(path, (content) => {
+        const eol = content.includes('\r\n') ? '\r\n' : '\n';
+        const lines = content.split(/\r?\n/);
+        const heads = findHeadings(lines, frontmatterEnd(lines));
+        const matches = heads.filter((h) => h.level === 2 && h.text === heading);
+        if (matches.length > 1) throw new Error(`Überschrift "${heading}" kommt ${matches.length}-mal vor und ist nicht eindeutig.`);
+        const [match] = matches;
+        const end = match ? (heads.find((h) => h.line > match.line && h.level <= 2)?.line ?? lines.length) : 0;
+        const before = match ? lines.slice(match.line + 1, end).join('\n').trim() : null;
+        if (expect !== undefined && before !== expect) throw new Error(`Der Abschnitt „${heading}“ wurde seitdem geändert und bleibt, wie er ist`);
+        const after = text === null ? null : String(text).trim();
+        const block = after === null ? [] : [`## ${heading}`, ...(after ? after.split('\n') : []), ''];
+        if (match) lines.splice(match.line, end - match.line, ...block);
+        else if (block.length) {
+          const at = heads.find((h) => h.level === 2 && beforeAny.includes(h.text))?.line;
+          if (at === undefined) {
+            while (lines.length && lines.at(-1).trim() === '') lines.pop();
+            lines.push('', ...block);
+          } else lines.splice(at, 0, ...block);
+        }
+        return { content: lines.join(eol), before, after };
+      });
+    },
+
     replace({ path, oldText, newText, replaceAll = false }) {
       const search = String(oldText ?? '');
       const replacement = String(newText ?? '');

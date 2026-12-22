@@ -1,0 +1,317 @@
+import { addDays, localDate, weekId, weekOf, zonedToUtc } from '../cockpit/week.js';
+import { answerText, line, RESULTS } from './blocks.js';
+import { dayStart, dayTasks } from './collect.js';
+
+/**
+ * Trägt Antworten ein. Jede Änderung ist ein Eintrag im Bogen mit `state`: `pending`, `applied`,
+ * `failed`, `undone`. Der Stand davor wird gespeichert, bevor etwas geschieht; so lässt sich nach
+ * einem Abbruch fortsetzen und jeder Eintrag einzeln zurücknehmen. Hat jemand die Stelle
+ * inzwischen geändert, bleibt sie, wie sie ist.
+ */
+
+export const H = { top: '🎯 TOP 3', events: '📅 Termine', order: '📋 Reihenfolge (Zunder „Heute“)', flames: '🕯️ Flammen', notes: '📝 Notizen', review: '🔥 Tages-Review' };
+const ORDER = [H.top, H.events, H.order, H.flames, H.notes, H.review];
+const CLOSED = ['done', 'dropped'];
+const PLACEHOLDER = /<!--[\s\S]*?-->/g;
+const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+
+/** Steht im Abschnitt mehr als Vorlage (Kommentare, Unterüberschriften, leere Listenpunkte)? */
+export const written = (text) => String(text ?? '').replace(PLACEHOLDER, '').split('\n').some((l) => l.trim() && !/^#{1,6}\s/.test(l) && !/^\s*(?:[-*]|\d+\.)?\s*(?:\[ \])?\s*$/.test(l));
+
+const quote = (text) => String(text).trim().replace(/\r\n?/g, '\n').replace(/^(#{1,6}\s)/gm, '\\$1');
+const linkTo = (path) => `[[${path.split('/').pop().replace(/\.md$/i, '')}]]`;
+
+function nextMonday(date) {
+  const dow = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+  return addDays(date, 7 - dow);
+}
+
+/** Aus den Antworten die Einträge ableiten; noch ohne Wirkung. */
+export function planEntries(sheet) {
+  const entries = [];
+  const add = (kind, title, data = {}) => entries.push({ id: `${kind}-${entries.length + 1}`, kind, title, state: 'pending', error: null, ...data });
+  const by = (use) => sheet.blocks.filter((b) => b.use === use && sheet.answers[b.id]).map((b) => ({ block: b, value: sheet.answers[b.id] }));
+  const titleOf = (b, id) => b.options.find((o) => o.id === id).text;
+
+  for (const { block, value } of [...by('tasks'), ...by('leftover')]) {
+    for (const id of value.buckets.drop ?? []) add('drop', `Gestrichen: ${titleOf(block, id)}`, { task: id });
+    for (const id of value.buckets.done ?? []) add('done', `Erledigt: ${titleOf(block, id)}`, { task: id });
+    for (const id of value.buckets.tomorrow ?? []) add('defer', `Auf morgen: ${titleOf(block, id)}`, { task: id, until: addDays(sheet.date, 1) });
+    for (const id of value.buckets.later ?? []) add('defer', `Auf nächste Woche: ${titleOf(block, id)}`, { task: id, until: nextMonday(sheet.date) });
+  }
+  const [flame] = by('flame').filter((f) => !f.value.none);
+  if (flame) {
+    const { from, to, task } = flame.value;
+    add('flame', `Flamme ${from}–${to}: ${titleOf(flame.block, task)}`, { task, from, to, name: titleOf(flame.block, task) });
+  }
+  const [tasks] = by('tasks');
+  if (tasks) add('day', 'Reihenfolge in Zunder', { tasks: orderOf(tasks.value, flame?.value.task), placed: Object.values(tasks.value.buckets).flat() });
+  if (Object.keys(sheet.answers).length) add('note', sheet.kind === 'review' && !sheet.free ? 'Tages-Review in der Tagesnotiz' : 'Tagesnotiz');
+  return entries;
+}
+
+/** Heute-Liste; die Aufgabe der Flamme gehört dazu, auch wenn sie anderswo einsortiert wurde. */
+function orderOf(value, flameTask) {
+  const ids = value.buckets.today;
+  return flameTask && !ids.includes(flameTask) ? [flameTask, ...ids] : ids;
+}
+
+export function createApplier({ collector, editor, settings, zunder, flameCalendar, now = () => new Date() }) {
+  const tz = () => settings.get().tz;
+  const z = () => {
+    const client = zunder();
+    if (!client) throw new Error('Zunder ist nicht eingerichtet');
+    return client;
+  };
+  const taskOf = async (id) => {
+    const t = await z().getTask(id);
+    if (!t) throw new Error('Die Aufgabe gibt es in Zunder nicht mehr');
+    return t;
+  };
+
+  function noteText(sheet) {
+    const { date, day } = sheet;
+    const [y, m, d] = date.split('-');
+    const week = weekOf(dayStart(date, tz()), tz());
+    return [
+      '---', 'type: daily-note', `date: ${date}`, 'tags:', '  - daily-note', '  - phönix-progression',
+      ...(day.feuer ? [`feuer: "${linkTo(day.feuer.path)}"`] : []), `kw: ${weekId(week)}`, '---', '',
+      `# ${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}, ${d}.${m}.${y}`, '',
+      `## ${H.notes}`, '', `## ${H.review}`, '',
+    ].join('\n');
+  }
+
+  /** Abschnitte der Tagesnotiz, die dieser Bogen schreibt: Überschrift → (bisher → neu). */
+  function sections(sheet) {
+    const out = [];
+    const { answers } = sheet;
+    const answered = sheet.blocks.filter((b) => answers[b.id]);
+    const notes = answered.filter((b) => b.use === 'note').map((b) => `- ${line(b.question, 160)} ${quote(answerText(b, answers[b.id])).replace(/\n+/g, ' ')}`);
+    const append = (add) => (before) => [before ?? '', add].filter(Boolean).join('\n');
+    if (sheet.kind === 'plan' && !sheet.free) {
+      const tasks = answered.find((b) => b.use === 'tasks');
+      const flame = answered.find((b) => b.use === 'flame' && !answers[b.id].none);
+      if (tasks) {
+        const known = new Map(tasks.options.map((o) => [o.id, o.text]));
+        const refs = new Map(sheet.day.tasks.map((t) => [t.id, t.ref]));
+        const order = orderOf(answers[tasks.id], flame && answers[flame.id].task);
+        const list = (ids, ref) => ids.map((id, i) => `${i + 1}. ${line(known.get(id))}${ref && refs.get(id) ? ` \`${refs.get(id)}\`` : ''}`).join('\n');
+        out.push([H.top, () => list(order.slice(0, 3), false)]);
+        out.push([H.order, () => list(order, true)]);
+      }
+      if (sheet.day.sources.calendar?.ok) out.push([H.events, (before) => (written(before) ? before : sheet.day.events.map((e) => `- ${e.allDay ? 'ganztägig' : `${e.from}–${e.to}`} ${e.title}`).join('\n'))]);
+      if (flame) out.push([H.flames, (before) => append(`- [ ] ${answers[flame.id].from}–${answers[flame.id].to} — ${line(flame.options.find((o) => o.id === answers[flame.id].task).text)}`)(written(before) ? before : '')]);
+    }
+    if (sheet.kind === 'review' && !sheet.free) out.push([H.review, (before) => keepOther(before, reviewText(sheet))]);
+    if (notes.length) out.push([H.notes, append(notes.join('\n'))]);
+    return out;
+  }
+
+  /** Rohe Notizen unter der Review-Überschrift bleiben stehen; ein fertiger Review wird nicht überschrieben. */
+  function keepOther(before, text) {
+    if (!written(before)) return text;
+    const rest = before.replace(PLACEHOLDER, '').trim();
+    if (/^### /m.test(rest)) throw new Error('In der Tagesnotiz steht schon ein Review');
+    return `${rest}\n\n${text}`;
+  }
+
+  function reviewText(sheet) {
+    const { answers } = sheet;
+    const get = (use) => sheet.blocks.find((b) => b.use === use && answers[b.id]);
+    const results = get('results');
+    const parts = [];
+    const items = results ? answers[results.id].items : {};
+    const reached = Object.values(items).filter((r) => r === 'reached').length;
+    const log = sheet.log ?? { done: [], minutes: 0 };
+    parts.push(['### Ergebnis', ...(results ? [`- 🎯 TOP 3: ${reached}/${results.options.length} erreicht`] : []), `- 📋 Erledigt: ${log.done.length}`, `- 🕯️ Flammen: ${log.minutes} min`].join('\n'));
+    if (results) parts.push(['### TOP 3', ...results.options.map((o, i) => `${i + 1}. ${line(o.text)} — ${items[o.id] ? RESULTS.find((r) => r.id === items[o.id]).text : 'offen gelassen'}`)].join('\n'));
+    for (const [use, title] of [['good', 'Was lief gut?'], ['blocked', 'Was hat gebremst?'], ['tomorrow', 'Morgen']]) {
+      const b = get(use);
+      if (b) parts.push(`### ${title}\n${quote(answerText(b, answers[b.id]))}`);
+    }
+    return parts.join('\n\n');
+  }
+
+  const writeSection = (path, heading, text, expect) => editor.setSection({ path, heading, text, expect, beforeAny: ORDER.slice(ORDER.indexOf(heading) + 1) });
+
+  const KIND = {
+    drop: closing('dropped'),
+    done: closing('done'),
+    defer: {
+      async prepare(e) {
+        const t = await taskOf(e.task);
+        return { status: t.status, fields: { due: t.due ?? null, planned_on: t.planned_on ?? null, day_rank: t.day_rank ?? null, remind_at: t.remind_at ?? null, deferrals: t.deferrals ?? 0 } };
+      },
+      async run(e) {
+        if (CLOSED.includes(e.before.status)) return { hint: 'War in Zunder inzwischen abgeschlossen.' };
+        try {
+          const t = await z().deferTask(e.task, e.until);
+          return { due: t.due ?? null, planned_on: t.planned_on ?? null };
+        } catch (err) {
+          if (err.code === 'decision_due') throw new Error('Schon zweimal verschoben. Bitte in Zunder entscheiden: streichen, neu schneiden oder ruhen lassen.');
+          throw err;
+        }
+      },
+      async undo(e) {
+        if (CLOSED.includes(e.before.status)) return;
+        const t = await taskOf(e.task);
+        if ((t.due ?? null) !== e.after.due || (t.planned_on ?? null) !== e.after.planned_on) throw new Error('Die Aufgabe wurde seitdem geändert und bleibt, wie sie ist');
+        await z().updateTask(e.task, e.before.fields);
+      },
+    },
+    flame: {
+      async prepare(e) {
+        return { phoenix: (await taskOf(e.task)).phoenix ?? null };
+      },
+      async run(e, sheet) {
+        const at = (hhmm) => {
+          const [year, month, day] = sheet.date.split('-').map(Number);
+          return zonedToUtc({ year, month, day, hour: Number(hhmm.slice(0, 2)), minute: Number(hhmm.slice(3)) }, tz()).toISOString();
+        };
+        const calendar = flameCalendar();
+        const event = calendar ? await calendar.create({ title: `🕯️ Flamme: ${e.name}`, start: at(e.from), end: at(e.to), notes: z().taskUrl(e.task) }) : null;
+        // Eine vorhandene Markierung (Feuer-Schritt, Flamme einer anderen Woche) bleibt.
+        const marked = !e.before.phoenix;
+        if (marked) await z().updateTask(e.task, { phoenix: { role: 'flamme', fire: weekId(weekOf(dayStart(sheet.date, tz()), tz())) } });
+        return { event, marked, hint: calendar ? null : 'Ohne Kalendereintrag: In den Einstellungen fehlt Lichtung.' };
+      },
+      async undo(e) {
+        if (e.after.event) await flameCalendar()?.remove(e.after.event);
+        if (e.after.marked) await z().updateTask(e.task, { phoenix: null });
+      },
+    },
+    day: {
+      async prepare(e, sheet) {
+        const raw = await collector.rawTasks(z(), sheet.date);
+        return { planned: raw.filter((t) => t.planned_on && t.planned_on <= sheet.date && !CLOSED.includes(t.status)).map((t) => ({ id: t.id, planned_on: t.planned_on, day_rank: t.day_rank ?? null })) };
+      },
+      async run(e, sheet) {
+        if (sheet.date < localDate(now(), tz())) throw new Error('Der Tag ist schon vorbei');
+        const raw = await collector.rawTasks(z(), sheet.date);
+        const open = new Set(raw.filter((t) => !CLOSED.includes(t.status)).map((t) => t.id));
+        // Was seit dem Erstellen erledigt wurde, fällt weg. Was eingeplant ist, aber in keinem Fach
+        // lag (neu dazugekommen), kommt hinten dran: `plan_day` nähme ihm sonst seinen Platz.
+        const placed = new Set([...e.placed, ...e.tasks]);
+        const added = dayTasks(raw, sheet.date).filter((t) => t.planned_on && !placed.has(t.id)).map((t) => t.id);
+        const ids = [...e.tasks.filter((id) => open.has(id)), ...added];
+        await z().planDay(sheet.date, ids);
+        return { ids };
+      },
+      async undo(e, sheet) {
+        const raw = await collector.rawTasks(z(), sheet.date);
+        const open = raw.filter((t) => !CLOSED.includes(t.status));
+        const current = dayTasks(open, sheet.date).filter((t) => t.planned_on === sheet.date).map((t) => t.id);
+        const ours = e.after.ids.filter((id) => open.some((t) => t.id === id));
+        if (current.join() !== ours.join()) throw new Error('Die Reihenfolge wurde in Zunder seitdem geändert und bleibt, wie sie ist');
+        const still = e.before.planned.filter((p) => open.some((t) => t.id === p.id));
+        const rank = (a, b) => String(a.day_rank ?? '\uffff').localeCompare(String(b.day_rank ?? '\uffff'));
+        await z().planDay(sheet.date, still.filter((p) => p.planned_on === sheet.date).sort(rank).map((p) => p.id));
+        for (const { id, planned_on, day_rank } of still.filter((p) => p.planned_on < sheet.date)) await z().updateTask(id, { planned_on, day_rank });
+      },
+    },
+    note: {
+      async prepare(e, sheet) {
+        const path = collector.notePath(sheet.date);
+        if (collector.noteOf(sheet.date) === null) {
+          const at = path.lastIndexOf('/');
+          editor.create({ folder: path.slice(0, at), name: path.slice(at + 1), content: noteText(sheet) });
+        }
+        return { path, sections: previewSections(path, sections(sheet)) };
+      },
+      async run(e) {
+        const { path } = e.before;
+        const open = e.before.sections.filter((s) => editor.sectionOf({ path, heading: s.heading }) !== s.after);
+        for (const s of open) if (editor.sectionOf({ path, heading: s.heading }) !== s.before) throw new Error(`Der Abschnitt „${s.heading}“ wurde gerade geändert`);
+        for (const s of open) {
+          e.started = true;
+          writeSection(path, s.heading, s.after, s.before);
+        }
+        return { path: e.before.path };
+      },
+      async undo(e) {
+        const { path, sections: list } = e.before;
+        for (const s of list) if (editor.sectionOf({ path, heading: s.heading }) !== s.after) throw new Error(`Der Abschnitt „${s.heading}“ wurde seitdem geändert und bleibt, wie er ist`);
+        for (const s of [...list].reverse()) writeSection(path, s.heading, s.before, s.after);
+      },
+    },
+    /** Fazit und Score, ans Ende des Abschnitts „Tages-Review“. */
+    evaluation: {
+      async prepare(e, sheet) {
+        const path = collector.notePath(sheet.date);
+        return { path, sections: previewSections(path, [[H.review, (before) => [before ?? '', e.text].filter(Boolean).join('\n\n')]]) };
+      },
+      run: (e) => KIND.note.run(e),
+      undo: (e) => KIND.note.undo(e),
+    },
+    task: {
+      prepare: async () => ({}),
+      async run(e, sheet) {
+        const t = await z().createTask({ title: e.name, description: e.reason, clientRef: `sheet:${sheet.id}:${sheet.revision}:${e.proposal}` });
+        // Zurückgenommen und noch einmal übernommen: dieselbe Aufgabe wieder öffnen.
+        if (t.existing && t.task?.status === 'dropped') await z().setStatus(t.id, 'open');
+        return { task: t.id };
+      },
+      undo: (e) => z().setStatus(e.after.task, 'dropped'),
+    },
+  };
+
+  function closing(status) {
+    return {
+      prepare: async (e) => ({ status: (await taskOf(e.task)).status }),
+      run: async (e) => {
+        if (CLOSED.includes(e.before.status) && e.before.status !== status) throw new Error('Die Aufgabe ist in Zunder schon abgeschlossen');
+        await z().setStatus(e.task, status);
+        return { status };
+      },
+      undo: async (e) => {
+        if ((await taskOf(e.task)).status !== e.after.status) throw new Error('Die Aufgabe wurde seitdem geändert und bleibt, wie sie ist');
+        await z().setStatus(e.task, e.before.status);
+      },
+    };
+  }
+
+  function previewSections(path, list) {
+    return list.map(([heading, change]) => {
+      const before = editor.sectionOf({ path, heading });
+      return { heading, before, after: String(change(before)).trim() };
+    });
+  }
+
+  return {
+    /** Führt aus, was noch nicht gilt. `save` hält jeden Zwischenstand fest. */
+    async run(sheet, save) {
+      for (const e of sheet.entries) {
+        if (e.state !== 'pending' && e.state !== 'failed') continue;
+        try {
+          if (!e.before) {
+            e.before = await KIND[e.kind].prepare(e, sheet);
+            save();
+          }
+          e.after = await KIND[e.kind].run(e, sheet);
+          e.state = 'applied';
+          e.error = null;
+        } catch (err) {
+          e.state = 'failed';
+          e.error = line(err.message, 300);
+          // Beim nächsten Versuch die Notiz neu lesen, außer es steht schon etwas darin.
+          if (['note', 'evaluation'].includes(e.kind) && !e.started) delete e.before;
+        }
+        save();
+      }
+    },
+
+    /** Nimmt einen Eintrag zurück; das Fazit im selben Abschnitt geht dabei vorher mit. */
+    async undo(sheet, id, save) {
+      const e = sheet.entries.find((x) => x.id === id);
+      if (!e) throw new Error('Diesen Eintrag gibt es nicht');
+      if (e.state !== 'applied') return e;
+      const later = e.kind === 'note' ? sheet.entries.filter((x) => x.kind === 'evaluation' && x.state === 'applied') : [];
+      for (const x of [...later, e]) {
+        await KIND[x.kind].undo(x, sheet);
+        x.state = 'undone';
+        save();
+      }
+      return e;
+    },
+  };
+}

@@ -1,0 +1,399 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { cleanAnswers, cleanSheet } from '../src/sheet/blocks.js';
+import { createCollector } from '../src/sheet/collect.js';
+import { createFlameCalendar } from '../src/sheet/lichtung.js';
+import { createSheets } from '../src/sheet/service.js';
+import { createSheetStore } from '../src/sheet/store.js';
+import { written } from '../src/sheet/apply.js';
+import { createEditor } from '../src/vault/edit.js';
+import { buildIndex, openIndex } from '../src/vault/index.js';
+import { compilePolicy } from '../src/vault/policy.js';
+
+const quiet = { info() {}, warn() {}, error() {} };
+const DAY = '2026-02-10';
+const NOTE = `daily-notes/${DAY}.md`;
+
+/** Zunder im Speicher, mit den Regeln, auf die sich der Bogen verlässt. */
+function fakeZunder(tasks) {
+  const all = new Map(tasks.map((t) => [t.id, { status: 'open', planned_on: null, day_rank: null, due: null, deferrals: 0, ...t }]));
+  const refs = new Map();
+  const calls = [];
+  const closed = (t) => ['done', 'dropped'].includes(t.status);
+  return {
+    all, calls, fail: null,
+    taskUrl: (id) => `https://tasks.test/#/aufgabe/${id}`,
+    guard(name) {
+      calls.push(name);
+      if (this.fail === name) throw new Error('Zunder antwortet mit HTTP 503');
+    },
+    async filterTasks(f) {
+      this.guard('filter');
+      return [...all.values()].filter((t) => (f.planned_on ? t.planned_on === f.planned_on : f.status.includes(t.status))).map((t) => ({ ...t }));
+    },
+    async getTask(id) {
+      return all.has(id) ? { ...all.get(id) } : null;
+    },
+    async setStatus(id, status) {
+      this.guard('status');
+      return Object.assign(all.get(id), { status });
+    },
+    async updateTask(id, fields) {
+      this.guard('update');
+      return Object.assign(all.get(id), fields);
+    },
+    async deferTask(id, until) {
+      this.guard('defer');
+      const t = all.get(id);
+      if (t.deferrals >= 2) throw Object.assign(new Error('Entscheidung'), { code: 'decision_due' });
+      return Object.assign(t, { deferrals: t.deferrals + 1, due: until, planned_on: t.planned_on ? until : null });
+    },
+    async planDay(date, ids) {
+      this.guard('plan');
+      for (const id of ids) if (!all.has(id) || closed(all.get(id))) throw new Error('Zunder lehnt ab');
+      for (const t of all.values()) if (!closed(t) && t.planned_on && t.planned_on <= date) Object.assign(t, { planned_on: null, day_rank: null });
+      ids.forEach((id, i) => Object.assign(all.get(id), { planned_on: date, day_rank: `a${i}` }));
+    },
+    async doneLog() {
+      return [{ minutes: 90, done: [{ title: 'Regal bauen', minutes: 90 }], worked: [] }];
+    },
+    async createTask({ title, clientRef }) {
+      this.guard('create');
+      if (refs.has(clientRef)) return { id: refs.get(clientRef), existing: true, task: all.get(refs.get(clientRef)) };
+      const id = `new${refs.size + 1}`;
+      refs.set(clientRef, id);
+      all.set(id, { id, title, status: 'open', planned_on: null, deferrals: 0 });
+      return { id };
+    },
+    order: (date) => [...all.values()].filter((t) => t.planned_on === date && !closed(t)).sort((a, b) => a.day_rank.localeCompare(b.day_rank)).map((t) => t.id),
+  };
+}
+
+const TASKS = [
+  { id: 'shelf', ref: 'T-1', title: 'Regal bauen', weight: 'glut', due: DAY },
+  { id: 'mail', ref: 'T-2', title: 'Brief beantworten', due: DAY },
+  { id: 'tax', ref: 'T-3', title: 'Belege sortieren', planned_on: '2026-02-09', day_rank: 'a0', deferrals: 1 },
+  { id: 'old', ref: 'T-4', title: 'Alte Idee prüfen', due: '2026-02-01', weight: 'rauch' },
+];
+
+const PLAN = {
+  situation: 'Ein ruhiger Tag mit einem Termin am Vormittag.',
+  blocks: [
+    { id: 'f', kind: 'timeslot', use: 'flame', question: 'Wann am Regal?', reason: 'Der Nachmittag ist frei.', from: '14:00', to: '15:30', suggestion: ['shelf'] },
+    { id: 't', kind: 'sort', use: 'tasks', question: 'Was kommt dran?', reason: 'Vier Aufgaben sind zu viel.', suggestion: ['shelf:today', 'mail:today', 'tax:tomorrow', 'old:drop', 'ghost:today'] },
+    { id: 'n', kind: 'choice', use: 'note', question: 'Worauf achtest du?', reason: '', options: [{ id: 'a', text: 'Pausen' }, { id: 'b', text: 'Früh anfangen' }], suggestion: ['a'] },
+  ],
+};
+const PLAN_ANSWERS = {
+  f: { confirmed: true, value: { from: '14:00', to: '15:30', task: 'shelf' } },
+  t: { confirmed: true, value: { buckets: { today: ['shelf', 'mail'], tomorrow: ['tax'], drop: ['old'] } } },
+  n: { confirmed: true, value: { option: 'b' } },
+};
+const EVALUATION = { conclusion: 'Passt in den Tag.', patterns: [], tasks: [{ title: 'Schrauben kaufen', reason: 'Fehlen fürs Regal' }] };
+
+function setup({ tasks = TASKS, notes = {}, claude = null, now = new Date('2026-02-10T07:00:00Z'), enabled = true } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'vc-sheet-'));
+  const dir = mkdtempSync(join(tmpdir(), 'vc-sheets-'));
+  mkdirSync(join(root, 'daily-notes'), { recursive: true });
+  for (const [path, text] of Object.entries(notes)) {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  const policy = compilePolicy({});
+  let index;
+  buildIndex({ vaultPath: root, dbPath: ':memory:', policy, logger: quiet, persist: (db, vp) => (index = openIndex(db, { vaultPath: vp, policy })) });
+  const settings = { get: () => ({ tz: 'Europe/Berlin', zunder: { url: 'https://tasks.test' }, sheet: { enabled, planHour: 5, reviewHour: 18, notesFolder: 'daily-notes' } }) };
+  const zunder = fakeZunder(structuredClone(tasks));
+  const asked = [];
+  const replies = claude ?? [PLAN, EVALUATION];
+  const writer = {
+    available: () => true,
+    async write(req) {
+      asked.push(req);
+      const r = replies.shift();
+      if (!r) throw new Error('keine Antwort');
+      if (r instanceof Error) throw r;
+      return structuredClone(r);
+    },
+  };
+  const events = [{ title: 'Zahnarzt', start: new Date(`${DAY}T08:00:00Z`), end: new Date(`${DAY}T09:00:00Z`), allDay: false, location: null }];
+  const calendars = { configured: () => true, events: async () => ({ events, errors: [] }) };
+  const flames = [];
+  const flameCalendar = { create: async (e) => (flames.push(e), `ev${flames.length}`), remove: async () => void flames.pop() };
+  const clock = { now };
+  const store = createSheetStore({ dir });
+  const editor = createEditor({ vaultPath: root, index });
+  const make = () => createSheets({
+    store, editor, settings, claude: writer, zunder: () => zunder, flameCalendar: () => flameCalendar, now: () => clock.now, logger: quiet,
+    collector: createCollector({ index, settings, zunder: () => zunder, calendars, now: () => clock.now, logger: quiet }),
+  });
+  return { root, dir, store, zunder, asked, flames, clock, make, sheets: make(), note: (p = NOTE) => readFileSync(join(root, p), 'utf8'), writeNote: (t) => writeFileSync(join(root, NOTE), t), hasNote: (p = NOTE) => existsSync(join(root, p)) };
+}
+const send = (s, sheet, answers, sendId = 'send-0001') => s.sheets.submit({ id: sheet.id, revision: sheet.revision, answers, sendId });
+
+test('cleanSheet: unknown tasks and wrong blocks disappear, required ones appear', () => {
+  const ctx = { tasks: [{ id: 'a', title: 'A', deferrals: 0 }, { id: 'r', title: 'R', deferrals: 0, recurring: true }], leftover: [], top: [] };
+  const out = cleanSheet({ situation: 'x', blocks: [
+    { id: '1', kind: 'timeslot', use: 'flame', question: 'q', reason: '', from: '9', to: '10:00', suggestion: ['a'] },
+    { id: '2', kind: 'text', use: 'tasks', question: 'q', reason: '' },
+    { id: '3', kind: 'choice', use: 'note', question: 'q', reason: '', options: [{ id: 'x', text: 'eins' }] },
+    { id: '4', kind: 'sort', use: 'tasks', question: 'q', reason: '', suggestion: ['r:drop', 'zz:today'] },
+  ] }, 'plan', ctx);
+  assert.deepEqual(out.blocks.map((b) => b.use), ['tasks']);
+  assert.deepEqual(out.blocks[0].suggestion, { today: ['a', 'r'], tomorrow: [], drop: [] });
+  assert.deepEqual(cleanSheet(null, 'plan', ctx).blocks.map((b) => b.use), ['tasks']);
+});
+
+test('cleanAnswers: only confirmed values count, unknown IDs are dropped', () => {
+  const blocks = cleanSheet(PLAN, 'plan', { tasks: TASKS, leftover: [], top: [] }).blocks;
+  assert.deepEqual(cleanAnswers({ t: { value: PLAN_ANSWERS.t.value } }, blocks), {});
+  const a = cleanAnswers({ t: { confirmed: true, value: { buckets: { today: ['mail', 'mail', 'ghost'] } } } }, blocks);
+  assert.deepEqual(a.t.buckets, { today: ['mail'], tomorrow: [], drop: [] });
+});
+
+test('plan: answers reach Zunder, calendar and note; every entry can be undone', async () => {
+  const s = setup();
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  assert.equal(sheet.source, 'claude');
+  assert.doesNotMatch(JSON.stringify(sheet), /ghost/);
+  await send(s, sheet, PLAN_ANSWERS);
+  await s.sheets.idle();
+  const done = s.sheets.get(sheet.id);
+  assert.equal(done.state, 'done');
+  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['drop', 'applied'], ['defer', 'applied'], ['flame', 'applied'], ['day', 'applied'], ['note', 'applied']]);
+  assert.deepEqual(s.zunder.order(DAY), ['shelf', 'mail']);
+  assert.equal(s.zunder.all.get('old').status, 'dropped');
+  assert.equal(s.zunder.all.get('tax').planned_on, '2026-02-11');
+  assert.equal(s.flames[0].start, '2026-02-10T13:00:00.000Z');
+  const text = s.note();
+  assert.match(text, /^# Dienstag, 10\.02\.2026$/m);
+  assert.match(text, /## 🎯 TOP 3\n1\. Regal bauen\n2\. Brief beantworten\n/);
+  assert.match(text, /## 📅 Termine\n- 09:00–10:00 Zahnarzt\n/);
+  assert.match(text, /- \[ \] 14:00–15:30 — Regal bauen/);
+  assert.match(text, /- Worauf achtest du\? Früh anfangen/);
+  assert.ok(text.indexOf('TOP 3') < text.indexOf('Notizen') && text.indexOf('Notizen') < text.indexOf('Tages-Review'));
+
+  for (const e of [...done.entries].reverse()) await s.sheets.undo(sheet.id, e.id);
+  assert.deepEqual(s.flames, []);
+  assert.equal(s.zunder.all.get('old').status, 'open');
+  assert.equal(s.zunder.all.get('tax').planned_on, '2026-02-09');
+  assert.equal(s.zunder.all.get('tax').deferrals, 1);
+  assert.equal(s.zunder.all.get('shelf').planned_on, null);
+  assert.doesNotMatch(s.note(), /TOP 3|Zahnarzt|Früh anfangen/);
+  assert.match(s.note(), /## 📝 Notizen/);
+});
+
+test('plan: tasks planned meanwhile keep their place, closed ones fall out', async () => {
+  const s = setup();
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  s.zunder.all.set('late', { id: 'late', title: 'Neu', status: 'open', planned_on: DAY, day_rank: 'b', deferrals: 0 });
+  s.zunder.all.get('mail').status = 'done';
+  s.zunder.all.get('tax').status = 'done';
+  await send(s, sheet, PLAN_ANSWERS);
+  await s.sheets.idle();
+  assert.deepEqual(s.zunder.order(DAY), ['shelf', 'late']);
+  const defer = s.sheets.get(sheet.id).entries.find((e) => e.kind === 'defer');
+  assert.deepEqual([defer.state, defer.message], ['applied', 'War in Zunder inzwischen abgeschlossen.']);
+});
+
+test('submit: the same delivery counts once, another one is refused', async () => {
+  const s = setup();
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  await Promise.all([send(s, sheet, PLAN_ANSWERS), send(s, sheet, PLAN_ANSWERS)]);
+  await s.sheets.idle();
+  assert.equal(s.zunder.calls.filter((c) => c === 'plan').length, 1);
+  assert.equal(s.flames.length, 1);
+  await assert.rejects(send(s, sheet, {}, 'send-0002'), { status: 409 });
+});
+
+test('submit: a replaced sheet refuses old answers and stays on disk', async () => {
+  const s = setup({ claude: [PLAN, PLAN] });
+  const first = await s.sheets.create({ date: DAY, kind: 'plan' });
+  const second = await s.sheets.create({ date: DAY, kind: 'plan', renew: true });
+  assert.equal(second.revision, 2);
+  await assert.rejects(send(s, first, PLAN_ANSWERS), { status: 409 });
+  assert.ok(existsSync(join(s.dir, `${DAY}-plan~1.json`)));
+});
+
+test('a failed step is kept, the rest goes on, retry finishes it', async () => {
+  const s = setup();
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  s.zunder.fail = 'plan';
+  await send(s, sheet, PLAN_ANSWERS);
+  await s.sheets.idle();
+  const day = () => s.sheets.get(sheet.id).entries.find((e) => e.kind === 'day');
+  assert.equal(day().state, 'failed');
+  assert.match(day().message, /503/);
+  assert.match(s.note(), /Regal bauen/);
+  s.zunder.fail = null;
+  await s.sheets.retry(sheet.id);
+  await s.sheets.idle();
+  assert.equal(day().state, 'applied');
+  assert.equal(s.flames.length, 1);
+});
+
+test('after a restart unfinished answers are applied', async () => {
+  const s = setup();
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  const raw = s.store.get(sheet.id);
+  const { planEntries } = await import('../src/sheet/apply.js');
+  raw.answers = cleanAnswers(PLAN_ANSWERS, raw.blocks);
+  s.store.save({ ...raw, submittedAt: 'x', state: 'working', entries: planEntries(raw) });
+  const again = s.make();
+  again.resume();
+  await again.idle();
+  assert.equal(again.get(sheet.id).state, 'done');
+  assert.deepEqual(s.zunder.order(DAY), ['shelf', 'mail']);
+});
+
+test('decision_due is reported, never forced', async () => {
+  const s = setup({ tasks: TASKS.map((t) => (t.id === 'tax' ? { ...t, deferrals: 2 } : t)) });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  await send(s, sheet, PLAN_ANSWERS);
+  await s.sheets.idle();
+  const e = s.sheets.get(sheet.id).entries.find((x) => x.kind === 'defer');
+  assert.equal(e.state, 'failed');
+  assert.match(e.message, /in Zunder entscheiden/);
+});
+
+test('without Claude there is a short sheet and answers are applied anyway', async () => {
+  const s = setup({ claude: [new Error('weg'), new Error('weg')] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  assert.equal(sheet.source, 'short');
+  await send(s, sheet, { tasks: { confirmed: true, value: { buckets: { today: ['mail'] } } } });
+  await s.sheets.idle();
+  const done = s.sheets.get(sheet.id);
+  assert.equal(done.state, 'done');
+  assert.match(done.evaluationError, /weg/);
+  // „tax“ war eingeplant und lag in keinem Fach: bleibt im Tag.
+  assert.deepEqual(s.zunder.order(DAY), ['mail', 'tax']);
+});
+
+const REVIEW = {
+  situation: 'Das Regal steht.',
+  blocks: [
+    { id: 'r', kind: 'compare', use: 'results', question: 'Was wurde daraus?', reason: '', suggestion: ['shelf:reached'] },
+    { id: 'g', kind: 'text', use: 'good', question: 'Was half beim Regal?', reason: '' },
+  ],
+};
+const VERDICT = { conclusion: 'Der Block am Nachmittag trug.', patterns: ['Nachmittags gelingt Handwerk.'], tasks: [{ title: 'Schrauben kaufen', reason: 'Fehlen' }], score: 14, scoreReason: 'Ein Vorhaben erreicht.', question: { text: 'War die Pause geplant?', options: ['Ja', 'Nein'] } };
+
+test('review: note keeps raw captures, evaluation is appended, question refines it', async () => {
+  const existing = `---\ntype: daily-note\n---\n# Tag\n\n## 📝 Notizen\n- früh wach\n\n## 🔥 Tages-Review\n<!-- Platzhalter -->\n- unterwegs notiert\n\n## Anderes\nbleibt\n`;
+  const s = setup({ notes: { [NOTE]: existing }, claude: [REVIEW, VERDICT, { ...VERDICT, conclusion: 'Neues Fazit.', score: 6, tasks: [] }], now: new Date('2026-02-10T19:00:00Z') });
+  s.zunder.all.get('shelf').status = 'done';
+  s.zunder.all.get('shelf').planned_on = DAY;
+  const sheet = await s.sheets.create({ date: DAY, kind: 'review' });
+  assert.deepEqual(sheet.blocks.map((b) => b.use), ['results', 'good', 'leftover', 'blocked', 'tomorrow']);
+  await send(s, sheet, {
+    r: { confirmed: true, value: { items: { shelf: 'reached' } } },
+    g: { confirmed: true, value: { text: '# Ruhe\nund Zeit' } },
+  });
+  await s.sheets.idle();
+  let done = s.sheets.get(sheet.id);
+  assert.equal(done.evaluation.score, 10);
+  assert.match(s.note(), /- unterwegs notiert\n\n### Ergebnis\n- 🎯 TOP 3: 1\/3 erreicht\n- 📋 Erledigt: 1\n- 🕯️ Flammen: 90 min/);
+  assert.match(s.note(), /### Was lief gut\?\n\\# Ruhe\nund Zeit/);
+  assert.match(s.note(), /### Tages-Score\n\*\*10\/10\*\*/);
+  assert.match(s.note(), /## Anderes\nbleibt/);
+
+  await s.sheets.accept(sheet.id, done.evaluation.tasks[0].id);
+  assert.equal(s.zunder.all.get('new1').title, 'Schrauben kaufen');
+  await s.sheets.answer(sheet.id, 'Ja');
+  await s.sheets.idle();
+  done = s.sheets.get(sheet.id);
+  assert.equal(done.evaluation.question.answer, 'Ja');
+  assert.match(s.asked.at(-1).input, /War die Pause geplant/);
+  assert.equal(s.note().match(/### Fazit/g).length, 1);
+  assert.match(s.note(), /Neues Fazit\./);
+  assert.ok(done.evaluation.tasks.some((t) => t.entry));
+
+  await s.sheets.undo(sheet.id, done.entries.find((e) => e.kind === 'note').id);
+  assert.equal(s.note().replace(/\n+/g, '\n'), existing.replace(/\n+/g, '\n'));
+});
+
+test('undo refuses when the section was edited, and a finished review is never overwritten', async () => {
+  const s = setup();
+  const sheet = await s.sheets.create({ date: DAY, kind: 'plan' });
+  await send(s, sheet, PLAN_ANSWERS);
+  await s.sheets.idle();
+  s.writeNote(s.note().replace('1. Regal bauen', '1. Regal bauen, aber anders'));
+  const note = s.sheets.get(sheet.id).entries.find((e) => e.kind === 'note');
+  await assert.rejects(s.sheets.undo(sheet.id, note.id), { status: 409, message: /seitdem geändert/ });
+  assert.match(s.note(), /aber anders/);
+
+  const finished = '## 🔥 Tages-Review\n### Ergebnis\n- schon fertig\n';
+  const r = setup({ notes: { [NOTE]: finished }, claude: [REVIEW, VERDICT] });
+  const review = await r.sheets.create({ date: DAY, kind: 'review' });
+  await send(r, review, { g: { confirmed: true, value: { text: 'neu' } } });
+  await r.sheets.idle();
+  assert.equal(r.note(), finished);
+  assert.match(r.sheets.get(review.id).entries.find((e) => e.kind === 'note').message, /schon ein Review/);
+});
+
+test('written: template skeleton counts as empty', () => {
+  assert.equal(written('### Ergebnis\n- \n\n### TOP 3\n1. [ ] \n<!-- x\ny -->'), false);
+  assert.equal(written('- [ ] etwas'), true);
+});
+
+test('rest week: no Zunder, no evaluation, empty answers leave no trace', async () => {
+  const rest = "---\ntype: aschezeit\nstatus: aktiv\nzeitraum: '09.02.2026 – 15.02.2026'\n---\n";
+  const s = setup({ notes: { 'pausen/Pause.md': rest }, claude: [{ situation: 'Ein Termin am Vormittag.', blocks: [] }] });
+  const view = await s.sheets.today();
+  assert.equal(view.free, true);
+  assert.deepEqual(view.tasks, []);
+  const sheet = await s.sheets.create({ date: DAY, kind: 'review' });
+  assert.deepEqual(sheet.blocks.map((b) => b.use), ['note']);
+  await send(s, sheet, {});
+  await s.sheets.idle();
+  assert.equal(s.sheets.get(sheet.id).state, 'done');
+  assert.deepEqual(s.zunder.calls, []);
+  assert.equal(s.hasNote(), false);
+  assert.equal(s.asked.length, 1);
+  s.clock.now = new Date('2026-02-16T07:00:00Z');
+  assert.equal((await s.sheets.today()).free, false);
+});
+
+test('tick prepares what is due once, and nothing while switched off', async () => {
+  const s = setup({ claude: [PLAN, REVIEW] });
+  await s.sheets.tick();
+  await s.sheets.tick();
+  assert.equal(s.asked.length, 1);
+  s.clock.now = new Date('2026-02-10T17:30:00Z');
+  await s.sheets.tick();
+  assert.equal(s.asked.length, 2);
+  const off = setup({ enabled: false });
+  await off.sheets.tick();
+  assert.equal(off.asked.length, 0);
+  await assert.rejects(off.sheets.today(), { status: 503 });
+});
+
+test('store: snapshot restores into an empty folder', async () => {
+  const s = setup();
+  await s.sheets.create({ date: DAY, kind: 'plan' });
+  const other = createSheetStore({ dir: mkdtempSync(join(tmpdir(), 'vc-sheets-')) });
+  other.replaceWith(s.store.snapshot());
+  assert.deepEqual(other.get(`${DAY}-plan`), s.store.get(`${DAY}-plan`));
+  assert.equal(other.get('../../etc/passwd'), null);
+});
+
+test('flame calendar: writes only to its calendar and finds an earlier attempt', async () => {
+  const calls = [];
+  let events = [];
+  const fetch = async (_url, init) => {
+    const { params } = JSON.parse(init.body);
+    calls.push(params);
+    const structuredContent = params.name === 'create_event' ? { events: [{ event_id: 'e1' }] } : { events };
+    return { ok: true, json: async () => ({ result: { structuredContent } }) };
+  };
+  const cal = createFlameCalendar({ url: 'https://cal.test/', token: 't', calendarId: 'c1', tz: 'Europe/Berlin', fetch });
+  const e = { title: 'Flamme', start: '2026-02-10T13:00:00.000Z', end: '2026-02-10T14:30:00.000Z', notes: '' };
+  assert.equal(await cal.create(e), 'e1');
+  assert.equal(calls[1].arguments.calendar_id, 'c1');
+  events = [{ event_id: 'e0', title: 'Flamme', start: '2026-02-10T14:00:00+01:00', end: '2026-02-10T15:30:00+01:00', calendar: { id: 'c1' } }];
+  assert.equal(await cal.create(e), 'e0');
+  assert.equal(calls.filter((c) => c.name === 'create_event').length, 1);
+});

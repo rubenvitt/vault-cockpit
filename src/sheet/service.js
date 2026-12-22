@@ -1,0 +1,306 @@
+import { randomUUID } from 'node:crypto';
+import { ActionError } from '../cockpit/actions.js';
+import { addDays, localDate, zonedParts } from '../cockpit/week.js';
+import { answerText, cleanAnswers, cleanSheet, fallbackSheet, line, sheetSchema } from './blocks.js';
+import { createApplier, H, planEntries } from './apply.js';
+import { sectionText } from './collect.js';
+import { createRequest, evaluateRequest, evaluationSchema } from './prompts.js';
+import { sheetId } from './store.js';
+
+/**
+ * Bögen: erstellen (Server sammelt, Claude wählt Bausteine), ausfüllen (App), eintragen (Server)
+ * und auswerten (Claude). Fällt Claude aus, gibt es einen festen Kurzbogen, und eingetragen wird
+ * trotzdem: Die Auswertung ist nie Bedingung.
+ */
+
+const KINDS = ['plan', 'review'];
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIMEOUT_MS = 3 * 60_000;
+const HISTORY = 6;
+
+export function createSheets({ store, collector, claude, editor, settings, zunder, flameCalendar = () => null, now = () => new Date(), logger = console }) {
+  const applier = createApplier({ collector, editor, settings, zunder, flameCalendar, now });
+  // Je Bogen läuft immer nur eins; ein zweiter Auftrag wartet auf den ersten.
+  const queues = new Map();
+  const today = () => localDate(now(), settings.get().tz);
+  const stamp = () => now().toISOString();
+
+  function enqueue(id, job) {
+    const run = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(job);
+    queues.set(id, run);
+    run.catch((err) => logger.warn?.(`Bogen ${id}: ${err.message}`)).finally(() => queues.get(id) === run && queues.delete(id));
+    return run;
+  }
+  const checkOn = () => {
+    if (!settings.get().sheet.enabled) throw new ActionError('Der Tagesbogen ist ausgeschaltet (Einstellungen → Tagesbogen)', 503);
+  };
+  const checkDate = (date) => {
+    if (!DATE.test(String(date)) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) throw new ActionError('Ungültiges Datum');
+    if (date < addDays(today(), -7) || date > addDays(today(), 7)) throw new ActionError('Bögen gibt es für eine Woche vor und zurück');
+    return date;
+  };
+  const sheetOrFail = (id) => {
+    const sheet = store.get(id);
+    if (!sheet) throw new ActionError('Diesen Bogen gibt es nicht', 404);
+    return sheet;
+  };
+
+  /** Bogen, wie ihn die App sieht: ohne Vorher-Stände und interne Aufträge. */
+  function view(sheet) {
+    if (!sheet) return null;
+    const { id, date, kind, revision, free, state, createdAt, source, situation, blocks, answers, submittedAt, evaluation } = sheet;
+    return {
+      id, date, kind, revision, free, state, createdAt, source, situation, blocks, answers, submittedAt,
+      sources: sheet.day?.sources ?? {},
+      events: sheet.day?.events ?? [],
+      entries: sheet.entries.map((e) => ({ id: e.id, kind: e.kind, title: e.title, state: e.state, message: e.error ?? e.after?.hint ?? null, path: e.before?.path ?? null })),
+      evaluation: evaluation ?? null,
+      evaluationError: sheet.evaluationError ?? null,
+    };
+  }
+
+  function isFree(date) {
+    const sheet = store.get(sheetId(date, 'plan')) ?? store.get(sheetId(date, 'review'));
+    return sheet ? sheet.free : collector.isRest(date);
+  }
+
+  async function build({ id, date, kind, free, revision }) {
+    const mode = free ? 'free' : kind;
+    const day = await collector.day(date, { free });
+    const log = mode === 'review' ? await collector.log(date, day.sources) : null;
+    const plan = mode === 'review' ? store.get(sheetId(date, 'plan')) : null;
+    const top = mode === 'review' ? topOf(plan, day) : [];
+    const sheet = { id, date, kind, revision, free, state: 'open', createdAt: stamp(), day, log, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
+    const ctx = { tasks: day.tasks, leftover: day.tasks.filter((t) => !top.some((x) => x.id === t.id && x.done)), top };
+    let made = null;
+    if (claude.available()) {
+      const recent = free ? [] : store.recent(date, HISTORY);
+      const previous = collector.noteOf(addDays(date, -1));
+      const notes = {
+        previous: { review: sectionText(previous, H.review).slice(0, 4000) },
+        today: sectionText(collector.noteOf(date), H.notes).slice(0, 6000),
+      };
+      try {
+        made = cleanSheet(await claude.write({ ...createRequest(mode, { sheet, recent, notes }), schema: sheetSchema(mode), timeoutMs: TIMEOUT_MS }), mode, ctx);
+      } catch (err) {
+        logger.warn?.(`Bogen ${id}: Claude hat keinen Bogen geliefert, Kurzbogen: ${err.message}`);
+      }
+    }
+    return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(mode, ctx)) };
+  }
+
+  /** Die ersten drei des Tages: aus dem abgeschickten Plan, sonst aus der Reihenfolge in Zunder. */
+  function topOf(plan, day) {
+    const now = new Map([...day.done, ...day.tasks].map((t) => [t.id, t]));
+    const block = plan?.submittedAt ? plan.blocks.find((b) => b.use === 'tasks') : null;
+    const ids = plan?.entries.find((e) => e.kind === 'day')?.tasks;
+    const list = block && ids ? ids.map((id) => now.get(id) ?? { id, title: block.options.find((o) => o.id === id)?.text, done: false }) : [...day.done, ...day.tasks];
+    return list.filter((t) => t.title).slice(0, 3).map((t) => ({ id: t.id, title: t.title, done: Boolean(t.done) }));
+  }
+
+  /** Erstellt einen Bogen, wenn es noch keinen gibt oder `renew` ihn ersetzen soll. */
+  function create({ date, kind, free = null, renew = false }) {
+    checkOn();
+    checkDate(date);
+    if (!KINDS.includes(kind)) throw new ActionError('Diesen Bogen gibt es nicht');
+    const id = sheetId(date, kind);
+    return enqueue(id, async () => {
+      const old = store.get(id);
+      if (old && !renew) return old;
+      if (old?.submittedAt) throw new ActionError('Der Bogen ist schon abgeschickt', 409);
+      const sheet = await build({ id, date, kind, free: free ?? isFree(date), revision: (old?.revision ?? 0) + 1 });
+      // Den alten Bogen erst weglegen, wenn der neue steht.
+      if (old) store.archive(id);
+      return store.save(sheet);
+    });
+  }
+
+  async function evaluate(sheet) {
+    if (sheet.free || !Object.keys(sheet.answers).length) return;
+    if (!claude.available()) {
+      sheet.evaluationError = 'Ohne Claude-Zugang keine Auswertung';
+      return;
+    }
+    const answers = sheet.blocks.filter((b) => sheet.answers[b.id]).map((b) => ({ question: b.question, answer: answerText(b, sheet.answers[b.id]) }));
+    let raw;
+    try {
+      raw = await claude.write({ ...evaluateRequest(sheet, { recent: store.recent(sheet.date, HISTORY), answers }), schema: evaluationSchema, timeoutMs: TIMEOUT_MS });
+    } catch (err) {
+      sheet.evaluationError = line(err.message, 300);
+      return;
+    }
+    const asked = sheet.evaluation?.question ?? null;
+    const options = (raw.question?.options ?? []).map((o) => line(o, 120)).filter(Boolean).slice(0, 4);
+    const text = line(raw.question?.text, 200);
+    const score = sheet.kind === 'review' && Number.isInteger(raw.score) ? Math.min(10, Math.max(0, raw.score)) : null;
+    sheet.evaluation = {
+      conclusion: line(raw.conclusion, 1200),
+      patterns: (raw.patterns ?? []).map((p) => line(p, 300)).filter(Boolean).slice(0, 2),
+      // Schon übernommene Vorschläge bleiben, damit ihre Einträge ihren Bezug behalten.
+      tasks: [
+        ...(sheet.evaluation?.tasks ?? []).filter((t) => t.entry),
+        ...(raw.tasks ?? []).map((t) => ({ id: randomUUID().slice(0, 8), title: line(t?.title, 200), reason: line(t?.reason, 300), entry: null })).filter((t) => t.title).slice(0, 3),
+      ],
+      score,
+      scoreReason: score === null ? null : line(raw.scoreReason, 300),
+      question: asked ?? (text && options.length >= 2 ? { text, options, answer: null } : null),
+    };
+    sheet.evaluationError = null;
+    if (sheet.kind !== 'review') return;
+    const note = sheet.entries.find((e) => e.kind === 'note');
+    if (note?.state !== 'applied') return;
+    // Ein früheres Fazit weicht dem neuen, sofern es noch unverändert dasteht.
+    const old = sheet.entries.find((e) => e.kind === 'evaluation' && e.state === 'applied');
+    if (old) {
+      try {
+        await applier.undo(sheet, old.id, () => store.save(sheet));
+      } catch {
+        return;
+      }
+    }
+    const parts = [`### Fazit\n${sheet.evaluation.conclusion}`, ...(score === null ? [] : [`### Tages-Score\n**${score}/10** — ${sheet.evaluation.scoreReason}`])];
+    sheet.entries.push({ id: `evaluation-${sheet.entries.length + 1}`, kind: 'evaluation', title: 'Fazit in der Tagesnotiz', state: 'pending', error: null, text: parts.join('\n\n') });
+  }
+
+  /** Antworten eintragen, dann auswerten. Setzt nach einem Abbruch dort fort, wo es stand. */
+  async function process(id) {
+    const sheet = store.get(id);
+    if (!sheet?.submittedAt) return;
+    const save = () => store.save(sheet);
+    await applier.run(sheet, save);
+    if (!sheet.evaluation || sheet.reevaluate) {
+      await evaluate(sheet);
+      sheet.reevaluate = false;
+    }
+    await applier.run({ ...sheet, entries: sheet.entries.filter((e) => e.kind === 'evaluation') }, save);
+    sheet.state = 'done';
+    save();
+  }
+
+  const change = (id, fn) => enqueue(id, async () => {
+    const sheet = sheetOrFail(id);
+    if (!sheet.submittedAt) throw new ActionError('Der Bogen ist noch nicht abgeschickt', 409);
+    await fn(sheet, () => store.save(sheet));
+    return store.save(sheet);
+  });
+  /** Weiterarbeiten, ohne dass die App darauf wartet; Fehler stehen im Bogen oder im Log. */
+  const inBackground = (id) => void enqueue(id, () => process(id)).catch(() => {});
+
+  return {
+    create: async (input) => view(await create(input)),
+
+    get: (id) => view(sheetOrFail(id)),
+
+    /** Tagesansicht: was heute zählt, dazu die Bögen des Tages. */
+    async today(date = null) {
+      checkOn();
+      const at = checkDate(date ?? today());
+      const free = isFree(at);
+      const day = await collector.day(at, { free });
+      const z = zunder();
+      const url = (t) => ({ ...t, url: z?.taskUrl(t.id) ?? null });
+      return {
+        ...day, tasks: day.tasks.map(url), done: day.done.map(url),
+        free, asOf: stamp(), today: today(), notePath: collector.noteOf(at) === null ? null : collector.notePath(at),
+        zunderUrl: settings.get().zunder?.url ?? null,
+        plan: view(store.get(sheetId(at, 'plan'))),
+        review: view(store.get(sheetId(at, 'review'))),
+        busy: KINDS.filter((k) => queues.has(sheetId(at, k))),
+        reviewHour: settings.get().sheet.reviewHour,
+      };
+    },
+
+    /**
+     * Nimmt die Antworten an. Erst speichern, dann eintragen: Ab der Antwort an die App geht
+     * nichts mehr verloren. Dieselbe `sendId` noch einmal ändert nichts.
+     */
+    async submit({ id, revision, answers, sendId }) {
+      if (!/^[A-Za-z0-9-]{8,64}$/.test(String(sendId ?? ''))) throw new ActionError('Ungültige Sendungs-ID');
+      const saved = await enqueue(id, async () => {
+        const sheet = sheetOrFail(id);
+        if (sheet.submittedAt) {
+          if (sheet.sendId === sendId) return sheet;
+          throw new ActionError('Der Bogen ist schon abgeschickt', 409);
+        }
+        if (sheet.revision !== Number(revision)) throw new ActionError('Es gibt einen neueren Bogen. Deine Antworten sind noch auf dem Gerät.', 409);
+        sheet.answers = cleanAnswers(answers, sheet.blocks);
+        sheet.sendId = sendId;
+        sheet.submittedAt = stamp();
+        sheet.state = 'working';
+        sheet.entries = sheet.free && !Object.keys(sheet.answers).length ? [] : planEntries(sheet);
+        return store.save(sheet);
+      });
+      if (saved.state !== 'done') inBackground(id);
+      return view(saved);
+    },
+
+    /** Fehlgeschlagenes und eine ausgefallene Auswertung noch einmal versuchen. */
+    async retry(id) {
+      const sheet = await change(id, (s) => void (s.state = 'working'));
+      inBackground(id);
+      return view(sheet);
+    },
+
+    async answer(id, text) {
+      const sheet = await change(id, (s) => {
+        const q = s.evaluation?.question;
+        const answer = line(text, 1000);
+        if (!q || q.answer) throw new ActionError('Hier ist keine Rückfrage offen', 409);
+        if (!answer) throw new ActionError('Die Antwort ist leer');
+        q.answer = answer;
+        s.reevaluate = true;
+        s.state = 'working';
+      });
+      inBackground(id);
+      return view(sheet);
+    },
+
+    async undo(id, entry) {
+      return view(await change(id, async (s, save) => {
+        try {
+          const e = await applier.undo(s, entry, save);
+          const task = s.evaluation?.tasks.find((t) => t.entry === e.id);
+          if (task) task.entry = null;
+        } catch (err) {
+          throw err instanceof ActionError ? err : new ActionError(err.message, 409);
+        }
+      }));
+    },
+
+    /** Übernimmt eine vorgeschlagene Aufgabe nach Zunder. */
+    async accept(id, proposal) {
+      return view(await change(id, async (s, save) => {
+        const t = s.evaluation?.tasks.find((x) => x.id === proposal);
+        if (!t) throw new ActionError('Diesen Vorschlag gibt es nicht', 404);
+        if (t.entry && s.entries.find((e) => e.id === t.entry)?.state === 'applied') return;
+        const entry = { id: `task-${s.entries.length + 1}`, kind: 'task', title: `Neue Aufgabe: ${t.title}`, state: 'pending', error: null, name: t.title, reason: t.reason, proposal };
+        s.entries.push(entry);
+        t.entry = entry.id;
+        await applier.run({ ...s, entries: [entry] }, save);
+      }));
+    },
+
+    /** Vorbereiten, was heute noch fehlt; alle zehn Minuten aus main.js. */
+    async tick() {
+      const { sheet, tz } = settings.get();
+      if (!sheet.enabled) return;
+      const { hour } = zonedParts(now(), tz);
+      for (const [kind, from] of [['plan', sheet.planHour], ['review', sheet.reviewHour]]) {
+        if (hour >= from && !store.get(sheetId(today(), kind))) await create({ date: today(), kind });
+      }
+    },
+
+    /** Nach einem Neustart: angefangene Bögen der letzten Tage zu Ende bringen. */
+    resume() {
+      for (let n = 0; n <= 3; n += 1) {
+        for (const kind of KINDS) {
+          const id = sheetId(addDays(today(), 1 - n), kind);
+          if (store.get(id)?.state === 'working') inBackground(id);
+        }
+      }
+    },
+
+    /** Wartet auf laufende Arbeit; für Tests und das Herunterfahren. */
+    idle: () => Promise.allSettled([...queues.values()]),
+  };
+}

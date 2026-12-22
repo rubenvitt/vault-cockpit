@@ -38,6 +38,7 @@ export const DATA_FILES = [
   { name: 'session-secret', label: 'Secret für das Sitzungs-Cookie' },
   { name: 'credentials-key', label: 'Schlüssel für gespeicherte Zugangsdaten (private Feeds)' },
   { name: 'lesestapel.db', label: 'Lesestapel (Artikel, Markierungen, Feeds)', sqlite: true },
+  { name: 'boegen.json', label: 'Tagesbögen (Antworten, Einträge, Auswertungen)' },
   // Nur der Schlüsselbund; die verschlüsselten Originale unter /data/dokumente gehören ins Host-Backup.
   { name: 'dokumente-schluessel.json', label: 'Schlüsselbund der Dokumente (öffentlicher Schlüssel, privater nur verpackt)' },
 ];

@@ -51,6 +51,11 @@ import { createPlanter } from './lesen/einpflanzen.js';
 import { createAgentLock } from './lesen/agent-lock.js';
 import { traumRoutes } from './traum/http.js';
 import { countUnseen } from './traum/report.js';
+import { createCollector } from './sheet/collect.js';
+import { sheetRoutes } from './sheet/http.js';
+import { createFlameCalendar } from './sheet/lichtung.js';
+import { createSheets } from './sheet/service.js';
+import { createSheetStore } from './sheet/store.js';
 import { createTraum } from './traum/run.js';
 import { createSnapshots } from './traum/snapshot.js';
 import { createTraumState } from './traum/state.js';
@@ -580,6 +585,23 @@ try {
 } catch (err) {
   console.error(`Traum abgeschaltet: ${err.message}`);
 }
+// Tagesbogen (src/sheet): Planung und Abschluss des Tages für die App, ab Werk aus.
+const sheetStore = createSheetStore({ dir: join(DATA_DIR, 'boegen') });
+const sheets = createSheets({
+  store: sheetStore,
+  collector: createCollector({ index, settings: cockpitSettings, zunder: () => cockpit.zunder(), calendars }),
+  claude: createClaudeWriter({ model: () => cockpitSettings.get().sheet.model }),
+  editor,
+  settings: cockpitSettings,
+  zunder: () => cockpit.zunder(),
+  flameCalendar: () => {
+    const { sheet, tz } = cockpitSettings.get();
+    return sheet.lichtung ? createFlameCalendar({ ...sheet.lichtung, tz }) : null;
+  },
+});
+sheets.resume();
+setInterval(() => sheets.tick().catch((err) => console.warn(`Tagesbogen: ${err.message}`)), 10 * 60_000).unref();
+
 const documentKeyring = createKeyring({ file: join(DATA_DIR, 'dokumente-schluessel.json') });
 const documentStore = createDocumentStore({ dir: join(DATA_DIR, 'dokumente'), secretBox: credentialsBox, keyring: documentKeyring });
 const documents = createDocumentService({
@@ -659,6 +681,7 @@ const webHttp = process.env.WEB_CLIENT_ID
       // Dokumente (VCP-154): Seite /dokumente, Upload, Schlüsselbund, Chiffrat zum Öffnen im Browser.
       documents: documentRoutes({ documents, store: documentStore, keyring: documentKeyring }),
       // Träume (VCP-156): Berichte, Lauf starten, Rückgängig, Sperre lösen.
+      sheets: sheetRoutes({ sheets }),
       traum: traum ? traumRoutes({ traum, index, editor, vaultPath: VAULT_PATH, policy: POLICY }) : null,
       oidc: createOidcLogin({
         issuer: ISSUER,
@@ -676,6 +699,8 @@ const webHttp = process.env.WEB_CLIENT_ID
         dir: dirname(COCKPIT_SETTINGS_FILE),
         paths: {
           'cockpit-settings.json': COCKPIT_SETTINGS_FILE,
+          // Ein Ordner; gelesen und geschrieben wird über `live`.
+          'boegen.json': join(DATA_DIR, 'boegen'),
           'capture-state.json': process.env.CAPTURE_STATE_FILE ?? '/data/capture-state.json',
           'session-secret': process.env.SESSION_SECRET_FILE ?? '/data/session-secret',
         },
@@ -683,6 +708,7 @@ const webHttp = process.env.WEB_CLIENT_ID
         // Den Merkzettel hält die Brücke im Speicher: zurückgespielt gilt er sofort, sonst überschriebe sie ihn bis zum Neustart.
         live: {
           'lesestapel.db': { read: () => reading.snapshot(), write: (buf) => reading.replaceWith(buf) },
+          'boegen.json': { read: () => sheetStore.snapshot(), write: (buf) => sheetStore.replaceWith(buf) },
           'capture-state.json': { read: () => captureState.snapshot(), write: (buf) => captureState.replaceWith(buf) },
         },
       }),

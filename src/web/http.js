@@ -257,7 +257,7 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  * Die Sitzung ist ein signiertes Cookie und nur für diese Routen gültig; die
  * MCP-Schnittstelle prüft weiter ausschließlich Bearer-Tokens.
  */
-export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, traum = null, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
+export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, traum = null, sheets = null, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
   const signer = createCookieSigner(sessionSecret);
   const secure = publicUrl.startsWith('https://');
   const sessions = createSessions({ signer, settings, allowedSubjects, secure, now });
@@ -702,7 +702,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
         },
       }
     : {};
-  Object.assign(ACTIONS, reading?.actions, documents?.actions, traum?.actions);
+  Object.assign(ACTIONS, reading?.actions, documents?.actions, traum?.actions, sheets?.actions);
 
   /**
    * Alle Aktionen. Mit JavaScript als JSON, ohne als Formular mit
@@ -866,6 +866,11 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       episodes: { host: field('episodes.host'), guest: field('episodes.guest'), model: field('episodes.model'), language: field('episodes.language') },
       ingest: { nightly: choice('ingest.nightly'), hour: field('ingest.hour'), model: field('ingest.model'), limit: field('ingest.limit'), agent: choice('ingest.agent') },
       traum: { nightly: choice('traum.nightly'), hour: field('traum.hour'), model: field('traum.model'), quota: field('traum.quota'), maxPages: field('traum.maxPages'), conflicts: choice('traum.conflicts') },
+      sheet: {
+        enabled: choice('sheet.enabled'), planHour: field('sheet.planHour'), reviewHour: field('sheet.reviewHour'), model: field('sheet.model'), notesFolder: field('sheet.notesFolder'),
+        lichtungUrl: field('sheet.lichtungUrl'), flameCalendar: field('sheet.flameCalendar'),
+        lichtungToken: form.get('sheet.clear') ? null : field('sheet.lichtungToken') || stored.sheet?.lichtungToken || null,
+      },
       jev: { key: form.get('jev.clear') ? null : field('jev.key') || stored.jev?.key || null, model: field('jev.model') },
       calendars: calendarsIn,
       hiddenEvents: form.has('hiddenEvents') ? field('hiddenEvents').split(',') : stored.hiddenEvents,
@@ -1308,6 +1313,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   const ROUTES = new Set([...ACTION_ROUTES, ...SHORTCUT_ROUTES.keys(), ...Object.keys(SETTINGS_API), ...PUBLIC.keys(), '/', '/api/woche', '/api/rueckblick', ...(plan ? ['/api/planen'] : []), '/api/sitzung', '/api/suche', ...(actions ? ['/api/erfassen/vorschau'] : []), '/rueckblick', ...(notes ? ['/notiz', '/notiz/bild'] : []), ...(plan ? ['/planen'] : []), '/graph', '/api/graph', ...(wholeGraph ? ['/graph/alles', '/api/graph/alles'] : []), ...Object.keys(READING_PAGES), '/einstellungen', ...(health ? ['/zustand'] : []), ...(syncReport ? ['/zustand/sync-bericht.md', '/zustand/sync-bericht.json'] : []), ...(tokens ? Object.keys(TOKEN_ROUTES) : []), ...Object.keys(BACKUP_ROUTES), '/einstellungen/abmelden', '/login', '/auth/callback', '/logout']);
   if (notes) for (const p of ['/wissen', '/api/wissen', '/api/notiz']) ROUTES.add(p);
   if (health) ROUTES.add('/api/zustand');
+  if (sheets) ROUTES.add(sheets.path);
   if (notes || reading) ROUTES.add('/api/lesen/offline');
   for (const p of appAccess ? [...appAccess.paths, SITE_ASSOCIATION_PATH, APP_CALLBACK_PATH] : []) ROUTES.add(p);
   if (reading?.shared) ROUTES.add(reading.shared.path);
@@ -1421,6 +1427,15 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       if (path === '/api/woche') {
         if (!session) return json(res, 401, { error: 'unauthorized', error_description: 'Anmeldung unter /login nötig' });
         return api(req, res, url);
+      }
+      if (sheets && path === sheets.path) {
+        if (!session) return json(res, 401, { error: 'unauthorized', error_description: 'Anmeldung unter /login nötig' });
+        try {
+          return json(res, 200, await sheets.today(url.searchParams.get('datum')));
+        } catch (err) {
+          if (!(err instanceof ActionError)) throw err;
+          return json(res, err.status, { error: 'sheet_unavailable', message: err.message });
+        }
       }
       if (path === '/api/rueckblick' || (path === '/api/planen' && plan)) {
         if (!session) return json(res, 401, { error: 'unauthorized', error_description: 'Anmeldung unter /login nötig' });

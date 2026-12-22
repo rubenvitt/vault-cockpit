@@ -1,3 +1,5 @@
+import { createMcpCaller } from './mcp-call.js';
+
 /**
  * Schmaler Client für Zunder (persönliche Aufgabenverwaltung).
  *
@@ -11,47 +13,7 @@
  */
 export function createZunderClient({ url, token, fetch = globalThis.fetch, timeoutMs = 10_000, monitor = null }) {
   const base = String(url).replace(/\/+$/, '');
-  let nextId = 1;
-
-  /**
-   * `monitor` (Zustandsseite) erfährt, ob Zunder erreichbar ist und den Token
-   * annimmt: Netz-, HTTP- und Protokollfehler zählen als Fehler, eine
-   * fachliche Ablehnung eines Werkzeugs („Aufgabe nicht gefunden“) als Erfolg.
-   */
-  async function callTool(name, args) {
-    let msg;
-    try {
-      msg = await post(name, args);
-    } catch (err) {
-      monitor?.fail(err);
-      throw err;
-    }
-    monitor?.ok();
-    const result = msg.result ?? {};
-    if (result.isError) {
-      const text = result.structuredContent?.error?.message ?? result.content?.[0]?.text ?? 'unbekannter Fehler';
-      throw new Error(`Zunder lehnt ab: ${text}`);
-    }
-    return result.structuredContent;
-  }
-
-  async function post(name, args) {
-    const res = await fetch(`${base}/mcp`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/json',
-        accept: 'application/json',
-        'mcp-protocol-version': '2025-06-18',
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/call', params: { name, arguments: args } }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) throw new Error(`Zunder antwortet mit HTTP ${res.status}`);
-    const msg = await res.json();
-    if (msg.error) throw new Error(`Zunder: ${msg.error.message ?? 'JSON-RPC-Fehler'}`);
-    return msg;
-  }
+  const callTool = createMcpCaller({ name: 'Zunder', url: base, token, fetch, timeoutMs, monitor });
 
   return {
     /** Web-Adresse einer Aufgabe, für Rücklinks im Vault. */
@@ -85,6 +47,26 @@ export function createZunderClient({ url, token, fetch = globalThis.fetch, timeo
     async updateTask(id, fields) {
       const out = await callTool('update_task', { task_id: id, ...fields });
       return out?.task ?? null;
+    },
+
+    /**
+     * Legt den ganzen Tag fest (`plan_day`): Reihenfolge der Aufgaben-IDs. Was bis zu diesem
+     * Tag eingeplant war und fehlt, verliert seinen Platz.
+     */
+    async planDay(date, ids) {
+      return callTool('plan_day', { date, task_ids: ids });
+    },
+
+    /** „Heute nicht“ (`defer_task`); `err.code` ist `decision_due`, wenn eine Entscheidung ansteht. */
+    async deferTask(id, until) {
+      const out = await callTool('defer_task', { task_id: id, until });
+      return out?.task ?? null;
+    },
+
+    /** Logbuch „Erledigt“ (`done_log`), neuester Tag zuerst. */
+    async doneLog(from, to) {
+      const out = await callTool('done_log', { from, to });
+      return out?.days ?? [];
     },
 
     /** Legt eine Aufgabe an eine Stelle (`move_task`): `{kind: 'area'|'project'|'loose'|'inbox', id?}`. */

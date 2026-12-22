@@ -209,6 +209,16 @@ function formSections(stored, d) {
           field('traum.conflicts', 'Widersprüche bearbeiten', { kind: 'select', hint: 'erst einschalten, wenn das neue mycel.py im Image ist', value: choice(stored.traum?.conflicts ?? null), options: onOff(d.traumConflicts ?? false) }),
         ].map((f) => ({ ...f, group: 'Traum' })),
         ...[
+          field('sheet.enabled', 'Tagesbogen', { kind: 'select', hint: 'Planung und Abschluss, von Claude vorbereitet', value: choice(stored.sheet?.enabled ?? null), options: onOff(d.sheetEnabled ?? false) }),
+          field('sheet.planHour', 'Planung bereit ab', { kind: 'number', hint: 'volle Stunde, 0–23', value: stored.sheet?.planHour, placeholder: d.sheetPlanHour ?? 5 }),
+          field('sheet.reviewHour', 'Abschluss bereit ab', { kind: 'number', hint: 'volle Stunde, 0–23', value: stored.sheet?.reviewHour, placeholder: d.sheetReviewHour ?? 18 }),
+          field('sheet.model', 'Modell', { hint: 'sonnet schont das Abo', value: stored.sheet?.model, placeholder: d.sheetModel ?? 'sonnet' }),
+          field('sheet.notesFolder', 'Ordner der Tagesnotizen', { value: stored.sheet?.notesFolder, placeholder: d.sheetNotesFolder ?? 'daily-notes' }),
+          field('sheet.lichtungUrl', 'Lichtung-Adresse', { kind: 'url', hint: 'für Flammen im Kalender, leer = aus', value: stored.sheet?.lichtungUrl }),
+          field('sheet.lichtungToken', 'Lichtung-Token', { kind: 'secret', placeholder: stored.sheet?.lichtungToken ? SET : '', set: stored.sheet?.lichtungToken, clear: stored.sheet?.lichtungToken ? 'sheet.clear' : null, clearLabel: 'Token löschen' }),
+          field('sheet.flameCalendar', 'Kalender für Flammen', { hint: 'ID aus Lichtung; nur dorthin wird geschrieben', value: stored.sheet?.flameCalendar }),
+        ].map((f) => ({ ...f, group: 'Tagesbogen' })),
+        ...[
           field('jev.key', 'Jev-API-Key', { kind: 'secret', hint: 'TypeSafe AI, leer = aus', placeholder: stored.jev?.key ? SET : '', set: stored.jev?.key, clear: stored.jev?.key ? 'jev.clear' : null, clearLabel: 'Key löschen, Vorsortieren aus' }),
           field('jev.model', 'Version', { hint: 'feste Version, kein jev-latest', value: stored.jev?.model, placeholder: d.jevModel }),
         ].map((f) => ({ ...f, group: 'Eingang vorsortieren' })),
@@ -362,12 +372,13 @@ const FIELDS = new Set([
   'episodes.host', 'episodes.guest', 'episodes.model', 'episodes.language',
   'ingest.nightly', 'ingest.hour', 'ingest.model', 'ingest.limit', 'ingest.agent',
   'traum.nightly', 'traum.hour', 'traum.model', 'traum.quota', 'traum.maxPages', 'traum.conflicts',
+  'sheet.enabled', 'sheet.planHour', 'sheet.reviewHour', 'sheet.model', 'sheet.notesFolder', 'sheet.lichtungUrl', 'sheet.lichtungToken', 'sheet.clear', 'sheet.flameCalendar',
   'jev.key', 'jev.clear', 'jev.model',
   'hiddenEvents', 'areaOrder', 'session.idleDays', 'session.maxDays', 'cal.auth',
 ]);
 const CAL_FIELD = /^cal\.(\d{1,2})\.(id|name|kind|url|auth|username|password|filter|remove)$/;
 /** Haken: gesetzt heißt an; leer, `0` oder `false` heißt aus (ein Formular ließe ihn dann weg). */
-const CHECKBOX = /^(?:zunder|mail|tts|jev)\.clear$|^cal\.\d{1,2}\.(?:auth|remove)$/;
+const CHECKBOX = /^(?:zunder|mail|tts|sheet|jev)\.clear$|^cal\.\d{1,2}\.(?:auth|remove)$/;
 const OFF = new Set(['', '0', 'false', 'aus', 'nein']);
 
 /**
@@ -413,6 +424,13 @@ export function formOfSettings(stored) {
   put('traum.quota', stored.traum?.quota);
   put('traum.maxPages', stored.traum?.maxPages);
   put('traum.conflicts', choice(stored.traum?.conflicts ?? null));
+  put('sheet.enabled', choice(stored.sheet?.enabled ?? null));
+  put('sheet.planHour', stored.sheet?.planHour);
+  put('sheet.reviewHour', stored.sheet?.reviewHour);
+  put('sheet.model', stored.sheet?.model);
+  put('sheet.notesFolder', stored.sheet?.notesFolder);
+  put('sheet.lichtungUrl', stored.sheet?.lichtungUrl);
+  put('sheet.flameCalendar', stored.sheet?.flameCalendar);
   put('jev.model', stored.jev?.model);
   put('session.idleDays', stored.session?.idleDays);
   put('session.maxDays', stored.session?.maxDays);
