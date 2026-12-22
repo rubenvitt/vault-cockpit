@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, rmSync
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { SCHEMA, normalizeBlocks, normalizeWeb, blocksText, proposalsText, isOpen } from './ui.js';
-import { QUERY, CRYSTALLIZE } from './skills.js';
+import { QUERY, CRYSTALLIZE, inSkills } from './skills.js';
 import { localDate } from '../cockpit/week.js';
 import { logStep, logTool } from '../lesen/worklog.js';
 
@@ -78,7 +78,7 @@ const skillSystem = (skill, { zunder }) =>
     '- Du schreibst nichts selbst. Jede Datei, die der Skill anlegen oder ändern will (auch Rückverweise, Frontmatter und Log), ist ein eigener Baustein proposal: create mit vollständigem Frontmatter im text, append, replace oder frontmatter (Listen über values, immer mit allen bisherigen Einträgen). Er hakt an, was übernommen wird; das ersetzt die Rückfrage „Was soll rein?“ des Skills. Prüf vorher mit vault_read, dass Ziel und old_text stimmen.',
     '- Kommt nach seiner Rückmeldung eine neue Fassung, enthält sie alle Vorschläge, die weiter gelten sollen: Die offenen der alten Fassung verfallen, übernommene wiederholst du nicht.',
     '- Braucht der Skill eine Angabe von ihm, stell höchstens drei konkrete Fragen im Text und hör dort auf; er antwortet im Gespräch.',
-    zunder ? '- Zunder liest du mit zunder_tasks, zunder_done und zunder_structure. Neue Aufgaben schlägst du als checklist vor; bestehende änderst du hier nicht, sondern sagst, was zu tun ist.' : '- Zunder ist hier nicht angebunden.',
+    zunder ? '- Zunder liest du mit zunder_tasks, zunder_done und zunder_structure. Neue Aufgaben schlägst du als checklist vor; bestehende änderst du hier nicht, sondern sagst, was zu tun ist.' : '- Zunder ist in diesem Lauf nicht dabei (mit Internet nie); brauchst du es, sag das.',
     '- Mail, Kalender, Shell und Programme gibt es hier nicht. Hängt ein Schritt daran, lass ihn aus und sag das in einem Satz; tu nie so, als wäre er erledigt.',
   ].join('\n');
 
@@ -176,7 +176,8 @@ export function createVaultChat({ dir, writer, research, skills = null, zunder =
     Object.assign(turn, { status: 'denkt', started_at: stamp(), log: [] });
     logStep(turn.log, `Claude bekommt die Frage${n > 1 ? ' mit dem bisherigen Gespräch' : ''}${question.web ? ', Vault und Internet' : ', nur Vault'}${skill ? `, Skill ${skill.name}` : ''}`, now());
     save(t);
-    const tasks = question.skill ? zunder() : null;
+    // Aufgaben und offenes Internet nie im selben Lauf: Eine fremde Seite könnte sie sonst hinauslocken.
+    const tasks = question.skill && !question.web ? zunder() : null;
     const session = await research.open({ inbox, zunder: tasks });
     running.session = session;
     let raw;
@@ -298,6 +299,8 @@ export function createVaultChat({ dir, writer, research, skills = null, zunder =
       if (block?.type !== 'proposal') throw new ChatError('Diesen Vorschlag gibt es nicht', 404);
       if (block.applied) throw new ChatError('Schon übernommen', 409);
       if (!editor) throw new ChatError('Der Vault ist hier nicht beschreibbar', 503);
+      // Skills steuern Claude: Ein untergeschobener Text in einer Notiz darf sie nicht umschreiben.
+      if (inSkills(block.path ?? block.folder)) throw new ChatError('Skills ändert Laterne nicht; das geht in Obsidian oder Claude Code', 409);
       let path = block.path ?? null;
       try {
         if (block.action === 'append') editor.append({ path: block.path, text: block.text, heading: block.heading });

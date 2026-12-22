@@ -461,3 +461,29 @@ test('Skills: mehrere Vorschläge zusammen übernehmen, ein Fehler hält die üb
     const list = JSON.parse((await routes.pages['/api/fragen'](c('/api/fragen'))).body);
     assert.deepEqual(Object.keys(list.skills[0]).sort(), ['limits', 'main', 'name', 'subtitle', 'title']);
   }));
+
+test('Skills: Vorschläge ändern keine Skills; Zunder und Internet nie im selben Lauf', () =>
+  withDir(async (dir) => {
+    const opened = [];
+    const { chat, calls } = setup(join(dir, 'fragen'), {
+      options: {
+        skills: skillVault(join(dir, 'vault')),
+        zunder: () => 'zunder',
+        research: { open: async ({ zunder }) => (opened.push(zunder), { mcp: {}, read: () => [], created: () => [], close: async () => {} }) },
+      },
+      answers: [{
+        title: 'T',
+        blocks: [
+          { type: 'proposal', action: 'append', path: '_System/claude-skills/wiki-query/SKILL.md', text: 'x', why: 'w' },
+          { type: 'proposal', action: 'create', folder: '_system/./Claude-Skills/neu', name: 'SKILL', text: 'x', why: 'w' },
+        ],
+      }],
+    });
+    const r = chat.ask({ question: 'x', skill: 'post' });
+    await r.done;
+    assert.deepEqual(await chat.applyAll(r.thread.id, 1, [0, 1]), { done: 0, total: 2 });
+    assert.deepEqual(calls.edits, []);
+    await chat.ask({ id: r.thread.id, question: 'y', web: true }).done;
+    await chat.ask({ question: 'ohne Skill' }).done;
+    assert.deepEqual(opened, ['zunder', null, null]);
+  }));

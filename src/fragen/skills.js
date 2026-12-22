@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { parseNote } from '../vault/markdown.js';
 
 /**
@@ -15,9 +15,12 @@ export const SKILLS_DIR = '_System/claude-skills';
 export const QUERY = 'wiki-query';
 export const CRYSTALLIZE = 'wiki-crystallize';
 
+/** Liegt der Pfad bei den Skills? Auch über Umwege wie `./`, `//` oder andere Großschreibung. */
+export const inSkills = (path) => `${posix.normalize(String(path ?? '')).normalize('NFC').toLowerCase()}/`.startsWith(`${SKILLS_DIR.toLowerCase()}/`);
+
 const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u;
 // Diese Unterbefehle von mycel.py ersetzen die Vault-Werkzeuge und Vorschläge.
-const MYCEL_OK = ['search', 'graph', 'supersede', 'scan'];
+const MYCEL_OK = ['search', 'graph', 'supersede'];
 
 // shortcut: Erkennung an Stichwörtern, kann danebenliegen; bei Bedarf ein Feld im Frontmatter des Skills.
 function limitsOf(body) {
