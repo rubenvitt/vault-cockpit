@@ -930,3 +930,43 @@ test('rituals: prepared on their own, and kept out of the history of the day', a
   assert.deepEqual(s.store.recent(DAY, 5), []);
   assert.deepEqual(s.store.recent(DAY, 5, { week: true }), []);
 });
+
+test('rituals: late answers use the day of sending and fresh scores; undoing the note undoes what builds on it', async () => {
+  const s = setup({ notes: RITUAL_NOTES, claude: [] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'stormReview' });
+  s.clock.now = new Date('2026-02-12T08:00:00Z');
+  const week = '20-phoenix/reviews/Feuer-Review W2 - 2026-Q1.md';
+  writeFileSync(join(s.root, week), '---\ntype: feuer-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\nwoche: W2\nscore: 100\n---\n');
+  s.index.refresh(week);
+  await send(s, sheet, { good: said('Feste Zeiten') });
+  await s.sheets.idle();
+  const path = '20-phoenix/reviews/Feuersturm-Review Feuersturm 2026-Q1.md';
+  assert.match(s.note(path), /date: 2026-02-12/);
+  assert.match(s.note(path), /ø_execution_score: 80/);
+  await s.sheets.undo(sheet.id, s.sheets.get(sheet.id).entries.find((e) => e.kind === 'ritualNote').id);
+  assert.equal(s.hasNote(path), false);
+  assert.match(s.note(OLD_STORM), /status: aktiv/);
+  assert.equal(s.note(OLD_STORM).includes('[[Feuersturm-Review'), false);
+  assert.match(s.note(CYCLE), /🔥 läuft/);
+});
+
+test('rituals: an empty rest week still gets its note; failures stay visible; restart finishes old ones', async () => {
+  const s = setup({ notes: { ...RITUAL_NOTES, '20-phoenix/reviews/R.md': '---\ntype: feuersturm-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\n---\n' }, claude: [] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'ashes' });
+  await send(s, sheet, {});
+  await s.sheets.idle();
+  assert.equal(s.hasNote('20-phoenix/aschezeiten/Aschezeit 2026-02.md'), true);
+
+  const saved = s.store.get(sheet.id);
+  saved.entries.at(-1).state = 'failed';
+  s.store.save(saved);
+  s.clock.now = new Date('2026-02-20T08:00:00Z');
+  assert.deepEqual((await s.sheets.today()).rituals.map((r) => r.kind), ['ashes', 'cycleRetro']);
+
+  s.store.save({ ...saved, state: 'working' });
+  s.clock.now = new Date('2026-04-20T08:00:00Z');
+  const again = s.make();
+  again.resume();
+  await again.idle();
+  assert.equal(s.store.get(sheet.id).state, 'done');
+});

@@ -34,6 +34,8 @@ export function createSheetStore({ dir }) {
       writePrivate(pathOf(sheet.id), `${JSON.stringify(sheet)}\n`);
       return sheet;
     },
+    /** Alle Bögen dieser Arten, auch ältere; ohne beiseitegelegte. */
+    ofKinds: (kinds) => files().filter((f) => !f.includes('~') && kinds.some((k) => f.endsWith(`-${k}.json`))).map((f) => read(join(dir, f))),
     /** Legt den bisherigen Bogen beiseite, damit unter derselben ID ein neuer entstehen kann. */
     archive(id) {
       const taken = files();
