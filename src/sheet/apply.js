@@ -2,6 +2,7 @@ import { addDays, localDate, weekId, weekOf, zonedToUtc } from '../cockpit/week.
 import { answerText, line, plain, RESULTS } from './blocks.js';
 import { dayStart, dayTasks } from './collect.js';
 import { FEUER_TYPE, planFeuer } from '../cockpit/feuer.js';
+import { parentOf, RITUAL_KINDS, ritualEntries, ritualNote } from './ritual.js';
 import { feuerInput, fillTracker, trackerValues, weekEntries, weekReviewText } from './week.js';
 
 /**
@@ -41,6 +42,10 @@ export function planEntries(sheet) {
     for (const id of value.buckets.rest ?? []) add('rest', `Ruht: ${titleOf(block, id)}`, { task: id });
     for (const id of value.buckets.tomorrow ?? []) add('defer', `Auf morgen: ${titleOf(block, id)}`, { task: id, until: addDays(sheet.date, 1) });
     for (const id of value.buckets.later ?? []) add('defer', `Auf nächste Woche: ${titleOf(block, id)}`, { task: id, until: nextMonday(sheet.date) });
+  }
+  if (RITUAL_KINDS.includes(sheet.kind)) {
+    ritualEntries(sheet, add);
+    return entries;
   }
   if (sheet.kind.startsWith('week')) {
     weekEntries(sheet, add);
@@ -321,17 +326,41 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
         editor.remove({ path: e.before.path, unchanged: (text) => bare(text) === bare(e.before.content) });
       },
     },
+    /** Notiz eines großen Rituals; angelegt und zurückgenommen wie die Notiz der Woche. */
+    ritualNote: {
+      prepare: async (e, sheet) => ritualNote(sheet),
+      run: (e) => KIND.weekNote.run(e),
+      undo: (e) => KIND.weekNote.undo(e),
+    },
+    ritualLink: {
+      async prepare(e, sheet) {
+        needsNote(sheet);
+        const link = linkTo(sheet.entries.find((x) => x.kind === 'ritualNote').before.path);
+        return { path: sheet.ritual.path, sections: previewSections(sheet.ritual.path, [[parentOf(sheet).heading, (before) => (before?.includes(link) ? before : [before ?? '', `- ${link}`].filter(Boolean).join('\n'))]]) };
+      },
+      run: (e) => KIND.note.run(e),
+      undo: (e) => KIND.note.undo(e),
+    },
+    ritualClose: {
+      async prepare(e, sheet) {
+        needsNote(sheet);
+        const { type } = parentOf(sheet);
+        return { path: sheet.ritual.path, type, status: statusOf(type, sheet.ritual.path) };
+      },
+      run: (e) => KIND.closeWeek.run(e),
+      undo: (e) => KIND.closeWeek.undo(e),
+    },
     closeWeek: {
       async prepare(e, sheet) {
         needsNote(sheet);
-        return { path: sheet.day.feuer.path, status: feuerStatus(sheet.day.feuer.path) };
+        return { path: sheet.day.feuer.path, status: statusOf(FEUER_TYPE, sheet.day.feuer.path) };
       },
       async run(e) {
         editor.setFrontmatter({ path: e.before.path, set: { status: 'abgeschlossen' } });
         return {};
       },
       async undo(e) {
-        if (feuerStatus(e.before.path) !== 'abgeschlossen') throw new Error('Der Status wurde seitdem geändert und bleibt, wie er ist');
+        if (statusOf(e.before.type ?? FEUER_TYPE, e.before.path) !== 'abgeschlossen') throw new Error('Der Status wurde seitdem geändert und bleibt, wie er ist');
         editor.setFrontmatter({ path: e.before.path, set: { status: e.before.status } });
       },
     },
@@ -370,11 +399,11 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
     },
   };
 
-  /** Ohne Review-Notiz gilt die Woche nicht als abgeschlossen. */
+  /** Ohne die Notiz des Rückblicks gilt nichts als abgeschlossen. */
   const needsNote = (sheet) => {
-    if (sheet.entries.find((e) => e.kind === 'weekNote')?.state !== 'applied') throw new Error('Erst muss die Review-Notiz stehen');
+    if (sheet.entries.find((e) => ['weekNote', 'ritualNote'].includes(e.kind))?.state !== 'applied') throw new Error('Erst muss die Review-Notiz stehen');
   };
-  const feuerStatus = (path) => collector.index.notesOfType(FEUER_TYPE).find((n) => n.path === path)?.status ?? null;
+  const statusOf = (type, path) => collector.index.notesOfType(type).find((n) => n.path === path)?.status ?? null;
   /** Ohne die Flammen-Tabelle, die das Cockpit selbst nachführt, und ohne Leerzeilen. */
   const bare = (text) => text.replace(/<!-- cockpit:flammen:start[\s\S]*?<!-- cockpit:flammen:ende[^>]*-->/g, '').replace(/\n\s*\n+/g, '\n').trim();
 
@@ -435,7 +464,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
           e.state = 'failed';
           e.error = line(err.message, 300);
           // Beim nächsten Versuch die Notiz neu lesen, außer es steht schon etwas darin.
-          if (['note', 'evaluation', 'weekNote', 'tracker'].includes(e.kind) && !e.started) delete e.before;
+          if (['note', 'evaluation', 'weekNote', 'tracker', 'ritualNote', 'ritualLink'].includes(e.kind) && !e.started) delete e.before;
         }
         save();
       }
@@ -446,7 +475,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       const e = sheet.entries.find((x) => x.id === id);
       if (!e) throw new Error('Diesen Eintrag gibt es nicht');
       if (e.state !== 'applied') return e;
-      const later = ['note', 'weekNote'].includes(e.kind) ? sheet.entries.filter((x) => x.kind === 'evaluation' && x.state === 'applied') : [];
+      const later = ['note', 'weekNote', 'ritualNote'].includes(e.kind) ? sheet.entries.filter((x) => x.kind === 'evaluation' && x.state === 'applied') : [];
       for (const x of [...later, e]) {
         await KIND[x.kind].undo(x, sheet);
         x.state = 'undone';

@@ -5,7 +5,8 @@ import { CAPTURE_ID } from '../capture/router.js';
 import { answerText, cleanAnswers, cleanSheet, fallbackSheet, freeGap, line, plain, sheetSchema } from './blocks.js';
 import { createApplier, H, planEntries } from './apply.js';
 import { clock, sectionText } from './collect.js';
-import { createRequest, evaluateRequest, evaluationSchema, weekRequest } from './prompts.js';
+import { createRequest, evaluateRequest, evaluationSchema, ritualRequest, weekRequest } from './prompts.js';
+import { createRitualCollector, RITUAL_KINDS } from './ritual.js';
 import { sheetId } from './store.js';
 import { createWeekCollector, mondayOf, WEEK_KINDS, weekTargets } from './week.js';
 
@@ -23,6 +24,8 @@ const HISTORY = 6;
 export function createSheets({ store, collector, claude, editor, settings, zunder, state, flameCalendar = () => null, now = () => new Date(), logger = console }) {
   const weeks = createWeekCollector({ index: collector.index, collector, settings, zunder, now });
   const isWeek = (kind) => WEEK_KINDS.includes(kind);
+  const rituals = createRitualCollector({ index: collector.index });
+  const isRitual = (kind) => RITUAL_KINDS.includes(kind);
   const applier = createApplier({ collector, editor, settings, zunder, flameCalendar, now });
   // Je Bogen läuft immer nur eins; ein zweiter Auftrag wartet auf den ersten.
   const queues = new Map();
@@ -119,6 +122,30 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, ctx)) };
   }
 
+  async function buildRitual({ id, target, revision }) {
+    const { kind, date } = target;
+    const { ritual, top, material } = rituals.collect(target, today());
+    // `free`: Die Aschezeit wird nicht ausgewertet.
+    const sheet = { id, date, kind, revision, free: kind === 'ashes', state: 'open', createdAt: stamp(), day: { date, goal: null, events: [], tasks: [], sources: {} }, ritual, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
+    let made = null;
+    if (claude.available()) {
+      try {
+        made = cleanSheet(await claude.write({ ...ritualRequest(kind, { sheet, material, today: today() }), schema: sheetSchema(kind), timeoutMs: TIMEOUT_MS }), kind, { top });
+      } catch (err) {
+        logger.warn?.(`Bogen ${id}: Claude hat keinen Bogen geliefert, Kurzbogen: ${err.message}`);
+      }
+    }
+    return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, { top })) };
+  }
+
+  /** Große Rituale, die heute anstehen, und abgeschickte noch zwei Tage zum Nachlesen. */
+  function currentRituals() {
+    return rituals.due(today()).map(({ kind, date, title, ok }) => {
+      const id = sheetId(date, kind);
+      return { kind, date, title, ok, busy: queues.has(id), sheet: view(store.get(id)) };
+    }).filter(({ ok, sheet }) => (sheet ? sheet.state !== 'done' || localDate(new Date(sheet.submittedAt), settings.get().tz) >= addDays(today(), -2) : ok));
+  }
+
   /** Wochenbögen, die an diesem Tag dran sind; der Sonntag schaut schon auf die nächste Woche. */
   function weekly(date) {
     const targets = weekTargets(date);
@@ -156,8 +183,10 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
   function create({ date, kind, free = null, renew = false }) {
     checkOn();
     checkDate(date);
-    if (!KINDS.includes(kind) && !isWeek(kind)) throw new ActionError('Diesen Bogen gibt es nicht');
-    const at = isWeek(kind) ? weekTargets(date)[kind] : date;
+    if (!KINDS.includes(kind) && !isWeek(kind) && !isRitual(kind)) throw new ActionError('Diesen Bogen gibt es nicht');
+    const target = isRitual(kind) ? rituals.due(today()).find((r) => r.kind === kind) : null;
+    if (isRitual(kind) && !target) throw new ActionError('Dieses Ritual steht gerade nicht an', 409);
+    const at = target?.date ?? (isWeek(kind) ? weekTargets(date)[kind] : date);
     const id = sheetId(at, kind);
     return enqueue(id, async () => {
       const old = store.get(id);
@@ -168,7 +197,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         const { ok, hint } = weeks.possible(kind, at);
         if (!ok) throw new ActionError(hint ?? (kind === 'weekPlan' ? 'Für diese Woche gibt es schon eine Feuer-Notiz' : 'Für diese Woche gibt es nichts abzuschließen'), 409);
       }
-      const sheet = isWeek(kind) ? await buildWeek({ id, date: at, kind, revision }) : await build({ id, date, kind, free: free ?? isFree(date), revision });
+      if (target && !target.ok) throw new ActionError('Dazu gibt es schon eine Notiz', 409);
+      const sheet = target ? await buildRitual({ id, target, revision }) : isWeek(kind) ? await buildWeek({ id, date: at, kind, revision }) : await build({ id, date, kind, free: free ?? isFree(date), revision });
       // Den alten Bogen erst weglegen, wenn der neue steht.
       if (old) store.archive(id);
       return store.save(sheet);
@@ -184,7 +214,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     const answers = sheet.blocks.filter((b) => sheet.answers[b.id]).map((b) => ({ question: b.question, answer: answerText(b, sheet.answers[b.id]) }));
     let raw;
     try {
-      raw = await claude.write({ ...evaluateRequest(sheet, { recent: store.recent(sheet.date, HISTORY, { week: isWeek(sheet.kind) }), answers }), schema: evaluationSchema, timeoutMs: TIMEOUT_MS });
+      raw = await claude.write({ ...evaluateRequest(sheet, { recent: store.recent(sheet.date, HISTORY, { week: !KINDS.includes(sheet.kind) }), answers }), schema: evaluationSchema, timeoutMs: TIMEOUT_MS });
     } catch (err) {
       sheet.evaluationError = line(err.message, 300);
       return;
@@ -210,8 +240,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       question: asked ?? (text && options.length >= 2 ? { text, options, answer: null } : null),
     };
     sheet.evaluationError = null;
-    if (!['review', 'weekReview'].includes(sheet.kind)) return;
-    const note = sheet.entries.find((e) => ['note', 'weekNote'].includes(e.kind));
+    if (!['review', 'weekReview', ...RITUAL_KINDS].includes(sheet.kind)) return;
+    const note = sheet.entries.find((e) => ['note', 'weekNote', 'ritualNote'].includes(e.kind));
     if (note?.state !== 'applied') return;
     // Ein früheres Fazit weicht dem neuen, sofern es noch unverändert dasteht.
     const old = sheet.entries.find((e) => e.kind === 'evaluation' && e.state === 'applied');
@@ -222,7 +252,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         return;
       }
     }
-    if (sheet.kind === 'weekReview') {
+    if (sheet.kind !== 'review') {
       sheet.entries.push({ id: `evaluation-${sheet.entries.length + 1}`, kind: 'evaluation', title: 'Fazit in der Review-Notiz', state: 'pending', error: null, path: note.after.path, text: plain(sheet.evaluation.conclusion) });
       return;
     }
@@ -277,6 +307,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         busy: KINDS.filter((k) => queues.has(sheetId(at, k))),
         // Am freien Tag bleibt auch die Woche außen vor.
         weekly: free ? null : weekly(at),
+        rituals: at === today() ? currentRituals() : [],
         reviewHour: settings.get().sheet.reviewHour,
       };
     },
@@ -372,7 +403,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     openQuestions() {
       const at = today();
       const targets = weekTargets(at);
-      return [[at, 'plan'], [at, 'review'], ...WEEK_KINDS.map((kind) => [targets[kind], kind])]
+      return [[at, 'plan'], [at, 'review'], ...WEEK_KINDS.map((kind) => [targets[kind], kind]), ...rituals.due(at).map((r) => [r.date, r.kind])]
         .map(([date, kind]) => store.get(sheetId(date, kind)))
         .filter((s) => s?.state === 'open')
         .flatMap((s) => s.blocks.filter((b) => b.kind === 'text').map((b) => ({ id: `${s.id}/${b.id}`, sheet: s.id, block: b.id, question: b.question })));
@@ -407,7 +438,10 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       const { sheet, tz } = settings.get();
       if (!sheet.enabled) return;
       const { hour } = zonedParts(now(), tz);
-      if (hour >= sheet.planHour) await prepareWeek();
+      if (hour >= sheet.planHour) {
+        await prepareWeek();
+        for (const { kind, date, ok } of rituals.due(today())) if (ok && !store.get(sheetId(date, kind))) await create({ date: today(), kind });
+      }
       for (const [kind, from] of [['plan', sheet.planHour], ['review', sheet.reviewHour]]) {
         if (hour >= from && !store.get(sheetId(today(), kind))) await create({ date: today(), kind });
       }
@@ -420,6 +454,10 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
           const id = sheetId(addDays(today(), 1 - n), kind);
           if (store.get(id)?.state === 'working') inBackground(id);
         }
+      }
+      for (const { kind, date } of rituals.due(today())) {
+        const id = sheetId(date, kind);
+        if (store.get(id)?.state === 'working') inBackground(id);
       }
       for (const n of [-14, -7, 0, 7]) {
         for (const kind of WEEK_KINDS) {
