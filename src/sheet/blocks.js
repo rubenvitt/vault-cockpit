@@ -136,10 +136,36 @@ function cleanBlock(raw, mode, ctx) {
   return { ...base, kind, use, options, suggestion };
 }
 
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+/**
+ * Erste Lücke zwischen 9 und 18 Uhr mit 15 Minuten Abstand zu Terminen: am liebsten 90 Minuten,
+ * sonst mindestens 60. `after` (HH:MM) lässt weg, was heute schon vorbei ist.
+ */
+export function freeGap(events, after = '09:00') {
+  const busy = events.filter((e) => !e.allDay && e.from && e.to).map((e) => [minutesOf(e.from) - 15, minutesOf(e.to) + 15]).sort((a, b) => a[0] - b[0]);
+  const gaps = [];
+  let at = Math.max(9 * 60, Math.ceil(minutesOf(after) / 15) * 15);
+  for (const [from, to] of [...busy, [18 * 60, 18 * 60]]) {
+    const end = Math.min(from, 18 * 60);
+    if (end - at >= 60) gaps.push([at, end]);
+    at = Math.max(at, to);
+  }
+  const gap = gaps.find(([a, b]) => b - a >= 90) ?? gaps[0];
+  return gap ? { from: hhmm(gap[0]), to: hhmm(Math.min(gap[1], gap[0] + 90)) } : null;
+}
+
 /** Bausteine, ohne die ein Bogen seinen Zweck verfehlt; zugleich der ganze Kurzbogen ohne Claude. */
 function required(mode, ctx) {
   const text = (use, question) => ({ id: use, kind: 'text', use, question, reason: '' });
-  if (mode === 'plan') return ctx.tasks.length ? [sortBlock('tasks', ctx.tasks, { question: 'Was kommt heute dran?', reason: 'Die Reihenfolge gilt danach in Zunder.' })] : [];
+  if (mode === 'plan') {
+    if (!ctx.tasks.length) return [];
+    const options = ctx.tasks.slice(0, 5).map((t) => taskOption(t));
+    return [
+      sortBlock('tasks', ctx.tasks, { question: 'Was kommt an dem Tag dran?', reason: 'Die Reihenfolge gilt danach in Zunder.' }),
+      ...(ctx.gap ? [{ id: 'flame', kind: 'timeslot', use: 'flame', question: 'Wann brennt die Flamme, und wofür?', reason: 'Die erste Lücke, die lang genug ist.', options, suggestion: { ...ctx.gap, task: options[0].id } }] : []),
+    ];
+  }
   if (mode === 'free') return [text('note', 'Möchtest du etwas festhalten?')];
   return [
     ...(ctx.top.length ? [compareBlock(ctx.top, { question: 'Was ist aus den ersten drei geworden?', reason: '', suggestion: ctx.top.filter((t) => t.done).map((t) => `${t.id}:reached`) })] : []),

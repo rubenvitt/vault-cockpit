@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanAnswers, cleanSheet, plain } from '../src/sheet/blocks.js';
+import { cleanAnswers, cleanSheet, freeGap, plain } from '../src/sheet/blocks.js';
 import { createCollector } from '../src/sheet/collect.js';
 import { createFlameCalendar } from '../src/sheet/lichtung.js';
 import { createSheets } from '../src/sheet/service.js';
@@ -439,4 +439,20 @@ test('jot: lands once in the note of its day and can be taken back', () => {
   assert.throws(() => s.sheets.unjot('erfassung-0001'), { status: 404 });
   s.sheets.jot(jot);
   assert.doesNotMatch(s.note(path), /Schnee/);
+});
+
+test('freeGap: keeps distance to events, skips the past, prefers 90 minutes', () => {
+  const at = (from, to) => ({ from, to, allDay: false });
+  assert.deepEqual(freeGap([]), { from: '09:00', to: '10:30' });
+  assert.deepEqual(freeGap([at('10:15', '11:00'), at('13:30', '14:00')]), { from: '11:15', to: '12:45' });
+  assert.deepEqual(freeGap([at('10:15', '17:50')]), { from: '09:00', to: '10:00' });
+  assert.deepEqual(freeGap([], '15:03'), { from: '15:15', to: '16:45' });
+  assert.equal(freeGap([], '17:30'), null);
+  assert.equal(freeGap([at('09:30', '17:30'), at('10:00', '11:00')]), null);
+});
+
+test('plan without a flame from Claude still asks for one when there is room', () => {
+  const ctx = { tasks: TASKS, leftover: [], top: [], gap: { from: '11:15', to: '12:45' } };
+  const flame = cleanSheet({ situation: '', blocks: [] }, 'plan', ctx).blocks.find((b) => b.use === 'flame');
+  assert.deepEqual(flame.suggestion, { from: '11:15', to: '12:45', task: TASKS[0].id });
 });
