@@ -144,6 +144,34 @@ final class SheetStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testRitualStandsOnTodayAndItsDraftSurvivesWhenTheServerDropsIt() async throws {
+        var object = try JSONSerialization.jsonObject(with: dayJSON()) as! [String: Any]
+        var sheet = object["plan"] as! [String: Any]
+        sheet["id"] = "2026-02-08-cycleRetro"
+        sheet["kind"] = "cycleRetro"
+        sheet["date"] = "2026-02-08"
+        object["rituals"] = [["kind": "cycleRetro", "date": "2026-02-08", "title": "Zyklus 1", "ok": true, "busy": false, "sheet": sheet]]
+        let offered = try JSONSerialization.data(withJSONObject: object)
+        object["rituals"] = [Any]()
+        let dropped = try JSONSerialization.data(withJSONObject: object)
+        let transport = FakeTransport { _ in (200, offered) }
+        let directory = try temporaryDirectory()
+        let store = SheetStore(context: makeContext(transport, directory: directory), drafts: SheetDrafts(directory: directory.appending(path: "Boegen")))
+        await store.load()
+        XCTAssertEqual(store.rituals, [.cycleRetro])
+        let shown = try XCTUnwrap(store.sheet(.cycleRetro))
+        XCTAssertEqual(store.openingDay(shown), today)
+        let block = try XCTUnwrap(shown.blocks.first { $0.kind == .text })
+        store.set(SheetValue(text: "Beispiel"), for: block, in: shown)
+        XCTAssertTrue(store.unfinished.isEmpty)
+        transport.respond { _ in (200, dropped) }
+        await store.refresh()
+        XCTAssertEqual(store.rituals, [.cycleRetro], "eigene Antworten bleiben erreichbar")
+        XCTAssertNotNil(store.sheet(.cycleRetro))
+        store.stop()
+    }
+
+    @MainActor
     func testRejectedAnswersStayReadable() async throws {
         let day = try dayJSON()
         let transport = FakeTransport { _ in (200, day) }

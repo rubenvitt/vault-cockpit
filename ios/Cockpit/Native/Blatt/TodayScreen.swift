@@ -153,6 +153,7 @@ struct TodayScreen: View {
         let weekly = weeklyKinds(day)
         ForEach(weekly, id: \.self) { SheetCard(kind: $0, store: store, model: model, isMain: isTurn && $0 == weekly.first && store.sheet($0)?.state != .done) }
         if isTurn, let hint = day.weekly?.plan.hint { Text(verbatim: hint).font(.footnote).foregroundStyle(Ink.muted) }
+        ForEach(store.rituals, id: \.self) { SheetCard(kind: $0, store: store, model: model, isMain: !day.free && weekly.isEmpty && store.sheet($0)?.state != .done) }
         // Am freien Tag drängt sich nichts auf.
         SheetCard(kind: kind, store: store, model: model, isMain: !day.free)
         if !day.free, kind == .review || day.review != nil {
@@ -442,7 +443,7 @@ private struct SheetCard: View {
         }
     }
 
-    private var isFree: Bool { !kind.isWeekly && isFreeDay }
+    private var isFree: Bool { !kind.isWeekly && !kind.isRitual && isFreeDay }
     private var isFreeDay: Bool { store.sheet(kind)?.free ?? store.day?.free ?? false }
     private var isPreparing: Bool { store.isPreparing(kind) }
 
@@ -466,12 +467,15 @@ private struct SheetCard: View {
         guard let sheet else { return isPreparing ? "Wird vorbereitet" : "Vorbereiten" }
         if sheet.state != .open || draft?.isSubmitted == true { return "Ansehen" }
         if (draft?.confirmedCount ?? 0) > 0 { return "Weiter ausfüllen" }
-        if sheet.free { return "Ein Satz für heute" }
+        if isFree { return "Ein Satz für heute" }
         switch kind {
         case .plan: return "Tag planen"
         case .review: return "Tag abschließen"
         case .weekPlan: return "Woche planen"
         case .weekReview: return "Woche abschließen"
+        case .stormReview: return "Feuersturm abschließen"
+        case .ashes: return "Ruhewoche beginnen"
+        case .cycleRetro: return "Zyklus abschließen"
         }
     }
 }

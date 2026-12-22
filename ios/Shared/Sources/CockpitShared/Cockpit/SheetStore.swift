@@ -88,12 +88,21 @@ public final class SheetStore {
 
     /// Der Tag, an dem ein Bogen auf dem Blatt steht. Der Wochenrückblick gehört zum Montag danach.
     public func openingDay(_ sheet: DaySheet) -> String {
+        // Große Rituale liegen unter dem Ende des Zeitraums, stehen aber auf dem heutigen Blatt.
+        if sheet.kind.isRitual { return todayString }
         guard sheet.kind.isWeekly else { return sheet.date }
         let monday = CockpitFormat.day(from: sheet.date, in: .current).flatMap { Calendar.current.date(byAdding: .day, value: sheet.kind == .weekReview ? 7 : 0, to: $0) }
         guard let monday else { return sheet.date }
         // Innerhalb der Woche steht er auch auf dem gezeigten Tag.
         let days = (-1..<6).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: monday) }.map { CockpitFormat.dayString($0, in: .current) }
         return days.contains(date) ? date : days[1]
+    }
+
+    /// Rituale auf dem Blatt: was ansteht, dazu eigene Antworten, auch wenn der Server es nicht mehr anbietet.
+    public var rituals: [SheetKind] {
+        SheetKind.allCases.filter { kind in
+            kind.isRitual && (day?.ritual(kind) != nil || (isToday && drafts.values.contains { $0.sheet.kind == kind && ($0.confirmedCount > 0 || $0.isSubmitted) }))
+        }
     }
 
     /// Bestätigte Sendungen brauchen keinen Entwurf mehr.
