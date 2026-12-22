@@ -874,6 +874,8 @@ test('rituals: storm review, then ashes, then cycle retro, each written, linked 
   assert.match(s.note(OLD_STORM), /status: abgeschlossen/);
   assert.match(s.note(OLD_STORM), /## 12-Wochen-Review\n+- \[\[Feuersturm-Review Feuersturm 2026-Q1\]\]/);
 
+  assert.deepEqual(JSON.parse(s.asked[1].input).top, [{ id: 'g1', title: 'Ziel 1: Regal' }, { id: 'g2', title: 'Ziel 2: Chor' }], 'kein erfundener Stand');
+
   // Abgeschickt bleibt es noch zum Nachlesen stehen; die Ruhewoche kommt dazu.
   assert.deepEqual(await kinds(), ['stormReview', 'ashes']);
   const ashes = await s.sheets.create({ date: DAY, kind: 'ashes' });

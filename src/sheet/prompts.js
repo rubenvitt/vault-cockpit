@@ -161,6 +161,7 @@ export const evaluationSchema = obj(['conclusion', 'patterns', 'tasks'], {
 });
 
 const EVALUATE = [
+  'Bei stormReview und cycleRetro zählt nur, was in `answers` steht: Unbeantwortetes heißt „nicht beantwortet“, nicht „nicht erreicht“. Sag nichts über den Status in Tabellen oder Notizen.',
   'Du wertest die Antworten auf einen Bogen aus (`kind`): Tag, Woche, Feuersturm (stormReview) oder halbes Jahr (cycleRetro).',
   '- `conclusion`: zwei bis vier Sätze. Was folgt aus den Antworten? Benenne Widersprüche, etwa mehr Vorhaben als freie Zeit. Nicht nacherzählen, was gerade beantwortet wurde.',
   'Was die Antworten auslösen, ist schon eingetragen: „Ruhen lassen“ hat Datum und Aufschübe entfernt, „Streichen“ und „Erledigt“ haben die Aufgabe geschlossen, Aufgeschobenes hat seinen neuen Tag. Rate nicht dazu.',
@@ -170,6 +171,8 @@ const EVALUATE = [
 const SCORE = '- `score` (0–10) und `scoreReason` (ein Satz): Basis 5. Je Vorhaben der ersten drei: erreicht +1, teilweise +0,5, nicht −1. Geplante Flamme gelaufen +1, nicht gelaufen −1. Mehrere konkrete gute Punkte +1. Schwere Bremsen −1 bis −2. Nennt der Text selbst eine Bewertung, gilt sie.';
 
 export function evaluateRequest(sheet, { recent, answers }) {
+  // Ziele eines Feuersturms oder Zyklus haben keinen Stand in Zunder; `done: false` klänge wie ein Ergebnis.
+  const top = sheet.ritual ? sheet.top.map(({ id, title }) => ({ id, title })) : sheet.top;
   const asked = Boolean(sheet.evaluation?.question?.answer);
   return {
     system: [
@@ -180,7 +183,7 @@ export function evaluateRequest(sheet, { recent, answers }) {
     prompt: 'Werte die Antworten auf stdin im verlangten Format aus.',
     input: JSON.stringify({
       kind: sheet.kind, date: sheet.date, weekday: weekday(sheet.date), goalOfTheWeek: sheet.day.goal, events: sheet.day.events,
-      tasks: sheet.day.tasks.map(task), top: sheet.top, log: sheet.log, situation: sheet.situation, answers, sources: sheet.day.sources,
+      tasks: sheet.day.tasks.map(task), top, log: sheet.log, situation: sheet.situation, answers, sources: sheet.day.sources,
       ...(asked ? { followUp: { question: sheet.evaluation.question.text, answer: sheet.evaluation.question.answer } } : {}),
       history: historyOf(recent),
     }),

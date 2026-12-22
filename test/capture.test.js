@@ -88,9 +88,9 @@ test('Text ohne ! wird eine Notiz im Capture-Ordner', async () => {
 
 test('Notiz ohne Titel: Text steht im Inhalt, nicht in Dateiname oder Titel', async () => {
   const r = await router.route({ text: 'Ein langer Gedanke, der kein Titel ist\nmit zweiter Zeile', source: 'cockpit' });
-  assert.equal(r.path, 'inbox/2026-10-13 1430 - Laterne im Web.md');
+  assert.equal(r.path, 'inbox/2026-10-13 1430 - Laterne.md');
   const note = readInbox(inbox()[0]);
-  assert.match(note, /^title: Laterne im Web, 13\.10\.2026 14:30$/m);
+  assert.match(note, /^title: Laterne, 13\.10\.2026 14:30$/m);
   assert.doesNotMatch(note.split('\n---\n')[0], /langer Gedanke/);
   assert.match(note, /---\nEin langer Gedanke, der kein Titel ist\nmit zweiter Zeile\n$/);
 });

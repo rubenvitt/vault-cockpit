@@ -16,7 +16,7 @@ export const SOURCES = {
   mail: 'Mail',
   funke: 'Funke',
   api: 'Capture-Endpunkt',
-  cockpit: 'Laterne im Web',
+  cockpit: 'Laterne',
 };
 
 const TITLE_MAX = 80;
