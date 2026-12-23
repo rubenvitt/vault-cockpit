@@ -420,6 +420,18 @@ Wer eine Aufgabe in Zunder wieder öffnet, während die Checkbox noch abgehakt
 ist, behält sie offen. Checkboxen, die die Brücke zum ersten Mal schon abgehakt
 sieht (etwa nach dem Update), gelten nicht als Wechsel.
 
+**Fokus der Woche in Zunder (VCP-166):** Das Feuer-Ziel der laufenden Woche
+(erster Absatz unter „## Feuer-Ziel“ der Feuer-Notiz, als schlichter Text)
+schiebt die Laterne mit dem Zunder-Werkzeug `set_week_focus` hinüber, samt Link
+`<PUBLIC_URL>/?woche=JJJJ-Www`; Zunder zeigt ihn in „Heute“ nur an, geändert wird
+er weiter in der Feuer-Notiz. Gesendet wird beim Start, nach Änderungen am Index
+(auch aus Obsidian), alle 10 Minuten und zum Wochenwechsel, aber nur, wenn sich
+der Stand geändert hat; ohne Fokus geht `text: null`, eine Feuer-Notiz in einem
+vertraulichen Ordner geht nicht hinaus. Es nutzt den Zunder-Zugang aus den
+Einstellungen, ohne ihn ruht es. Kennt Zunder das Werkzeug noch nicht oder ist
+er nicht erreichbar, steht einmal eine Warnung im Log, und die nächste Runde
+versucht es erneut.
+
 ### Web-Cockpit
 
 Unter `<PUBLIC_URL>/` liegt die Wochenansicht. Sie beantwortet zuerst „Was zählt
