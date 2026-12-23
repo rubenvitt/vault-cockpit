@@ -73,7 +73,12 @@ export function createWeekCollector({ index, collector, settings, zunder, now = 
       const counts = (t) => (t.planned_on && t.planned_on <= sunday) || (t.due && String(t.due).slice(0, 10) <= sunday) || rank(t) < 2 || t.phoenix?.fire === fire;
       const tasks = open.filter(counts).sort((a, b) => rank(a) - rank(b) || String(a.due ?? '\uffff').localeCompare(String(b.due ?? '\uffff'))).slice(0, 40).map(slim);
       const stormText = bodyOf(visible(storm?.path));
-      const goals = [...stormText.matchAll(/^### (Ziel .+)$/gm)].slice(0, 5).map((m, i) => ({ id: `g${i + 1}`, text: plain(line(m[1], 120)), hint: '' }));
+      // Ab 2027 hat ein Feuersturm Richtung und Aufwinde statt `### Ziel …`; beides wird gelesen.
+      const direction = sectionNamed(stormText, 'Richtung');
+      const upwindText = sectionNamed(stormText, 'Aufwinde');
+      const upwinds = listItems(upwindText);
+      const goals = (upwinds.length ? upwinds : [...stormText.matchAll(/^### (Ziel .+)$/gm)].map((m) => m[1])).slice(0, 5).map((t, i) => ({ id: `g${i + 1}`, text: plain(line(t, 120)), hint: '' }));
+      const stormGoals = upwinds.length || direction ? [`## Richtung\n\n${direction}`, `## Aufwinde\n\n${upwindText}`].join('\n\n') : sectionText(stormText, 'Ziele (max. 3)') || stormText.slice(0, 6000);
       const last = index.notesOfType(REVIEW_TYPE).find((n) => String(n.frontmatter.zeitraum ?? '').includes(dmy(addDays(monday, -7))));
       const review = bodyOf(visible(last?.path));
       const today = localDate(now(), tz());
@@ -86,9 +91,10 @@ export function createWeekCollector({ index, collector, settings, zunder, now = 
           ...base.week,
           days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)).filter((d) => d >= today),
           goals: goals.length ? [...goals, { id: 'none', text: 'Keinem direkt', hint: '' }] : [],
+          upwinds: upwinds.length > 0,
           home: home ? { kind: 'project', id: home.id } : null,
         },
-        material: { stormGoals: sectionText(stormText, 'Ziele (max. 3)') || stormText.slice(0, 6000), tactics: sectionText(stormText, 'Wöchentliche Taktiken').slice(0, 2000), lastReview: ['Anpassungen für nächste Woche', 'Carry-over → nächste Woche', 'Fazit'].map((h) => sectionText(review, h)).filter(Boolean).join('\n\n').slice(0, 4000) },
+        material: { stormGoals: stormGoals.slice(0, 6000), tactics: sectionText(stormText, 'Wöchentliche Taktiken').slice(0, 2000), lastReview: ['Anpassungen für nächste Woche', 'Carry-over → nächste Woche', 'Fazit'].map((h) => sectionText(review, h)).filter(Boolean).join('\n\n').slice(0, 4000) },
       };
     }
     const feuer = findFeuer(index, week);
@@ -108,6 +114,15 @@ export function createWeekCollector({ index, collector, settings, zunder, now = 
 }
 
 const dmy = (iso) => iso.split('-').reverse().join('.');
+
+/** Abschnitt `## …`, dessen Überschrift das Wort enthält („## 🧭 Richtung“), ohne Kommentare; sonst ''. */
+function sectionNamed(content, word) {
+  const heading = String(content ?? '').split(/\r?\n/).find((l) => /^## /.test(l) && l.includes(word));
+  return heading ? sectionText(content, heading.slice(3).trim()) : '';
+}
+/** Punkte einer Liste ohne Einrückung, ohne Aufzählungszeichen und Kästchen. */
+const listItems = (text) => text.split('\n').map((l) => /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$/.exec(l)?.[1].trim()).filter(Boolean);
+
 /** Wie oft die Aufgabe laut Feuer-Notiz schon mitgenommen wurde. */
 const carried = (text, id) => Number(/⏳ (\d+)×/.exec(text.split('\n').find((l) => l.includes(id)) ?? '')?.[1] ?? 0);
 

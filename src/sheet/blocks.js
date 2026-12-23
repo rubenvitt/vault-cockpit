@@ -94,6 +94,8 @@ const FIXED = { goalStatus: RESULTS, verdict: VERDICTS, correction: YES_NO };
 export const OWN_FIRST = { weekPlan: ['goal', 'firstMove'] };
 const ownFirst = (mode, use) => Boolean(OWN_FIRST[mode]?.includes(use));
 
+const UPWIND_QUESTION = 'Auf welchen Aufwind zahlt das ein?';
+
 const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 9, weekReview: 9, stormReview: 8, ashes: 8, cycleRetro: 10 };
 const MAX_FLAMES = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -188,6 +190,8 @@ function cleanBlock(raw, mode, ctx) {
   if (kind === 'compare') return ctx.top.length ? compareBlock(ctx.top, { ...raw, ...base }, Boolean(RITUAL_QUESTIONS[mode])) : null;
   // Zuordnung und Ziel-Ergebnis: Die Auswahl legt der Server fest, Claude schlägt nur vor.
   const fixed = use === 'alignment' ? ctx.goals : FIXED[use] ?? null;
+  // Aufwinde (ab 2027) fragen immer gleich, damit die Frage zum Feuersturm passt.
+  if (use === 'alignment' && ctx.upwinds) base.question = UPWIND_QUESTION;
   if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, 1) } : null;
   if (kind === 'timeslot') {
     if (mode === 'plan' && ctx.hasFlame) return null;
@@ -252,9 +256,9 @@ function required(mode, ctx) {
   }
   if (mode === 'weekPlan') {
     return [
-      text('goal', 'Worum geht es diese Woche?'),
+      text('goal', 'Fokus: Was ist am Ende der Woche anders?'),
       text('firstMove', 'Was ist der erste Zug?'),
-      ...(ctx.goals.length ? [{ id: 'alignment', kind: 'choice', use: 'alignment', question: 'Auf welches Ziel zahlt das ein?', reason: '', options: ctx.goals, suggestion: [] }] : []),
+      ...(ctx.goals.length ? [{ id: 'alignment', kind: 'choice', use: 'alignment', question: ctx.upwinds ? UPWIND_QUESTION : 'Auf welches Ziel zahlt das ein?', reason: '', options: ctx.goals, suggestion: [] }] : []),
     ];
   }
   if (mode === 'weekReview') {

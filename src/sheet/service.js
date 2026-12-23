@@ -110,7 +110,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
   async function buildWeek({ id, date, kind, revision }) {
     const { day, week, top = [], material } = await weeks.collect(kind, date);
     const sheet = { id, date, kind, revision, free: false, state: 'open', createdAt: stamp(), day, week, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
-    const ctx = { tasks: day.tasks, deferred: day.tasks, top, goal: day.goal, goals: week.goals ?? [], days: week.days ?? [], today: today(), now: clock(now(), settings.get().tz) };
+    const ctx = { tasks: day.tasks, deferred: day.tasks, top, goal: day.goal, goals: week.goals ?? [], upwinds: Boolean(week.upwinds), days: week.days ?? [], today: today(), now: clock(now(), settings.get().tz) };
     let made = null;
     if (claude.available()) {
       try {
@@ -340,7 +340,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         }
         if (sheet.revision !== Number(revision)) throw new ActionError('Es gibt einen neueren Bogen. Deine Antworten sind noch auf dem Gerät.', 409);
         const clean = cleanAnswers(answers, sheet.blocks);
-        if (sheet.kind === 'weekPlan' && !sheet.blocks.some((b) => b.use === 'goal' && clean[b.id])) throw new ActionError('Es fehlt noch, worum es diese Woche geht');
+        if (sheet.kind === 'weekPlan' && !sheet.blocks.some((b) => b.use === 'goal' && clean[b.id])) throw new ActionError('Es fehlt noch der Fokus: worum es diese Woche geht');
         sheet.answers = clean;
         sheet.sendId = sendId;
         sheet.submittedAt = stamp();

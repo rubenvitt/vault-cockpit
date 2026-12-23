@@ -1052,7 +1052,10 @@ Für die Woche gibt es denselben Weg (`src/sheet/week.js`): Montags entsteht der
 dem Absenden die Planung der neuen. Er legt die Review-Notiz an, schließt die Feuer-Notiz und füllt leere Zellen im
 Wochen-Tracker des Feuersturms; die Planung legt Feuer-Notiz, Schritte und Flammen an. Ordner, Name und
 Wochennummer kommen aus der Notiz vom Typ `feuersturm`, in deren Zeitraum (`start`, `ende`) die Woche liegt.
-Ohne eine solche Notiz wird keine Woche geplant. Vorhandene Notizen werden nie überschrieben.
+Ohne eine solche Notiz wird keine Woche geplant. Vorhandene Notizen werden nie überschrieben. Fokus und erster Zug
+beginnen als leeres Feld, Claudes Formulierungen erscheinen erst auf Knopfdruck; nach dem Absenden fragt Claude
+höchstens einmal nach, und nur bei Konflikten mit Terminen oder Überfüllung. Die Zuordnung kommt aus den Listenpunkten
+unter `## Aufwinde` des Feuersturms (ab 2027, mit `## Richtung`), bei älteren aus den Überschriften `### Ziel …`.
 
 Auch Feuersturm-Rückblick, Aschezeit und Zyklus-Retro gehen diesen Weg (`src/sheet/ritual.js`). Sie erscheinen, wenn
 ein Feuersturm (`type: feuersturm`) oder Zyklus (`type: phönix-zyklus`) laut `ende` zu Ende geht und es noch keine Notiz
