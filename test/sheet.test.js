@@ -13,6 +13,7 @@ import { createCapture } from '../src/vault/capture.js';
 import { createCaptureRouter } from '../src/capture/router.js';
 import { createStateStore } from '../src/capture/state.js';
 import { fillTracker, weekTargets } from '../src/sheet/week.js';
+import { evaluateRequest } from '../src/sheet/prompts.js';
 import { written } from '../src/sheet/apply.js';
 import { createEditor } from '../src/vault/edit.js';
 import { buildIndex, openIndex } from '../src/vault/index.js';
@@ -615,6 +616,50 @@ test('week plan: note, steps and flames; the day shows goal and flame, resend an
   assert.equal((await s.sheets.today(DAY)).goal, null);
   assert.equal(s.flames.length, 0);
   assert.deepEqual([s.zunder.all.get('shelf').planned_on, s.zunder.all.get('shelf').phoenix, s.zunder.all.get('new1').status], [null, null, 'dropped']);
+});
+
+test('week plan: kein vorformulierter Fokus beim Öffnen; Claude bietet nur an', async () => {
+  const s = setup({ notes: WEEK, now: MONDAY, claude: [WEEK_PLAN] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
+  const goal = sheet.blocks.find((b) => b.use === 'goal');
+  assert.deepEqual([goal.ownFirst, goal.suggestion], [true, []]);
+  const { system } = s.asked[0];
+  assert.match(system, /schreibt Ruben selbst/);
+  assert.match(system, /Empfiehl keine davon/);
+  assert.doesNotMatch(system, /Wochenziel/);
+  const short = await setup({ notes: WEEK, now: MONDAY, claude: [new Error('aus')] }).sheets.create({ date: DAY, kind: 'weekPlan' });
+  assert.match(short.blocks.find((b) => b.use === 'goal').question, /^Fokus/);
+});
+
+test('week plan: liest Richtung und Aufwinde des neuen Feuersturms, sonst die alten Ziele', async () => {
+  const storm = WEEK[STORM].replace(/## Ziele \(max\. 3\)[\s\S]*?(?=## Wochen-Tracker)/, '## 🧭 Richtung\n\nDie Werkstatt trägt sich.\n\n## Aufwinde\n\n- Werkbank steht\n  - Unterpunkt\n- [ ] Erste Auftragsarbeit\n1. Chor jede Woche\n\n');
+  const s = setup({ notes: { [STORM]: storm }, now: MONDAY, claude: [{ situation: '', blocks: [{ id: 'z', kind: 'choice', use: 'alignment', question: 'Welches Ziel?', reason: '', suggestion: ['g2'] }] }] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
+  const alignment = sheet.blocks.find((b) => b.use === 'alignment');
+  assert.equal(alignment.question, 'Auf welchen Aufwind zahlt das ein?');
+  assert.deepEqual(alignment.options.map((o) => o.text), ['Werkbank steht', 'Erste Auftragsarbeit', 'Chor jede Woche', 'Keinem direkt']);
+  assert.deepEqual(alignment.suggestion, ['g2']);
+  const input = JSON.parse(s.asked[0].input);
+  assert.match(input.stormGoals, /## Richtung\n\nDie Werkstatt trägt sich\.\n\n## Aufwinde\n\n- Werkbank steht/);
+  assert.doesNotMatch(input.stormGoals, /Wochen-Tracker/);
+  // Kurzbogen ohne Claude: dieselbe Frage.
+  const short = await setup({ notes: { [STORM]: storm }, now: MONDAY, claude: [new Error('aus')] }).sheets.create({ date: DAY, kind: 'weekPlan' });
+  assert.equal(short.blocks.find((b) => b.use === 'alignment').question, 'Auf welchen Aufwind zahlt das ein?');
+  // Altes Format: wie bisher.
+  const old = await setup({ notes: WEEK, now: MONDAY, claude: [new Error('aus')] }).sheets.create({ date: DAY, kind: 'weekPlan' });
+  assert.equal(old.blocks.find((b) => b.use === 'alignment').question, 'Auf welches Ziel zahlt das ein?');
+  assert.deepEqual(old.blocks.find((b) => b.use === 'alignment').options.map((o) => o.text), ['Ziel 1: Werkstatt einrichten', 'Ziel 2: Chor', 'Keinem direkt']);
+});
+
+test('week plan: die Rückfrage nach der Planung zielt auf Konflikte und Überfüllung', () => {
+  const sheet = { kind: 'weekPlan', date: '2026-02-09', day: { goal: null, events: [], tasks: [], sources: {} }, top: [], log: null, situation: '' };
+  const { system } = evaluateRequest(sheet, { recent: [], answers: [] });
+  assert.match(system, /Konflikt/);
+  assert.match(system, /Überfüllung/);
+  assert.match(system, /Formuliere keinen Fokus vor/);
+  assert.doesNotMatch(evaluateRequest({ ...sheet, kind: 'plan' }, { recent: [], answers: [] }).system, /Überfüllung/);
+  const asked = evaluateRequest({ ...sheet, evaluation: { question: { text: 'Mittwoch ist voll?', answer: 'So lassen' } } }, { recent: [], answers: [] });
+  assert.match(asked.system, /`question` weglassen/);
 });
 
 test('week plan: a failed step holds the note back until the retry', async () => {

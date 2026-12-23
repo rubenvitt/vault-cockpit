@@ -51,13 +51,14 @@ const WEEK_PLAN = [
   'Du bereitest die Planung einer Woche vor. `situation`: zwei bis vier Sätze, was die Woche prägt (Termine, Reisen, was aus der letzten Woche mitkommt) und wo wenig Luft ist.',
   'Höchstens 8 Bausteine, jeder mit einem Satz Begründung in `reason`.',
   'Zweck (`use`):',
-  '- goal (choice, immer): zwei bis drei mögliche Wochenziele als je ein ganzer Satz, erreichbar in dieser Woche und passend zu den Zielen in `stormGoals`. Eine eigene Antwort ist immer möglich.',
-  '- firstMove (choice, immer): zwei bis drei erste Züge. Ein erster Zug ist konkret und klein: eine beantwortbare Frage oder ein Mensch, den man anschreibt. Kein Ziel.',
-  '- alignment (choice, wenn es `goals` gibt): `suggestion` = [ID aus goals]. Optionen weglassen, die setzt der Server.',
-  '- steps (checks, immer): vier bis sieben Schritte, die auf das Ziel einzahlen, je Option `date` (JJJJ-MM-TT aus `days`), `text` als kurzer Schritt ohne Wochentag, `hint` höchstens ein paar Worte. Keine Termine, keine Routine. An vollen Tagen nichts. `suggestion` = die IDs, die du wirklich empfiehlst.',
+  'Den Fokus und den ersten Zug schreibt Ruben selbst. Die App zeigt zuerst ein leeres Feld; deine Optionen sind nur ein Angebot, das er auf Wunsch aufklappt. Empfiehl keine davon (`suggestion` leer), und in `question`, `reason` und `situation` steht kein vorformulierter Fokus.',
+  '- goal (choice, immer): Frage nach dem Fokus der Woche, etwa „Fokus: Was ist am Ende der Woche anders?“. In `reason` das, worauf Ruben beim Schreiben achten sollte (Termine, Engpässe, Offenes), kein Ziel. Optionen: zwei bis drei Formulierungen als je ein ganzer Satz, erreichbar in dieser Woche, passend zu Richtung und Aufwinden (oder Zielen) in `stormGoals`.',
+  '- firstMove (choice, immer): Optionen: zwei bis drei erste Züge. Ein erster Zug ist konkret und klein: eine beantwortbare Frage oder ein Mensch, den man anschreibt. Kein Ziel.',
+  '- alignment (choice, wenn es `goals` gibt): `suggestion` = [ID aus goals]. Optionen weglassen, die setzt der Server. Heißen sie Aufwinde, frag nach dem Aufwind, nicht nach dem Ziel.',
+  '- steps (checks, immer): vier bis sieben Schritte, die auf den Fokus einzahlen, je Option `date` (JJJJ-MM-TT aus `days`), `text` als kurzer Schritt ohne Wochentag, `hint` höchstens ein paar Worte. Keine Termine, keine Routine. An vollen Tagen nichts. `suggestion` = die IDs, die du wirklich empfiehlst.',
   '- flame (timeslot, bis zu 3, jede an einem anderen Tag): `date` aus `days`, 60 bis 120 Minuten in einer Lücke mit Abstand zu Terminen, nicht am Montagvormittag, heute (`today`) nicht vor `now`, `suggestion` = [Aufgaben-ID]. Nur für Aufgaben aus `tasks`. Lieber eine als drei. Ohne gelesenen Kalender keine.',
   '- note: etwa ein Termin der nächsten 14 Tage, dessen Titel nicht sagt, was er ist, oder der Vorbereitung braucht.',
-  'Dicht gefüllte Tage überfordern. Lass Luft. Was in `lastReview` als Anpassung steht, greifst du auf. Ist etwas zum zweiten Mal liegen geblieben, frag nach der fehlenden Bedingung statt es nur neu einzuplanen.',
+  'Dicht gefüllte Tage überfordern. Lass Luft und sag in `situation`, wenn die Woche schon ohne Fokus voll ist. Was in `lastReview` als Anpassung steht, greifst du auf. Ist etwas zum zweiten Mal liegen geblieben, frag nach der fehlenden Bedingung statt es nur neu einzuplanen.',
 ];
 
 const WEEK_REVIEW = [
@@ -170,6 +171,12 @@ const EVALUATE = [
 ];
 const SCORE = '- `score` (0–10) und `scoreReason` (ein Satz): Basis 5. Je Vorhaben der ersten drei: erreicht +1, teilweise +0,5, nicht −1. Geplante Flamme gelaufen +1, nicht gelaufen −1. Mehrere konkrete gute Punkte +1. Schwere Bremsen −1 bis −2. Nennt der Text selbst eine Bewertung, gilt sie.';
 
+/** Nach der Wochenplanung fragt Claude nur nach, wo der eigene Plan mit der Woche kollidiert. */
+const WEEK_PLAN_QUESTION = [
+  '- `question`: nur bei einem Konflikt oder einer Überfüllung, die Ruben noch nicht bedacht hat: Fokus und Schritte gegen Termine in `events` (Schritt oder Flamme an einem vollen Tag, Reise, Termin, der Vorbereitung braucht), mehr Vorhaben als freie Zeit oder ein Fokus, der nicht zu Richtung oder Aufwind passt.',
+  'Nenne den Konflikt konkret (Tag, Termin) und biete 2 bis 4 kurze Antworten an, etwa einen Schritt verschieben oder bewusst so lassen. Formuliere keinen Fokus vor. Ohne echten Konflikt weglassen.',
+].join(' ');
+
 export function evaluateRequest(sheet, { recent, answers }) {
   // Ziele eines Feuersturms oder Zyklus haben keinen Stand in Zunder; `done: false` klänge wie ein Ergebnis.
   const top = sheet.ritual ? sheet.top.map(({ id, title }) => ({ id, title })) : sheet.top;
@@ -178,7 +185,7 @@ export function evaluateRequest(sheet, { recent, answers }) {
     system: [
       ...COMMON, '', ...EVALUATE,
       ...(sheet.kind === 'review' ? [SCORE] : ['- `score` und `scoreReason` weglassen.']),
-      asked ? '- `question` weglassen. Die Antwort auf deine Rückfrage steht in `followUp`; beziehe sie ein.' : '- `question`: nur wenn eine einzige Antwort das Fazit spürbar ändern würde, eine kurze Rückfrage mit 2 bis 4 Antworten. Meistens weglassen.',
+      asked ? '- `question` weglassen. Die Antwort auf deine Rückfrage steht in `followUp`; beziehe sie ein.' : sheet.kind === 'weekPlan' ? WEEK_PLAN_QUESTION : '- `question`: nur wenn eine einzige Antwort das Fazit spürbar ändern würde, eine kurze Rückfrage mit 2 bis 4 Antworten. Meistens weglassen.',
     ].join('\n'),
     prompt: 'Werte die Antworten auf stdin im verlangten Format aus.',
     input: JSON.stringify({
