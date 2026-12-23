@@ -86,6 +86,14 @@ const RITUAL_QUESTIONS = {
 };
 const FIXED = { goalStatus: RESULTS, verdict: VERDICTS, correction: YES_NO };
 
+/**
+ * Eigener Satz zuerst: Bei diesen Zwecken zeigt die App ein leeres Feld und Claudes Vorschläge erst
+ * auf Knopfdruck (`ownFirst`). Nichts ist vorgewählt, denn selbst geschriebene Ziele werden eher
+ * angegangen als vorformulierte.
+ */
+export const OWN_FIRST = { weekPlan: ['goal', 'firstMove'] };
+const ownFirst = (mode, use) => Boolean(OWN_FIRST[mode]?.includes(use));
+
 const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 9, weekReview: 9, stormReview: 8, ashes: 8, cycleRetro: 10 };
 const MAX_FLAMES = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -207,6 +215,7 @@ function cleanBlock(raw, mode, ctx) {
     .sort((a, b) => (steps ? a.date.localeCompare(b.date) : 0))
     .map((o) => (steps ? { ...o, step: o.text, text: `${dayLabel(o.date)}: ${o.text}` } : o));
   if (options.length < (kind === 'checks' ? 1 : 2)) return null;
+  if (ownFirst(mode, use)) return { ...base, kind, use, options, suggestion: [], ownFirst: true };
   const suggestion = (raw.suggestion ?? []).map(String).filter((id) => seen.has(id) && options.some((o) => o.id === id)).slice(0, kind === 'choice' ? 1 : 10);
   return { ...base, kind, use, options, suggestion };
 }

@@ -9,6 +9,8 @@ struct SheetBlockView: View {
     let sheet: DaySheet
     let store: SheetStore
     let dictation: DictationStore
+    /// Bei `ownFirst`: Vorschläge sind aufgeklappt.
+    @State private var showsSuggestions = false
 
     private var answer: SheetAnswer { store.answer(block, in: sheet) }
     private var isSuggested: Bool { !answer.confirmed }
@@ -132,12 +134,28 @@ struct SheetBlockView: View {
 
     // MARK: Auswahl
 
-    private var choice: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(block.options) { option in
-                row(option, isOn: answer.value.option == option.id, isRound: true) { set(SheetValue(option: option.id)) }
+    @ViewBuilder private var choice: some View {
+        if block.ownFirst {
+            // Eigener Satz zuerst; Vorschläge nur, wenn jemand danach fragt oder schon einen gewählt hat.
+            VStack(alignment: .leading, spacing: 4) {
+                text(prompt: "Dein Satz")
+                if showsSuggestions || answer.value.option != nil {
+                    ForEach(block.options) { option in
+                        row(option, isOn: answer.value.option == option.id, isRound: true) { set(SheetValue(option: option.id)) }
+                    }
+                } else if !block.options.isEmpty {
+                    Button("Vorschläge zeigen") { showsSuggestions = true }
+                        .buttonStyle(InkButton())
+                        .padding(.top, 8)
+                }
             }
-            text(prompt: "Etwas anderes")
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(block.options) { option in
+                    row(option, isOn: answer.value.option == option.id, isRound: true) { set(SheetValue(option: option.id)) }
+                }
+                text(prompt: "Etwas anderes")
+            }
         }
     }
 

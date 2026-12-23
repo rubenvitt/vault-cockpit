@@ -155,6 +155,24 @@ test('cleanSheet: unknown tasks and wrong blocks disappear, required ones appear
   assert.deepEqual(cleanSheet(null, 'plan', ctx).blocks.map((b) => b.use), ['tasks']);
 });
 
+test('cleanSheet: Wochenziel und erster Zug kommen ohne Vorauswahl, Vorschläge nur auf Wunsch', () => {
+  const ctx = { tasks: [], top: [], goals: [], days: ['2026-02-09'], today: '2026-02-09', now: '08:00' };
+  const options = [{ id: 'a', text: 'Ziel A' }, { id: 'b', text: 'Ziel B' }];
+  const out = cleanSheet({ situation: '', blocks: [
+    { id: 'goal', kind: 'choice', use: 'goal', question: 'Worum geht es?', reason: '', options, suggestion: ['a'] },
+    { id: 'firstMove', kind: 'choice', use: 'firstMove', question: 'Erster Zug?', reason: '', options, suggestion: ['b'] },
+    { id: 'n', kind: 'choice', use: 'note', question: 'Frage?', reason: '', options, suggestion: ['a'] },
+  ] }, 'weekPlan', ctx);
+  const by = Object.fromEntries(out.blocks.map((b) => [b.use, b]));
+  for (const use of ['goal', 'firstMove']) {
+    assert.equal(by[use].ownFirst, true);
+    assert.deepEqual(by[use].suggestion, []);
+    assert.equal(by[use].options.length, 2);
+  }
+  assert.equal(by.note.ownFirst, undefined);
+  assert.deepEqual(by.note.suggestion, ['a']);
+});
+
 test('cleanAnswers: only confirmed values count, unknown IDs are dropped', () => {
   const blocks = cleanSheet(PLAN, 'plan', { tasks: TASKS, leftover: [], top: [] }).blocks;
   assert.deepEqual(cleanAnswers({ t: { value: PLAN_ANSWERS.t.value } }, blocks), {});

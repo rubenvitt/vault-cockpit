@@ -199,8 +199,10 @@ public struct SheetBlock: Codable, Equatable, Identifiable, Sendable {
     public let suggestion: SheetValue?
     public let min: Int
     public let max: Int
+    /// Erst das eigene Feld, die Optionen (Claudes Vorschläge) nur auf Knopfdruck.
+    public let ownFirst: Bool
 
-    private enum CodingKeys: String, CodingKey { case id, kind, use, question, reason, options, buckets, suggestion, min, max }
+    private enum CodingKeys: String, CodingKey { case id, kind, use, question, reason, options, buckets, suggestion, min, max, ownFirst }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -213,6 +215,7 @@ public struct SheetBlock: Codable, Equatable, Identifiable, Sendable {
         buckets = try c.decodeIfPresent([SheetOption].self, forKey: .buckets) ?? []
         min = try c.decodeIfPresent(Int.self, forKey: .min) ?? 1
         max = try c.decodeIfPresent(Int.self, forKey: .max) ?? 5
+        ownFirst = try c.decodeIfPresent(Bool.self, forKey: .ownFirst) ?? false
         // Die Form des Vorschlags hängt an der Art; selbst gespeichert (Entwurf) ist es ein `SheetValue`.
         if let ids = try? c.decode([String].self, forKey: .suggestion) {
             suggestion = ids.isEmpty ? nil : kind == .choice ? SheetValue(option: ids[0]) : SheetValue(options: ids)
