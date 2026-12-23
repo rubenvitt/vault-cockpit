@@ -93,7 +93,7 @@ struct TodayTab: View {
     }
 }
 
-/// Reiter „Fragen“: Start mit Eingabe, Skills und Gesprächen, darauf ein Gespräch.
+/// Reiter „Fragen“: Start mit Eingabe und Gesprächen, darauf ein Gespräch.
 @MainActor
 struct AskTab: View {
     @Bindable var model: AppModel
@@ -105,7 +105,6 @@ struct AskTab: View {
                 .navigationDestination(for: AskDestination.self) { destination in
                     switch destination {
                     case .thread(let id): AskThreadScreen(model: model, session: session, id: id).id(id)
-                    case .skills: AskSkillsScreen(model: model, session: session)
                     }
                 }
         }

@@ -1746,7 +1746,6 @@ a.ingest-item-open:hover, a.ingest-item-open:focus-visible { color: var(--accent
 .fragen-quellen summary { cursor: pointer; color: var(--text-2); font-size: var(--t-sm); }
 .fragen-quellen ul { margin: var(--s-2) 0 0; padding-left: 1.2em; font-size: var(--t-sm); }
 .fragen-fuss { margin-top: var(--s-4); }
-.fragen-skills li { display: grid; gap: 2px; }
 .fragen-vorschlag-kopf input { width: 20px; height: 20px; margin: 0; }
 /* --- Worklog --- */
 /* src/lesen/worklog.js: ausklappbar, grob was Claude im Hintergrund tut (Fragen, Ingest, Einpflanzen) */

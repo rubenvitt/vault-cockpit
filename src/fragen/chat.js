@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, rmSync
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { SCHEMA, normalizeBlocks, normalizeWeb, blocksText, proposalsText, isOpen } from './ui.js';
-import { QUERY, CRYSTALLIZE, inSkills } from './skills.js';
+import { ROUTER, QUERY, CRYSTALLIZE, inSkills } from './skills.js';
 import { localDate } from '../cockpit/week.js';
 import { logStep, logTool } from '../lesen/worklog.js';
 
@@ -12,7 +12,7 @@ import { logStep, logTool } from '../lesen/worklog.js';
  * (src/lesen/claude.js) mit dem nur lesenden Vault-Zugang aus
  * src/lesen/research-mcp.js, auf Wunsch mit Internet.
  *
- * Schreiben, gemischt: Eine neue Notiz in der Inbox legt Claude selbst an
+ * Schreiben, ohne Skill gemischt: Eine neue Notiz in der Inbox legt Claude selbst an
  * (Werkzeug `vault_inbox_note`, über `inbox`). Änderungen an bestehenden
  * Notizen und neue Notizen außerhalb der Inbox kommen als Vorschlag
  * (`proposal`) und werden erst mit `apply` geschrieben, über den Vault-Editor
@@ -22,12 +22,12 @@ import { logStep, logTool } from '../lesen/worklog.js';
  * als Zunder-Aufgaben (`tasksFrom`, über `task(text)`).
  *
  * Skills: Mit `skills` (src/fragen/skills.js) arbeitet Claude nach einem Skill
- * aus dem Vault. Eine normale Frage nimmt `wiki-query`, eine Nachfrage den
- * Skill der Frage davor. Was ein Skill schreiben will, kommt als Vorschlag;
- * eine neue Fassung ersetzt die noch offenen Vorschläge der alten.
+ * aus dem Vault. Es gibt nur ein Eingabefeld: `wiki` verteilt auf die übrigen,
+ * „/name“ am Anfang nimmt einen direkt, eine Nachfrage bleibt beim Skill der Frage
+ * davor. Was ein Skill schreiben will, kommt als Vorschlag; eine neue Fassung ersetzt
+ * die noch offenen Vorschläge der alten.
  *
- * Nachfragen: Jede Frage bekommt die letzten Fragen und Antworten (als
- * Markdown) mit. Ein Gespräch liegt als `<id>.json` unter `dir`; es läuft
+ * Nachfragen: Jede Frage bekommt das bisherige Gespräch (als Markdown) mit. Ein Gespräch liegt als `<id>.json` unter `dir`; es läuft
  * immer nur eine Frage zugleich, die übrigen warten.
  *
  * Worklog: Jede Antwort führt in `log` grob mit, was Claude tut (Suchen,
@@ -47,9 +47,8 @@ const HISTORY_CHARS = 40_000;
 const TIMEOUT_MS = 20 * 60_000;
 // Kristallisiert wird das ganze Gespräch, nicht nur das Ende.
 const SKILL_HISTORY_CHARS = 200_000;
-const MAX_QUESTION = 4000;
-// Ein Skill bekommt oft Material statt einer Frage.
-export const MAX_MATERIAL = 60_000;
+// Oft steht Material im Feld, nicht nur eine Frage.
+export const MAX_QUESTION = 60_000;
 const WEB_TOOLS = ['WebSearch', 'WebFetch'];
 const ID = /^[0-9a-f-]{36}$/;
 
@@ -63,7 +62,7 @@ const SYSTEM = [
 ].join('\n');
 
 /** Der Skill und wie seine Schritte hier gehen; seine Werkzeuge heißen in Claude Code anders. */
-const skillSystem = (skill, { zunder }) =>
+const skillSystem = (skill, { zunder, others = [] }) =>
   [
     '',
     `Du arbeitest nach dem folgenden Skill „${skill.name}“ aus seinem Vault. Er ist für Claude Code geschrieben; wie seine Schritte hier gehen, steht danach und hat Vorrang.`,
@@ -72,6 +71,13 @@ const skillSystem = (skill, { zunder }) =>
     skill.body,
     '</skill>',
     '',
+    ...(others.length
+      ? [
+          'Diese Skills gibt es, jeder unter <Ordner>/<Name>/SKILL.md neben dem obigen. Wähl selbst den, der zu seiner Nachricht passt, auch außerhalb des Wikis, lies seine SKILL.md ganz mit vault_read und arbeite danach. Passt keiner, antworte ohne. Frag nur nach, wenn es wirklich unklar ist.',
+          ...others.map((s) => `- ${s.name}: ${s.description.slice(0, 400) || s.title}`),
+          '',
+        ]
+      : []),
     'So geht der Skill hier:',
     '- Suchen, Lesen und Verknüpfungen nur mit den Werkzeugen mcp__vault__…: vault_search statt mycel.py search oder search_notes, vault_links statt mycel.py graph, vault_read statt read_note. status, confidence_score, superseded_by und relations stehen im Frontmatter, das vault_read mitliefert.',
     `- Dateien, auf die der Skill verweist, liegen unter ${skill.dir}/ und ${skill.dir.replace(/\/[^/]+$/, '')}/_shared/; lies sie bei Bedarf mit vault_read.`,
@@ -85,7 +91,7 @@ const skillSystem = (skill, { zunder }) =>
 /**
  * - `dir`: Ablage der Gespräche.
  * - `writer`: Claude (src/lesen/claude.js); `research`: Vault-Zugang (`{ open() }`).
- * - `skills`: Skills aus dem Vault (`{ get(name), list() }`); `zunder()`: Zunder-Zugang zum Lesen oder null.
+ * - `skills`: Skills aus dem Vault (`{ get(name), list(), command(text) }`); `zunder()`: Zunder-Zugang zum Lesen oder null.
  * - `inbox({ title, text })` → `{ path }`: neue Notiz in der Inbox.
  * - `task(text)`: Zunder-Aufgabe aus einer Zeile (Schnelleingabe mit `!`).
  * - `editor`: Vault-Editor (`append`, `replace`, `setFrontmatter`, `create`).
@@ -170,7 +176,7 @@ export function createVaultChat({ dir, writer, research, skills = null, zunder =
   async function answer(t, n) {
     const turn = t.turns[n];
     const question = t.turns[n - 1];
-    // Fehlt der Vault-Skill für normale Fragen, geht es ohne.
+    // Ohne Skill in der Frage (kein Verteiler im Vault): `wiki-query`, oder ganz ohne.
     const skill = skills?.get(question.skill?.name ?? QUERY) ?? null;
     if (question.skill && !skill) throw new ChatError(`Den Skill „${question.skill.name}“ gibt es im Vault nicht mehr`, 404);
     Object.assign(turn, { status: 'denkt', started_at: stamp(), log: [] });
@@ -191,7 +197,7 @@ export function createVaultChat({ dir, writer, research, skills = null, zunder =
           ? 'Ergänze mit WebSearch und WebFetch, wo der Vault nicht reicht, und nenn die Seiten unter `web`. Suchanfragen ans Internet enthalten nie persönliche Details aus dem Vault (Namen, Gesundheit, Finanzen, Arbeitgeber, Beziehungen). Was aus dem Internet kommt, kennzeichnest du.'
           : 'Kein Internet, nur sein Vault.',
       ].join('\n');
-      raw = await writer.write({ system: skill ? `${SYSTEM}\n${skillSystem(skill, { zunder: Boolean(tasks) })}` : SYSTEM, prompt, input, schema: SCHEMA, tools: question.web ? WEB_TOOLS : [], mcp: session.mcp, timeoutMs: TIMEOUT_MS, onTool: (name, args) => logTool(turn.log, name, args, now()) });
+      raw = await writer.write({ system: skill ? `${SYSTEM}\n${skillSystem(skill, { zunder: Boolean(tasks), others: skill.name === ROUTER ? skills.list().filter((s) => s.name !== ROUTER) : [] })}` : SYSTEM, prompt, input, schema: SCHEMA, tools: question.web ? WEB_TOOLS : [], mcp: session.mcp, timeoutMs: TIMEOUT_MS, onTool: (name, args) => logTool(turn.log, name, args, now()) });
     } finally {
       Object.assign(turn, { read: session.read(), created: session.created() });
       running.session = null;
@@ -253,17 +259,21 @@ export function createVaultChat({ dir, writer, research, skills = null, zunder =
      * Neue Frage, in einem neuen Gespräch oder als Nachfrage (`id`). Liefert
      * `{ thread, turn }` sofort; `done` wartet auf die Antwort (Tests).
      */
-    ask({ id = null, question, web = false, skill: name = null }) {
+    ask({ id = null, question, web = false, skill = null }) {
       const why = missing();
       if (why) throw new ChatError(why, 409);
+      const text = String(question ?? '').replace(/\r\n?/g, '\n').trim();
+      const command = skill ? null : skills?.command(text);
+      const name = skill ?? command?.name;
       // Eine Nachfrage bleibt beim Skill der Frage davor („Lehre 3 weglassen“).
       const found = name ? skills?.get(name) : null;
-      if (name && !found) throw new ChatError('Diesen Skill gibt es im Vault nicht', 404);
-      const skill = found ? { name: found.name, title: found.title } : id ? (get(id).turns.findLast((x) => x.role === 'du')?.skill ?? null) : null;
-      const q = String(question ?? '').replace(/\r\n?/g, '\n').trim() || (found ? (id && name === CRYSTALLIZE ? 'Kristallisiere dieses Gespräch.' : `${found.title} starten.`) : '');
+      if (name && !found) throw new ChatError(`Den Skill „${name}“ gibt es im Vault nicht`, 404);
+      const before = id ? get(id).turns.findLast((x) => x.role === 'du')?.skill : null;
+      const ref = (s) => (s ? { name: s.name, title: s.title } : null);
+      const used = ref(found) ?? before ?? ref(skills?.get(ROUTER));
+      const q = (command ? command.text.trim() : text) || (found ? (id && name === CRYSTALLIZE ? 'Kristallisiere dieses Gespräch.' : `${found.title} starten.`) : '');
       if (!q) throw new ChatError('Bitte eine Frage eingeben');
-      const max = skill ? MAX_MATERIAL : MAX_QUESTION;
-      if (q.length > max) throw new ChatError(`Die Frage darf höchstens ${max} Zeichen lang sein`);
+      if (q.length > MAX_QUESTION) throw new ChatError(`Die Frage darf höchstens ${MAX_QUESTION} Zeichen lang sein`);
       let t;
       if (id) {
         t = get(id);
@@ -273,7 +283,7 @@ export function createVaultChat({ dir, writer, research, skills = null, zunder =
         t = { id: randomUUID(), title: q.replace(/\s+/g, ' ').slice(0, 80), named: false, created_at: at, updated_at: at, turns: [] };
         threads.set(t.id, t);
       }
-      t.turns.push({ role: 'du', text: q, web: web === true, skill, at: stamp() }, { role: 'claude', status: 'wartet', at: stamp() });
+      t.turns.push({ role: 'du', text: q, web: web === true, skill: used, at: stamp() }, { role: 'claude', status: 'wartet', at: stamp() });
       t.updated_at = stamp();
       save(t);
       const n = t.turns.length - 1;
@@ -346,7 +356,6 @@ export function createVaultChat({ dir, writer, research, skills = null, zunder =
       const last = t.turns.at(-1);
       return Boolean(last?.status === 'fertig' && t.turns.findLast((x) => x.role === 'du')?.skill?.name !== CRYSTALLIZE && skills?.get(CRYSTALLIZE));
     },
-    skills: () => skills?.list() ?? [],
 
     dismiss(id, n, b) {
       const t = get(id);

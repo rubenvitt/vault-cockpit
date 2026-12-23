@@ -7,11 +7,13 @@ import { parseNote } from '../vault/markdown.js';
  * Dateien, die Claude Code benutzt. Gelesen wird bei jedem Aufruf: Eine
  * Änderung am Skill gilt sofort, eine Kopie gibt es hier nicht.
  *
- * Titel und Untertitel kommen aus der ersten Überschrift („Titel — Untertitel“).
- * `limits` nennt, was der Skill anspricht und es hier nicht gibt.
+ * Der Titel ist die erste Überschrift bis zum Gedankenstrich („Titel — Untertitel“),
+ * `description` sagt wie in Claude Code, wofür der Skill da ist.
  */
 
 export const SKILLS_DIR = '_System/claude-skills';
+/** Verteilt auf die übrigen; nimmt jede Frage ohne eigenen Skill. */
+export const ROUTER = 'wiki';
 export const QUERY = 'wiki-query';
 export const CRYSTALLIZE = 'wiki-crystallize';
 
@@ -19,23 +21,6 @@ export const CRYSTALLIZE = 'wiki-crystallize';
 export const inSkills = (path) => `${posix.normalize(String(path ?? '')).normalize('NFC').toLowerCase()}/`.startsWith(`${SKILLS_DIR.toLowerCase()}/`);
 
 const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u;
-// Diese Unterbefehle von mycel.py ersetzen die Vault-Werkzeuge und Vorschläge.
-const MYCEL_OK = ['search', 'graph', 'supersede'];
-
-// shortcut: Erkennung an Stichwörtern, kann danebenliegen; bei Bedarf ein Feld im Frontmatter des Skills.
-function limitsOf(body) {
-  const mycel = [...body.matchAll(/(?:mycel\.py|`M) +([a-z]+)/g)].some((m) => !MYCEL_OK.includes(m[1]));
-  const missing = [
-    [/fastmail/i, 'Mail'],
-    [/lichtung|fantastical/i, 'Kalender'],
-    [/worktime/i, 'Zeiterfassung'],
-    [/freshrss/i, 'FreshRSS'],
-    [/^\s*```(?:bash|sh|fish)\b|python3 (?!\S*mycel\.py)/m, 'Programme auf dem Mac'],
-  ].filter(([re]) => re.test(body)).map(([, label]) => label);
-  if (mycel) missing.push('Prüfwerkzeuge des Mycels');
-  return missing.length ? `Hier nicht dabei: ${missing.join(', ')}` : null;
-}
-
 export function createSkills({ vaultPath, dir = SKILLS_DIR }) {
   const root = join(vaultPath, dir);
 
@@ -47,9 +32,9 @@ export function createSkills({ vaultPath, dir = SKILLS_DIR }) {
     } catch {
       return null;
     }
-    const body = parseNote(raw).body.trim();
-    const [title, ...rest] = (body.match(/^#\s+(.+)$/m)?.[1] ?? name).split(/\s+[—–]\s+/);
-    return { name, title: title.trim(), subtitle: rest.join(' – ').trim() || null, main: name.startsWith('wiki-'), limits: limitsOf(body), body, dir: `${dir}/${name}` };
+    const { frontmatter, body } = parseNote(raw);
+    const [title] = (body.match(/^#\s+(.+)$/m)?.[1] ?? name).split(/\s+[—–]\s+/);
+    return { name, title: title.trim(), description: String(frontmatter.description ?? '').replace(/\s+/g, ' ').trim(), body: body.trim(), dir: `${dir}/${name}` };
   }
 
   function list() {
@@ -62,5 +47,14 @@ export function createSkills({ vaultPath, dir = SKILLS_DIR }) {
     return names.map(get).filter(Boolean).sort((a, b) => a.title.localeCompare(b.title, 'de'));
   }
 
-  return { get, list };
+  /** „/name Text“ am Anfang, wie in Claude Code: `{ name, text }`, sonst null. */
+  function command(question) {
+    const m = /^\/([^\s/]+)(?:\s+([\s\S]*))?$/.exec(question);
+    if (!m) return null;
+    // Die Tastatur am Telefon schreibt den ersten Buchstaben gern groß.
+    const same = (v) => v.normalize('NFC').toLowerCase();
+    return { name: list().find((s) => same(s.name) === same(m[1]))?.name ?? m[1], text: m[2] ?? '' };
+  }
+
+  return { get, list, command };
 }

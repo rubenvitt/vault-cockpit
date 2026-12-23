@@ -1,42 +1,24 @@
 import Foundation
 
 // Modelle für `GET /api/fragen` und `GET /api/fragen?id=…` (src/fragen/page.js): Fragen an den
-// Vault, Skills aus dem Vault und die Bausteine einer Antwort (src/fragen/ui.js).
+// Vault und die Bausteine einer Antwort (src/fragen/ui.js).
 
-/// Start von „Fragen“: Skills und Gespräche.
+/// Start von „Fragen“: die Gespräche.
 public struct AskOverview: Decodable, Equatable, Sendable {
     /// Grund, warum Fragen gerade nicht geht.
     public let missing: String?
-    /// Leer bei älteren Servern.
-    public let skills: [AskSkill]
     public let threads: [AskThreadSummary]
 
-    enum CodingKeys: String, CodingKey { case missing, skills, threads }
+    enum CodingKeys: String, CodingKey { case missing, threads }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         missing = try c.decodeIfPresent(String.self, forKey: .missing)
-        skills = try c.decodeIfPresent([AskSkill].self, forKey: .skills) ?? []
         threads = try c.decodeIfPresent([AskThreadSummary].self, forKey: .threads) ?? []
     }
 }
 
-public struct AskSkill: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public let name: String
-    public let title: String
-    public let subtitle: String?
-    /// Gleich auf dem Start zeigen; der Rest steht unter „Weitere Skills“.
-    public let main: Bool?
-    /// Was dem Skill hier fehlt („Braucht hier nicht Vorhandenes: Mail“).
-    public let limits: String?
-
-    public var id: String { name }
-
-    public func matches(_ search: String) -> Bool {
-        search.isEmpty || [title, name, subtitle ?? ""].contains { $0.localizedStandardContains(search) }
-    }
-}
-
+/// Skill einer Frage; fehlt, wenn der Server ihn selbst wählt.
 public struct AskSkillRef: Decodable, Equatable, Sendable {
     public let name: String
     public let title: String

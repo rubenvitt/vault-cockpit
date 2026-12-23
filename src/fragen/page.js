@@ -5,8 +5,8 @@ import { createLinkResolver } from '../cockpit/note-links.js';
 import { ActionError } from '../cockpit/actions.js';
 import { readingPage } from '../lesen/pages.js';
 import { jsonReply } from '../lesen/json.js';
-import { ChatError, MAX_MATERIAL } from './chat.js';
-import { CRYSTALLIZE } from './skills.js';
+import { ChatError, MAX_QUESTION } from './chat.js';
+import { ROUTER, CRYSTALLIZE } from './skills.js';
 import { renderBlocks, isOpen } from './ui.js';
 import { worklogHtml, worklogJson } from '../lesen/worklog.js';
 
@@ -17,7 +17,6 @@ import { worklogHtml, worklogJson } from '../lesen/worklog.js';
  * - `/fragen`: neue Frage und die bisherigen Gespräche; `/fragen?id=…` ein
  *   Gespräch mit Antworten als Bausteinen (src/fragen/ui.js), Nachfragen,
  *   Vorschlägen zum Übernehmen und „Als Notiz speichern“.
- * - `/fragen?skill=…`: einen Skill aus dem Vault starten (src/fragen/skills.js).
  * - `/fragen/stand?id=…`: Stand der laufenden Antwort als JSON (gelesene
  *   Notizen, Worklog), damit die Seite ohne Neuladen weiß, wann sie fertig ist.
  * - `/api/fragen` und `/api/fragen?id=…`: dasselbe als JSON für die App.
@@ -29,10 +28,10 @@ const BUSY = ['wartet', 'denkt'];
 const when = (iso, tz) => new Intl.DateTimeFormat('de-DE', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
 const titleOf = (row) => row.title ?? row.path.split('/').pop().replace(/\.md$/i, '');
 
-function askForm(ctx, { id = null, skill = null, long = Boolean(skill), placeholder, label = 'Fragen', focus = false }) {
+function askForm(ctx, { id = null, placeholder, label = 'Fragen', focus = false }) {
   return `<form method="post" action="/aktion/fragen/frage" class="fragen-eingabe" data-fragen-form>
-    ${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id, skill })}
-    <label><span class="sr-only">${skill ? 'Material oder Frage' : 'Frage'}</span><textarea name="frage" rows="${skill ? 6 : 3}" maxlength="${long ? MAX_MATERIAL : 4000}"${skill ? '' : ' required'} placeholder="${esc(placeholder)}"${focus ? ' autofocus' : ''}></textarea></label>
+    ${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id })}
+    <label><span class="sr-only">Frage</span><textarea name="frage" rows="3" maxlength="${MAX_QUESTION}" required placeholder="${esc(placeholder)}"${focus ? ' autofocus' : ''}></textarea></label>
     <div class="fragen-eingabe-leiste">
       <label class="folge-check"><input type="checkbox" name="internet" value="1"><span>Auch im Internet suchen</span></label>
       <button type="submit" class="btn primary">${label}</button>
@@ -40,25 +39,13 @@ function askForm(ctx, { id = null, skill = null, long = Boolean(skill), placehol
   </form>`;
 }
 
-const tag = (skill) => (skill ? `<span class="meta">${esc(skill.title)}</span>` : '');
-
-/** Die Skills: die fürs Wiki offen, die übrigen zugeklappt. */
-function skillList(skills) {
-  if (!skills.length) return '';
-  const rows = (list) => `<ul class="results fragen-skills">${list.map((s) => `<li><a href="/fragen?skill=${encodeURIComponent(s.name)}">${esc(s.title)}</a> <span class="meta">${esc([s.subtitle, s.limits].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul>`;
-  const rest = skills.filter((s) => !s.main);
-  return `<section><h2>Skills</h2>${rows(skills.filter((s) => s.main))}${rest.length ? `<details class="more"><summary>Weitere Skills (${rest.length})</summary>${rows(rest)}</details>` : ''}</section>`;
-}
-
-function skillPage(chat, skill, ctx) {
-  const why = chat.missing();
-  const intro = `<p class="meta"><a href="/fragen">← Fragen</a></p><p class="meta">${esc([skill.subtitle, 'Claude arbeitet nach dem Skill aus deinem Vault. In den Vault kommt nur, was du danach übernimmst.', skill.limits].filter(Boolean).join(' · '))}</p>`;
-  return `<section class="fragen-start">${intro}${why ? `<p class="problem">${esc(why)}</p>` : askForm(ctx, { skill: skill.name, placeholder: 'Worum geht es? Material hier einfügen, oder leer lassen', label: 'Starten', focus: true })}</section>`;
-}
+/** Der Verteiler ist der Normalfall und wird nicht genannt. */
+const named = (skill) => (skill && skill.name !== ROUTER ? skill : null);
+const tag = (skill) => (named(skill) ? `<span class="meta">${esc(skill.title)}</span>` : '');
 
 function listPage(chat, ctx) {
   const why = chat.missing();
-  const intro = '<p class="meta">Claude sucht in deinem ganzen Vault (vertrauliche Ordner bleiben zu) und antwortet mit Karten, Tabellen, Zeitleisten oder Checklisten. Neue Notizen legt es auf Wunsch direkt in der Inbox an; Änderungen an bestehenden Notizen schlägt es vor, du übernimmst sie.</p>';
+  const intro = '<p class="meta">Claude sucht in deinem ganzen Vault (vertrauliche Ordner bleiben zu) und antwortet mit Karten, Tabellen, Zeitleisten oder Checklisten. Den passenden Skill aus deinem Vault wählt es selbst; mit „/name“ am Anfang bestimmst du ihn. In den Vault kommt nur, was du danach übernimmst.</p>';
   const form = why ? `<p class="problem">${esc(why)}</p>` : askForm(ctx, { placeholder: 'z. B. Was habe ich in den letzten Wochen über Energie und Schlaf notiert, und was hilft nachweislich?', focus: true });
   const threads = chat.list();
   const items = threads
@@ -69,7 +56,7 @@ function listPage(chat, ctx) {
       return `<li><a href="/fragen?id=${esc(t.id)}">${esc(t.title)}</a> <span class="meta">${esc(when(t.updated_at, ctx.tz))} · ${n} ${n === 1 ? 'Frage' : 'Fragen'}${state}</span></li>`;
     })
     .join('');
-  return `<section class="fragen-start">${intro}${form}</section>${threads.length ? `<section><h2>Gespräche</h2><ul class="results fragen-liste">${items}</ul></section>` : ''}${skillList(chat.skills())}`;
+  return `<section class="fragen-start">${intro}${form}</section>${threads.length ? `<section><h2>Gespräche</h2><ul class="results fragen-liste">${items}</ul></section>` : ''}`;
 }
 
 /** HTML einer Antwort (auch für `/fragen/stand`). */
@@ -113,7 +100,7 @@ function threadPage(chat, t, ctx, deps) {
     .map((turn, n) => (turn.role === 'du' ? `<div class="fragen-frage"><p>${esc(turn.text).replace(/\n/g, '<br>')}</p>${tag(turn.skill)}${turn.web ? '<span class="meta">mit Internet</span>' : ''}</div>` : answerHtml(t, n, ctx, { ...deps, progress })))
     .join('');
   const busy = t.turns.some((x) => BUSY.includes(x.status));
-  const more = busy || chat.missing() ? '' : askForm(ctx, { id: t.id, long: Boolean(t.turns.findLast((x) => x.role === 'du')?.skill), placeholder: 'Nachfragen, vertiefen, „halt das als Notiz fest“, „schlag vor, wie ich die Projektnotiz ergänze“ …', label: 'Nachfragen' });
+  const more = busy || chat.missing() ? '' : askForm(ctx, { id: t.id, placeholder: 'Nachfragen, vertiefen, „halt das als Notiz fest“, „schlag vor, wie ich die Projektnotiz ergänze“ …', label: 'Nachfragen' });
   const crystallize = !busy && !chat.missing() && chat.canCrystallize(t)
     ? `<form method="post" action="/aktion/fragen/frage" class="inline">${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: t.id, skill: CRYSTALLIZE })}<button type="submit" class="btn" title="Erkenntnisse aus diesem Gespräch fürs Mycel vorschlagen">Kristallisieren</button></form>`
     : '';
@@ -132,7 +119,7 @@ function threadJson(t, chat, visible) {
     canCrystallize: chat.canCrystallize(t),
     turns: t.turns.map((x, n) =>
       x.role === 'du'
-        ? { role: 'du', text: x.text, web: x.web, skill: x.skill ?? null }
+        ? { role: 'du', text: x.text, web: x.web, skill: named(x.skill) }
         : {
             role: 'claude',
             status: x.status,
@@ -169,11 +156,9 @@ export function fragenRoutes({ chat, index, visible }) {
       async '/fragen'(ctx) {
         const id = ctx.url.searchParams.get('id');
         const t = id ? chat.get(id) : null;
-        const wanted = ctx.url.searchParams.get('skill');
-        const skill = !id && wanted ? chat.skills().find((s) => s.name === wanted) : null;
         if (id && !t) return { redirect: '/fragen' };
-        const body = t ? threadPage(chat, t, ctx, deps()) : skill ? skillPage(chat, skill, ctx) : listPage(chat, ctx);
-        return { html: readingPage(ctx, { key: 'fragen', area: 'suche', title: t?.title ?? skill?.title ?? 'Fragen an den Vault', body, scripts: [assets.fragen] }) };
+        const body = t ? threadPage(chat, t, ctx, deps()) : listPage(chat, ctx);
+        return { html: readingPage(ctx, { key: 'fragen', area: 'suche', title: t?.title ?? 'Fragen an den Vault', body, scripts: [assets.fragen] }) };
       },
       async '/fragen/stand'(ctx) {
         const t = chat.get(ctx.url.searchParams.get('id'));
@@ -188,7 +173,7 @@ export function fragenRoutes({ chat, index, visible }) {
           const t = chat.get(id);
           return t ? jsonReply(200, { ok: true, thread: threadJson(t, chat, visible) }) : jsonReply(404, { ok: false, error: 'not_found' });
         }
-        return jsonReply(200, { ok: true, missing: chat.missing(), skills: chat.skills().map(({ name, title, subtitle, main, limits }) => ({ name, title, subtitle, main, limits })), threads: chat.list().map((t) => ({ id: t.id, title: t.title, updatedAt: t.updated_at, busy: t.turns.some((x) => BUSY.includes(x.status)), skill: t.turns[0]?.skill ?? null })) });
+        return jsonReply(200, { ok: true, missing: chat.missing(), threads: chat.list().map((t) => ({ id: t.id, title: t.title, updatedAt: t.updated_at, busy: t.turns.some((x) => BUSY.includes(x.status)), skill: named(t.turns[0]?.skill) })) });
       },
     },
     actions: {

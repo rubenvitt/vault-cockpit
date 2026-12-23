@@ -37,3 +37,10 @@ test('Worklog: HTML ausklappbar, maskiert, Zeit in der Zeitzone, leer ohne Eintr
   assert.equal(worklogHtml([]), '');
   assert.equal(worklogHtml(undefined), '');
 });
+
+test('Worklog: ein gelesener Skill ist eine eigene Zeile mit seinem Namen', () => {
+  const log = [];
+  logTool(log, 'mcp__vault__vault_read', { path: 'wiki/Moos.md' });
+  logTool(log, 'mcp__vault__vault_read', { path: '_System/claude-skills/idee/SKILL.md' });
+  assert.deepEqual(log.map((e) => e.text), ['Liest „Moos“', 'Nimmt den Skill „idee“']);
+});
