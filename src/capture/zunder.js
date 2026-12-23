@@ -63,6 +63,18 @@ export function createZunderClient({ url, token, fetch = globalThis.fetch, timeo
       return out?.task ?? null;
     },
 
+    /**
+     * Fokus der Woche (`set_week_focus`, VCP-166): Zunder zeigt ihn in „Heute“. Ein Fokus je
+     * Zunder, jeder Aufruf überschreibt; `text: null` löscht. `url` (optional) verlinkt die
+     * Woche in der Laterne. Liefert den gespeicherten Stand oder null.
+     */
+    async setWeekFocus({ week, text, url = null }) {
+      const args = { week, text: text ?? null };
+      if (url) args.url = url;
+      const out = await callTool('set_week_focus', args);
+      return out?.week_focus ?? null;
+    },
+
     /** Logbuch „Erledigt“ (`done_log`), neuester Tag zuerst. */
     async doneLog(from, to) {
       const out = await callTool('done_log', { from, to });

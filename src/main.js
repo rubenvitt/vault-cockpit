@@ -68,6 +68,7 @@ import { createCockpitActions } from './cockpit/actions.js';
 import { createWeekPlanner } from './cockpit/plan.js';
 import { createNoteDesk } from './cockpit/notes.js';
 import { createFlameNote } from './cockpit/flammen-notiz.js';
+import { createWeekFocusPush } from './cockpit/week-focus.js';
 import { createFlameBlocks } from './cockpit/flammen-bloecke.js';
 import { createOllamaEmbedder } from './semantic/embedder.js';
 import { createSemanticIndex } from './semantic/index.js';
@@ -379,6 +380,12 @@ cockpitSettings.onChange(() => {
   if (on && !flameNoteOn) flameNote.round();
   flameNoteOn = on;
 });
+// Fokus der Woche (Feuer-Ziel der Feuer-Notiz) nach Zunder, das ihn am Mac in „Heute“ zeigt
+// (VCP-166): beim Start, nach Index-Änderungen, alle 10 Minuten und zum Wochenwechsel, nur bei
+// Änderung. Ohne Zunder-Zugang ruht es; Fehler warnen einmal und stören sonst nichts.
+const weekFocus = createWeekFocusPush({ index, settings: cockpitSettings, zunder, publicUrl: PUBLIC_URL, policy: POLICY });
+weekFocus.start();
+cockpitSettings.onChange(() => void weekFocus.round());
 // Zustand der Hintergrunddienste: Seite /zustand, Hinweis in der Kopfzeile und
 // `degraded` in /health. Dieselben Quellen wie vault_stats.
 const health = createHealth({
