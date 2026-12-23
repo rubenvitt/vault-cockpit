@@ -22,7 +22,7 @@ final class CockpitSession {
     let ingest: IngestStore
     /// „Weiter“: wo jeder Text steht und was als Nächstes geht.
     let weiter: WeiterStore
-    /// „Fragen“: Skills und Gespräche; ein einzelnes Gespräch hat seinen eigenen Store.
+    /// „Fragen“: Gespräche; ein einzelnes Gespräch hat seinen eigenen Store.
     let ask: AskStore
     /// Einstellungen mit API-Tokens, Kurzbefehlen und Sicherung; Zustand der Dienste.
     let settings: SettingsStore

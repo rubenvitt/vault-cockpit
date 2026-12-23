@@ -192,7 +192,7 @@ test('Fragen: Eingaben, Fehler, erneut fragen, nicht doppelt fragen, Neustart', 
   withDir(async (dir) => {
     const { chat } = setup(dir, { answers: [new Error('Usage limit reached'), { title: 'T', blocks: [] }] });
     assert.throws(() => chat.ask({ question: '   ' }), /Frage eingeben/);
-    assert.throws(() => chat.ask({ question: 'x'.repeat(4001) }), /höchstens 4000/);
+    assert.throws(() => chat.ask({ question: 'x'.repeat(60_001) }), /höchstens 60000/);
     assert.throws(() => chat.ask({ id: '00000000-0000-0000-0000-000000000000', question: 'x' }), (e) => e.status === 404);
     const r = chat.ask({ question: 'Eins' });
     assert.throws(() => chat.ask({ id: r.thread.id, question: 'Zwei' }), /noch eine Frage/);
@@ -372,25 +372,26 @@ function skillVault(dir) {
   };
   put('wiki-query', '---\ntype: skill\n---\n\n# Nachschlagen — Antworten mit Beleg\n\nREGEL-NACHSCHLAGEN');
   put('wiki-crystallize', '# Kristallisieren — Arbeit wird Wissen\n\nREGEL-KRISTALL');
-  put('post', '# Post\n\nLies die Mails mit fastmail.\n\n```bash\nls\n```');
+  put('post', '---\ndescription: Räumt die Mails auf\n---\n\n# Post\n\nLies die Mails mit fastmail.\n\n```bash\nls\n```');
+  put('wiki', '---\ndescription: Verteiler\n---\n\n# Mycel — Verteiler\n\nREGEL-VERTEILER');
   put('_shared');
   return createSkills({ vaultPath: dir });
 }
 
-test('Skills: Katalog aus dem Vault mit Titel, Untertitel und Grenzen; kein Weg hinaus', () =>
+test('Skills: Katalog aus dem Vault mit Titel und Beschreibung; kein Weg hinaus', () =>
   withDir((dir) => {
     const skills = skillVault(dir);
-    assert.deepEqual(skills.list().map((s) => [s.name, s.title, s.subtitle, s.main]), [
-      ['wiki-crystallize', 'Kristallisieren', 'Arbeit wird Wissen', true],
-      ['wiki-query', 'Nachschlagen', 'Antworten mit Beleg', true],
-      ['post', 'Post', null, false],
+    assert.deepEqual(skills.list().map((s) => [s.name, s.title, s.description]), [
+      ['wiki-crystallize', 'Kristallisieren', ''],
+      ['wiki', 'Mycel', 'Verteiler'],
+      ['wiki-query', 'Nachschlagen', ''],
+      ['post', 'Post', 'Räumt die Mails auf'],
     ]);
-    assert.equal(skills.get('post').limits, 'Hier nicht dabei: Mail, Programme auf dem Mac');
     for (const bad of ['../wiki-query', 'wiki-query/..', '_shared', '', null, 'fehlt']) assert.equal(skills.get(bad), null);
     assert.deepEqual(createSkills({ vaultPath: join(dir, 'nichts') }).list(), []);
   }));
 
-test('Skills: Fragen nimmt wiki-query, ein gewählter Skill bekommt das ganze Gespräch und bleibt bei Nachfragen', () =>
+test('Skills: Fragen nimmt den Verteiler, ein gewählter Skill bekommt das ganze Gespräch und bleibt bei Nachfragen', () =>
   withDir(async (dir) => {
     const skills = skillVault(join(dir, 'vault'));
     const proposal = (name) => ({ type: 'proposal', action: 'create', folder: 'wiki', name, text: `# ${name}`, why: 'neu' });
@@ -402,15 +403,17 @@ test('Skills: Fragen nimmt wiki-query, ein gewählter Skill bekommt das ganze Ge
     const first = chat.ask({ question: 'Frage 1' });
     await first.done;
     const id = first.thread.id;
-    assert.match(calls.writes[0].system, /REGEL-NACHSCHLAGEN/);
+    assert.match(calls.writes[0].system, /REGEL-VERTEILER[\s\S]*- post: Räumt die Mails auf\n/);
+    assert.doesNotMatch(calls.writes[0].system, /^- wiki:/m, 'der Verteiler nennt sich nicht selbst');
+    assert.equal(calls.inboxTool, false);
     for (let i = 2; i <= 8; i += 1) await chat.ask({ id, question: `Frage ${i}` }).done;
-    assert.doesNotMatch(calls.writes[7].input, /Frage 1\n/, 'normale Nachfrage: nur das Ende');
+    assert.match(calls.writes[7].input, /Frage 1\n/);
     assert.equal(chat.canCrystallize(chat.get(id)), true);
 
     await chat.ask({ id, question: '', skill: 'wiki-crystallize' }).done;
     assert.match(calls.writes[8].system, /REGEL-KRISTALL/);
     assert.equal(calls.inboxTool, false, 'ein gewählter Skill schreibt nur über Vorschläge');
-    assert.doesNotMatch(calls.writes[8].system, /REGEL-NACHSCHLAGEN/);
+    assert.doesNotMatch(calls.writes[8].system, /REGEL-VERTEILER|- post:/);
     assert.match(calls.writes[8].input, /Frage 1\n[\s\S]*Kristallisiere dieses Gespräch\.$/);
     assert.equal(chat.canCrystallize(chat.get(id)), false);
 
@@ -421,6 +424,28 @@ test('Skills: Fragen nimmt wiki-query, ein gewählter Skill bekommt das ganze Ge
 
     assert.throws(() => chat.ask({ question: 'x', skill: 'fehlt' }), (e) => e.status === 404);
     assert.throws(() => chat.ask({ question: '' }), /Frage eingeben/);
+  }));
+
+test('Skills: „/name“ am Anfang nimmt den Skill direkt; ohne Verteiler geht es mit wiki-query weiter', () =>
+  withDir(async (dir) => {
+    const skills = skillVault(join(dir, 'vault'));
+    const { chat, calls } = setup(join(dir, 'fragen'), { options: { skills } });
+    const a = chat.ask({ question: '/Post nur von heute\nbitte' });
+    await a.done;
+    assert.deepEqual([a.thread.turns[0].skill.name, a.thread.turns[0].text], ['post', 'nur von heute\nbitte']);
+    const b = chat.ask({ question: '/post' });
+    await b.done;
+    assert.equal(b.thread.turns[0].text, 'Post starten.');
+    assert.throws(() => chat.ask({ question: '/fehlt x' }), /„fehlt“ gibt es im Vault nicht/);
+    const c = chat.ask({ question: '/etc/hosts erklären' });
+    await c.done;
+    assert.equal(c.thread.turns[0].skill.name, 'wiki', 'ein Pfad ist kein Skill');
+
+    rmSync(join(dir, 'vault/_System/claude-skills/wiki'), { recursive: true });
+    const d = chat.ask({ question: 'x' });
+    await d.done;
+    assert.equal(d.thread.turns[0].skill, null);
+    assert.match(calls.writes.at(-1).system, /REGEL-NACHSCHLAGEN/);
   }));
 
 test('Skills: mehrere Vorschläge zusammen übernehmen, ein Fehler hält die übrigen nicht auf; Listen im Frontmatter', () =>
@@ -440,9 +465,8 @@ test('Skills: mehrere Vorschläge zusammen übernehmen, ein Fehler hält die üb
     const routes = readingRoutes({ store: createReadingStore({ path: ':memory:' }), fragen: { chat, index: { resolveLink: () => null }, visible }, logger: quiet });
     const c = (path) => ({ url: new URL(`https://vault.test${path}`), user: 'ruben', tz: 'Europe/Berlin', write: { csrf: 'c', back: path }, flash: null, nav: routes.nav });
     const start = (await routes.pages['/fragen'](c('/fragen'))).html;
-    assert.match(start, /<a href="\/fragen\?skill=wiki-crystallize">Kristallisieren<\/a>/);
-    assert.match(start, /Weitere Skills \(1\)/);
-    assert.match((await routes.pages['/fragen'](c('/fragen?skill=post'))).html, /name="skill" value="post"[\s\S]*Hier nicht dabei: Mail|Hier nicht dabei: Mail[\s\S]*name="skill" value="post"/);
+    assert.doesNotMatch(start, /<h2>Skills|Post/);
+    assert.equal(start.match(/<textarea/g).length, 1);
 
     const { id } = await routes.actions['/aktion/fragen/frage'](new URLSearchParams({ frage: '', skill: 'wiki-crystallize' }), {});
     await new Promise((res) => setTimeout(res, 20));
@@ -463,7 +487,9 @@ test('Skills: mehrere Vorschläge zusammen übernehmen, ein Fehler hält die üb
     assert.equal((await routes.actions['/aktion/fragen/uebernehmen'](new URLSearchParams({ id, turn: '1', bloecke: '1,3' }), {})).message, '1 von 2 übernommen');
     await assert.rejects(routes.actions['/aktion/fragen/uebernehmen'](new URLSearchParams({ id, turn: '1', bloecke: '3' }), {}), /Kein offener Vorschlag/);
     const list = JSON.parse((await routes.pages['/api/fragen'](c('/api/fragen'))).body);
-    assert.deepEqual(Object.keys(list.skills[0]).sort(), ['limits', 'main', 'name', 'subtitle', 'title']);
+    assert.equal(list.skills, undefined);
+    const plain = await routes.actions['/aktion/fragen/frage'](new URLSearchParams({ frage: 'x' }), {});
+    assert.equal(JSON.parse((await routes.pages['/api/fragen'](c(`/api/fragen?id=${plain.id}`))).body).thread.turns[0].skill, null, 'der Verteiler wird nicht genannt');
   }));
 
 test('Skills: Vorschläge ändern keine Skills; mit Internet keine Zunder-Werkzeuge', () =>
@@ -489,5 +515,5 @@ test('Skills: Vorschläge ändern keine Skills; mit Internet keine Zunder-Werkze
     assert.deepEqual(calls.edits, []);
     await chat.ask({ id: r.thread.id, question: 'y', web: true }).done;
     await chat.ask({ question: 'ohne Skill' }).done;
-    assert.deepEqual(opened, ['zunder', null, null]);
+    assert.deepEqual(opened, ['zunder', null, 'zunder']);
   }));

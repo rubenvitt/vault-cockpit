@@ -101,9 +101,8 @@ make test      # Unit-Tests auf dem neuesten verfügbaren iPhone-Simulator (die 
   erzeugt aus src/lesen/weiter.js.
 - **Fragen** (`Cockpit/Native/Fragen/AskScreen.swift`, `AskThreadScreen.swift`, `AskBlocks.swift`;
   Stores `AskStore`, `AskThreadStore` in `CockpitShared`, `GET /api/fragen`, `GET /api/fragen?id=…`):
-  oben das Eingabefeld mit „Auch im Internet“, darunter die Skills aus dem Vault (`main` direkt, der
-  Rest unter „Weitere Skills“ mit Suche) und die Gespräche. Ein Skill öffnet ein Blatt mit
-  optionalem Material. Ohne `skills` (älterer Server) bleibt nur das Fragen. Solange Claude
+  ein Eingabefeld mit „Auch im Internet“, darunter die Gespräche. Den Skill wählt der Server,
+  „/name“ am Anfang nimmt einen direkt; eine Liste der Skills gibt es nicht. Solange Claude
   antwortet, lädt das Gespräch alle 2,5 s neu und zeigt die letzte Zeile des Worklogs und die
   gelesenen Notizen. Vorschläge einer Antwort stehen gesammelt mit Haken darunter; geschrieben wird
   erst mit „N übernehmen“. „Kristallisieren“ startet den Skill mit dem Gespräch als Material.

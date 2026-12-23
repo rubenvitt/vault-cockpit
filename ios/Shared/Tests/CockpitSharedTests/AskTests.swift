@@ -5,7 +5,7 @@ import FoundationNetworking
 import XCTest
 @testable import CockpitShared
 
-/// „Fragen“: Skills, Gespräch, Bausteine und Vorschläge. Die Fixtures sind erfunden.
+/// „Fragen“: Gespräch, Bausteine und Vorschläge. Die Fixtures sind erfunden.
 final class AskTests: XCTestCase {
     private let offline: FakeTransport.Handler = { _ in throw URLError(.notConnectedToInternet) }
 
@@ -34,16 +34,10 @@ final class AskTests: XCTestCase {
 
     // MARK: Dekodieren
 
-    func testOverviewAndOlderServer() throws {
+    func testOverview() throws {
         let model = try decode(AskOverview.self, "fragen")
-        XCTAssertEqual(model.skills.filter { $0.main == true }.map(\.name), ["wiki-query", "wiki-crystallize"])
-        XCTAssertEqual(model.skills.last?.limits, "Braucht hier nicht Vorhandenes: Mail, Kalender")
-        XCTAssertEqual(model.skills.filter { $0.matches("packliste") }.map(\.name), ["reiseplan"])
         XCTAssertEqual(model.threads.last?.skill?.title, "Kristallisieren")
-
-        let old = try decode(AskOverview.self, "fragen-alt")
-        XCTAssertEqual(old.skills, [])
-        XCTAssertEqual(old.threads.map(\.title), ["Moos im Garten"])
+        XCTAssertNil(model.threads.first?.skill)
     }
 
     func testAnswerKeepsTheIndexOfEveryBlock() throws {
@@ -166,7 +160,7 @@ final class AskTests: XCTestCase {
         transport.respond(offline)
         let store = AskStore(context: context)
         await store.load()
-        XCTAssertEqual(store.model?.skills.count, 3)
+        XCTAssertEqual(store.model?.threads.count, 2)
         XCTAssertTrue(store.state.isStale && store.state.isOffline)
         let thread = AskThreadStore(context: context, id: "g1")
         await thread.load()

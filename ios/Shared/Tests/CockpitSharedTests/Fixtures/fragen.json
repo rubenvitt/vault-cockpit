@@ -1,11 +1,6 @@
 {
   "ok": true,
   "missing": null,
-  "skills": [
-    { "name": "wiki-query", "title": "Wiki befragen", "subtitle": "Antworten aus dem Wiki", "main": true, "limits": null },
-    { "name": "wiki-crystallize", "title": "Kristallisieren", "subtitle": "Arbeit wird Wissen", "main": true, "limits": null },
-    { "name": "reiseplan", "title": "Reiseplan", "subtitle": "Etappen und Packliste", "main": false, "limits": "Braucht hier nicht Vorhandenes: Mail, Kalender" }
-  ],
   "threads": [
     { "id": "g1", "title": "Moos im Garten", "updatedAt": "2026-12-20T09:30:00.000Z", "busy": false, "skill": null },
     { "id": "g2", "title": "Kompost anlegen", "updatedAt": "2026-12-19T18:00:00.000Z", "busy": true, "skill": { "name": "wiki-crystallize", "title": "Kristallisieren" } }

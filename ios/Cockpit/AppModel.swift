@@ -7,7 +7,7 @@ import WebKit
 import WidgetKit
 
 /// Reiter nach dem Login: Heute ist das Blatt mit den Bögen für Tag und Woche, Lesen alles vom
-/// Eingang bis zum Ingest (`LesenSection`), Fragen die Skills und Gespräche mit dem Vault.
+/// Eingang bis zum Ingest (`LesenSection`), Fragen die Gespräche mit dem Vault.
 enum AppTab: Hashable {
     case today, reading, ask
 }
@@ -16,8 +16,6 @@ enum AppTab: Hashable {
 enum AskDestination: Hashable {
     /// Gespräch mit seiner ID.
     case thread(String)
-    /// „Weitere Skills“.
-    case skills
 }
 
 /// Ziele im Stapel des Reiters „Heute“.

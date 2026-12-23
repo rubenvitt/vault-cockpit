@@ -1181,22 +1181,19 @@ zeigen darf.
 
 - **Skills**: Claude arbeitet nach den Skills aus dem Vault
   (`_System/claude-skills/<name>/SKILL.md`, `src/fragen/skills.js`), bei jedem Lauf
-  frisch gelesen. Eine normale Frage nimmt `wiki-query`; die übrigen stehen auf
-  `/fragen` zur Wahl. **Kristallisieren** (`wiki-crystallize`) nimmt das ganze
+  frisch gelesen. Es gibt nur ein Eingabefeld: Der Verteiler `wiki` bekommt die
+  Beschreibungen aller Skills und wählt den passenden; `/name` am Anfang nimmt einen
+  direkt. Fehlt `wiki` im Vault, gilt `wiki-query`. **Kristallisieren** (`wiki-crystallize`) nimmt das ganze
   Gespräch als Material. Was ein Skill schreiben will, kommt als Vorschlag mit Haken
   und wird zusammen übernommen; eine neue Fassung ersetzt die offenen Vorschläge
-  der alten. Zunder liest ein gewählter Skill nur. Was es hier nicht gibt (Mail, Kalender,
-  Shell, Programme), nennt die Auswahl, und Claude lässt diese Schritte aus.
-- **Nachfragen**: Jede Frage bekommt die letzten sechs Fragen und Antworten des
-  Gesprächs mit. Unter der letzten Antwort stehen Claudes Vorschläge für die
+  der alten. Zunder liest ein Skill nur, und nicht zusammen mit dem Internet. Was es hier
+  nicht gibt (Mail, Kalender, Shell, Programme), lässt Claude aus und sagt es.
+- **Nachfragen**: Jede Frage bekommt das bisherige Gespräch mit. Unter der letzten Antwort stehen Claudes Vorschläge für die
   nächste Frage als Knöpfe. Gespräche liegen als `<id>.json` unter `FRAGEN_DIR`
   (Standard `/data/fragen`); es läuft immer eine Frage zugleich.
-- **Schreiben, gemischt**: Bittest du Claude, etwas festzuhalten, legt es mit
-  dem Werkzeug `vault_inbox_note` selbst eine neue Notiz in der Inbox an (wie die
-  Schnelleingabe; ein Text mit `!` oder `>` am Anfang wird dabei nicht zur Aufgabe
-  oder zum Artikel). Bestehende Notizen ändert Claude nie selbst: Anhängen (auch
-  unter einer Überschrift), Ersetzen, Frontmatter setzen und neue Notizen außerhalb
-  der Inbox kommen als Vorschlag mit Vorschau, geschrieben wird erst mit
+- **Schreiben**: Claude schreibt nie selbst (nur ohne Verteiler `wiki` darf es neue
+  Notizen in die Inbox legen). Anhängen (auch unter einer Überschrift), Ersetzen,
+  Frontmatter setzen und neue Notizen kommen als Vorschlag mit Vorschau, geschrieben wird erst mit
   **Übernehmen**, über den Vault-Editor (vertrauliche Ordner und Readwise gesperrt,
   Ändern während Obsidian Sync schreibt, bricht ab).
 - **Weiterverwenden**: **Als Notiz speichern** legt Frage, Antwort (als Markdown)

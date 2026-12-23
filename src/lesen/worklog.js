@@ -51,6 +51,7 @@ const TOOLS = {
 const LEAD = {
   suche: 'Sucht im Vault nach',
   lesen: 'Liest',
+  skill: 'Nimmt den Skill',
   links: 'Folgt den Verknüpfungen von',
   aehnlich: 'Sucht Ähnliches zu',
   ordner: 'Schaut in',
@@ -86,7 +87,9 @@ export function logStep(log, text, at = new Date()) {
 export function logTool(log, name, input = {}, at = new Date()) {
   if (!Array.isArray(log)) return null;
   const bare = String(name ?? '').replace(/^mcp__.+?__/, '');
-  const [kind, itemOf] = TOOLS[bare] ?? ['sonst', () => clip(bare)];
+  // Welchen Skill Claude sich nimmt, soll nicht zwischen den Notizen untergehen.
+  const skill = bare === 'vault_read' && /([^/]+)\/SKILL(?:\.md)?$/i.exec(input?.path ?? '')?.[1];
+  const [kind, itemOf] = skill ? ['skill', () => `„${clip(skill)}“`] : TOOLS[bare] ?? ['sonst', () => clip(bare)];
   const item = itemOf(input ?? {});
   const last = log.at(-1);
   if (last && last.kind === kind && kind !== 'schritt') {

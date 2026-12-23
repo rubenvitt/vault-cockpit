@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Start von „Fragen“, einer je Anmeldung: Skills, Gespräche und das Stellen einer Frage. Fragen
+/// Start von „Fragen“, einer je Anmeldung: Gespräche und das Stellen einer Frage. Fragen
 /// werden ohne Netz nicht gepuffert; der getippte Text bleibt in der Oberfläche stehen.
 @MainActor
 @Observable
