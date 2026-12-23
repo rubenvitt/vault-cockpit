@@ -326,10 +326,9 @@ diesem Gerät geplant wurde (`UsageDays`). Die Zahlen bleiben auf dem Gerät. Da
 
 ## Widget und Aufnahmeknopf
 
-> Noch nicht in der ausgelieferten App: Das automatische Anlegen der App-ID scheitert mit dem API-Key
-> („Authentication failed“). Einmalig im
+> Die App-ID legt der API-Key nicht selbst an („Authentication failed“). Für ein neues Team einmalig im
 > Developer-Portal unter „Identifiers“ `dev.rubeen.cockpit.widgets` anlegen, „App Groups“ einschalten und
-> `group.dev.rubeen.cockpit` zuordnen. Dann in `project.yml` die Abhängigkeit `Widgets` wieder einschalten.
+> `group.dev.rubeen.cockpit` zuordnen.
 
 `Widgets/` (`dev.rubeen.cockpit.widgets`, nur iPhone und iPad) zeigt Wochenziel, erste Aufgabe und
 nächsten Termin auf Start- und Sperrbildschirm, ohne Netz den letzten Stand mit Uhrzeit. „Sprechen“

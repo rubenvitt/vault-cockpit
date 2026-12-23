@@ -42,9 +42,7 @@ targets:
       - package: Shared
         product: CockpitShared
       - target: ShareExtension
-      # shortcut: Das Widget ist noch nicht eingebettet, weil seine App-ID bei Apple fehlt (README, „Widget
-      # und Aufnahmeknopf“). Danach die zwei Zeilen wieder einschalten.
-      # - target: Widgets
+      - target: Widgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rubeen.cockpit
