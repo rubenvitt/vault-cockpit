@@ -15,6 +15,7 @@ import { createStateStore } from '../src/capture/state.js';
 import { fillTracker, weekTargets } from '../src/sheet/week.js';
 import { evaluateRequest } from '../src/sheet/prompts.js';
 import { written } from '../src/sheet/apply.js';
+import { findFeuer } from '../src/cockpit/feuer.js';
 import { createEditor } from '../src/vault/edit.js';
 import { buildIndex, openIndex } from '../src/vault/index.js';
 import { compilePolicy } from '../src/vault/policy.js';
@@ -587,7 +588,7 @@ test('week plan: note, steps and flames; the day shows goal and flame, resend an
   assert.equal((await s.sheets.today(DAY)).weekly.plan.ok, true);
   const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
   assert.equal(sheet.id, '2026-02-09-weekPlan');
-  assert.deepEqual(sheet.blocks.map((b) => b.id), ['g', 'z', 's', 'f1', 'f3', 'firstMove']);
+  assert.deepEqual(sheet.blocks.map((b) => b.id), ['g', 'z', 's', 'f1', 'f3', 'firstMove', 'also', 'later']);
   assert.deepEqual(sheet.blocks[1].options.map((o) => o.text), ['Ziel 1: Werkstatt einrichten', 'Ziel 2: Chor', 'Keinem direkt']);
   assert.match(sheet.blocks[3].question, /^Di 10\.02\.: /);
   await assert.rejects(send(s, sheet, { s: WEEK_ANSWERS.s }), /worum es diese Woche geht/);
@@ -660,6 +661,38 @@ test('week plan: die Rückfrage nach der Planung zielt auf Konflikte und Überf�
   assert.doesNotMatch(evaluateRequest({ ...sheet, kind: 'plan' }, { recent: [], answers: [] }).system, /Überfüllung/);
   const asked = evaluateRequest({ ...sheet, evaluation: { question: { text: 'Mittwoch ist voll?', answer: 'So lassen' } } }, { recent: [], answers: [] });
   assert.match(asked.system, /`question` weglassen/);
+});
+
+test('week plan: Außerdem und Bewusst später landen als eigene Abschnitte in der Feuer-Notiz', async () => {
+  const notes = Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, kind: 'text', use: 'note', question: `Frage ${i}?`, reason: '' }));
+  const plan = { situation: '', blocks: [
+    ...WEEK_PLAN.blocks,
+    { id: 'a', kind: 'checks', use: 'also', question: 'Was steht außerdem an?', reason: '', options: [{ id: 'a1', text: 'Steuer <b>abgeben</b>' }, { id: 'a2', text: 'Geburtstag Oma' }], suggestion: ['a1'] },
+    ...notes,
+  ] };
+  const s = setup({ notes: WEEK, now: MONDAY, claude: [plan, EVALUATION] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
+  // Freie Fragen weichen, Pflichtbausteine bleiben.
+  assert.deepEqual(sheet.blocks.filter((b) => b.use !== 'note').map((b) => b.use), ['goal', 'alignment', 'steps', 'flame', 'flame', 'also', 'firstMove', 'later']);
+  assert.ok(sheet.blocks.length <= 11);
+  await send(s, sheet, {
+    g: WEEK_ANSWERS.g,
+    a: { confirmed: true, value: { options: ['a1'] } },
+    later: { confirmed: true, value: { text: 'Keller ausräumen\n- ## Chor-Noten sortieren\n\n' } },
+  });
+  await s.sheets.idle();
+  const note = s.note(FEUER);
+  assert.match(note, /## Erster Zug\n\n## Außerdem\n\n- Steuer ‹b›abgeben‹\/b›\n\n## Bewusst später\n\n- Keller ausräumen\n- ## Chor-Noten sortieren\n\n## Tägliche Schritte\n/);
+  assert.match(note, /## Feuer-Ziel\n\nDas Regal steht\.\n/);
+  const feuer = findFeuer(s.index, { monday: '2026-02-09' });
+  assert.deepEqual([feuer.goal, feuer.also, feuer.later], ['Das Regal steht.', '- Steuer ‹b›abgeben‹/b›', '- Keller ausräumen\n- ## Chor-Noten sortieren']);
+});
+
+test('findFeuer: alte Feuer-Notizen ohne Außerdem und Bewusst später gehen weiter', async () => {
+  const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n## Feuer-Ziel\n\nDas Regal steht.\n\n## Erster Zug\n\nHolz.\n\n## Tägliche Schritte\n';
+  const s = setup({ notes: { ...WEEK, [FEUER]: feuer }, now: MONDAY });
+  const found = findFeuer(s.index, { monday: '2026-02-09' });
+  assert.deepEqual([found.goal, found.firstMove, found.also, found.later], ['Das Regal steht.', 'Holz.', null, null]);
 });
 
 test('week plan: a failed step holds the note back until the retry', async () => {

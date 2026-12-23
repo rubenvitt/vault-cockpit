@@ -53,7 +53,7 @@ test('createFeuer: legt die Notiz nach dem Muster der letzten an, danach bearbei
   assert.equal(r.title, 'Feuer W3 - 2026-Q4');
   const text = read(r.path);
   assert.match(text, /^---\ntype: 1-wochen-feuer\nfeuersturm: "\[\[Feuersturm 2026-Q4\]\]"\nwoche: W3\nzeitraum: "12\.10\.2026 – 18\.10\.2026"\nstatus: aktiv\n/);
-  assert.match(text, /## Feuer-Ziel\n\nCockpit fertig bauen\n\n## Erster Zug\n\nMenü zuerst\n\n## Tägliche Schritte/);
+  assert.match(text, /## Feuer-Ziel\n\nCockpit fertig bauen\n\n## Erster Zug\n\nMenü zuerst\n\n## Außerdem\n\n## Bewusst später\n\n## Tägliche Schritte/);
   assert.match(text, /\| Mo 12\.10\. \| – \| 🔲 \|[^]*\| So 18\.10\. \| – \| 🔲 \|/);
   assert.match(text, /## Flammen[^]*## Notizen[^]*## Daily Notes/);
 
@@ -68,7 +68,7 @@ test('createFeuer: Wochen weiterzählen, ohne Ersten Zug, Grenzen', () => {
   // Zwei Wochen nach W2 → W4, Erster Zug bleibt leer.
   const r = desk.createFeuer('2026-W43', 'Ziel');
   assert.equal(r.path, '20-bereiche/Phönix/feuer/Feuer W4 - 2026-Q4.md');
-  assert.match(read(r.path), /## Erster Zug\n\n## Tägliche Schritte/);
+  assert.match(read(r.path), /## Erster Zug\n\n## Außerdem\n\n## Bewusst später\n\n## Tägliche Schritte/);
   assert.throws(() => desk.createFeuer('2026-W42', ' '), /Feuer-Ziel darf nicht leer/);
   assert.throws(() => desk.createFeuer('KW42', 'x'), /keine Kalenderwoche/);
   // Nach W12 ist der Feuersturm vorbei.

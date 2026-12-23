@@ -34,6 +34,15 @@ export function sectionParagraph(content, name) {
   return para.length ? para.join(' ') : null;
 }
 
+/** Ganzer Abschnitt `## <name>` bis zur nächsten Überschrift dieser oder höherer Ebene; leer oder fehlend: null. */
+export function sectionBody(content, name) {
+  const lines = String(content ?? '').split(/\r?\n/);
+  const start = lines.findIndex((l) => l.trim().toLowerCase() === `## ${name}`.toLowerCase());
+  if (start === -1) return null;
+  const end = lines.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l));
+  return lines.slice(start + 1, end === -1 ? undefined : end).join('\n').replace(/<!--[\s\S]*?-->/g, '').trim() || null;
+}
+
 /**
  * Die Feuer-Notiz der Woche: die, deren `zeitraum` am Montag beginnt. Für die
  * laufende Woche zählt ersatzweise die Notiz mit `status: aktiv`.
@@ -54,6 +63,9 @@ export function findFeuer(index, week, { current = false } = {}) {
     alignment: typeof fm.alignment === 'string' ? fm.alignment : null,
     goal: sectionParagraph(full?.content, 'Feuer-Ziel'),
     firstMove: sectionParagraph(full?.content, 'Erster Zug'),
+    // Erst seit 2027; ältere Notizen haben diese Abschnitte nicht.
+    also: sectionBody(full?.content, 'Außerdem'),
+    later: sectionBody(full?.content, 'Bewusst später'),
   };
 }
 
@@ -124,13 +136,14 @@ function placeAfterLast(index, week) {
 /**
  * Neue Feuer-Notiz für eine Woche: Name, Ordner und Wochennummer aus dem laufenden Feuersturm,
  * ohne einen solchen nach der letzten Feuer-Notiz weitergezählt („Feuer W3 - 2026-Q4“ → „Feuer
- * W4 - 2026-Q4“). Struktur wie in der Feuer-Planung. `steps` (`{date, text, id}`) und `flames`
+ * W4 - 2026-Q4“). Struktur wie in der Feuer-Planung, dazu „Außerdem“ und „Bewusst später“ (`also`, `later`: fertige
+ * Listen). `steps` (`{date, text, id}`) und `flames`
  * (`{date, from, to, text, id}`) sind schon eingetragene Aufgaben; ohne sie bleiben die Tabellen leer.
  *
  * Wirft mit deutscher Meldung, wenn es kein Muster gibt oder der Feuersturm
  * mit dieser Woche vorbei wäre (dann gehört ein neuer Feuersturm geplant).
  */
-export function planFeuer(index, week, { goal, firstMove = '', alignment = '', steps = [], flames = [], notes = '' }) {
+export function planFeuer(index, week, { goal, firstMove = '', alignment = '', also = '', later = '', steps = [], flames = [], notes = '' }) {
   const storm = findFeuersturm(index, week.monday);
   const place = storm ? { folder: storm.feuerFolder, fileName: `Feuer W${storm.number} - ${storm.label}.md`, number: storm.number, feuersturm: `[[${storm.title}]]` } : placeAfterLast(index, week);
   const { folder, fileName, number, feuersturm } = place;
@@ -168,6 +181,12 @@ export function planFeuer(index, week, { goal, firstMove = '', alignment = '', s
     '## Erster Zug',
     '',
     ...(oneParagraph(firstMove) ? [oneParagraph(firstMove), ''] : []),
+    '## Außerdem',
+    '',
+    ...(also.trim() ? [also.trim(), ''] : []),
+    '## Bewusst später',
+    '',
+    ...(later.trim() ? [later.trim(), ''] : []),
     '## Tägliche Schritte',
     '',
     '| Tag | Schritt | Status |',

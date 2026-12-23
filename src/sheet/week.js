@@ -154,6 +154,17 @@ export function weekEntries(sheet, add) {
   add('tracker', 'Woche in der Feuersturm-Notiz');
 }
 
+/**
+ * Antwort als Liste für die Notiz: Angehakte Kandidaten (von Claude, darum entschärft) oder eigene
+ * Zeilen; als Listenpunkt wird keine davon zur Überschrift.
+ */
+function listOf(sheet, use) {
+  const [a] = answered(sheet, use);
+  if (!a) return '';
+  const lines = a.value.options ? a.block.options.filter((o) => a.value.options.includes(o.id)).map((o) => plain(o.text)) : a.value.text.split('\n').map((l) => line(l).replace(/^(?:[-*+]|\d+[.)])\s+/, ''));
+  return lines.filter(Boolean).map((l) => `- ${l}`).join('\n');
+}
+
 /** Angaben für `planFeuer` aus Antworten und schon angelegten Aufgaben. */
 export function feuerInput(sheet) {
   const ids = sheet.entries.filter((e) => e.kind === 'step' && e.state === 'applied');
@@ -161,7 +172,7 @@ export function feuerInput(sheet) {
   const flames = answered(sheet, 'flame').filter((f) => !f.value.none).map(({ block, value }) => ({ date: block.date, from: value.from, to: value.to, text: plain(block.options.find((o) => o.id === value.task).text), id: value.task })).sort((a, b) => a.date.localeCompare(b.date));
   // Eine Überschrift im eigenen Text darf die Notiz nicht zerteilen.
   const inline = (t) => t.replace(/\s*\n\s*/g, ' ').replace(/^#+\s*/, '');
-  return { goal: inline(textOf(sheet, 'goal')), firstMove: inline(textOf(sheet, 'firstMove')), alignment: textOf(sheet, 'alignment'), steps, flames, notes: notesOf(sheet) };
+  return { goal: inline(textOf(sheet, 'goal')), firstMove: inline(textOf(sheet, 'firstMove')), alignment: textOf(sheet, 'alignment'), also: listOf(sheet, 'also'), later: listOf(sheet, 'later'), steps, flames, notes: notesOf(sheet) };
 }
 
 /** Ergebnis der Schritte: erreicht von geplant, als Zahl von 0 bis 100; ohne Angaben null. */

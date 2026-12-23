@@ -24,6 +24,8 @@ export const USES = {
     alignment: ['choice'],
     steps: ['checks'],
     flame: ['timeslot'],
+    also: ['text', 'checks'],
+    later: ['text', 'checks'],
     note: ['choice', 'checks', 'scale', 'text'],
   },
   weekReview: {
@@ -96,7 +98,7 @@ const ownFirst = (mode, use) => Boolean(OWN_FIRST[mode]?.includes(use));
 
 const UPWIND_QUESTION = 'Auf welchen Aufwind zahlt das ein?';
 
-const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 9, weekReview: 9, stormReview: 8, ashes: 8, cycleRetro: 10 };
+const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 11, weekReview: 9, stormReview: 8, ashes: 8, cycleRetro: 10 };
 const MAX_FLAMES = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -259,6 +261,8 @@ function required(mode, ctx) {
       text('goal', 'Fokus: Was ist am Ende der Woche anders?'),
       text('firstMove', 'Was ist der erste Zug?'),
       ...(ctx.goals.length ? [{ id: 'alignment', kind: 'choice', use: 'alignment', question: ctx.upwinds ? UPWIND_QUESTION : 'Auf welches Ziel zahlt das ein?', reason: '', options: ctx.goals, suggestion: [] }] : []),
+      text('also', 'Was steht außerdem an?'),
+      text('later', 'Was bleibt diese Woche bewusst liegen?'),
     ];
   }
   if (mode === 'weekReview') {
