@@ -978,41 +978,52 @@ test('inbox: an answer waits for the open sheet, unknown questions do not count'
 const OLD_STORM = '20-phoenix/feuerstürme/Feuersturm 2026-Q1.md';
 const CYCLE = '20-phoenix/zyklen/Zyklus 2026-H1.md';
 const RITUAL_NOTES = {
-  [OLD_STORM]: '---\ntype: feuersturm\nstatus: aktiv\nstart: "2025-11-17"\nende: "2026-02-08"\nzyklus: "[[Zyklus 2026-H1]]"\n---\n# Feuersturm\n\n## Ziele (max. 3)\n\n### Ziel 1: Regal\n\n### Ziel 2: Chor\n\n## 12-Wochen-Review\n',
+  [OLD_STORM]: '---\ntype: feuersturm\nstatus: aktiv\nstart: "2025-11-17"\nende: "2026-02-08"\nzyklus: "[[Zyklus 2026-H1]]"\n---\n# Feuersturm\n\n## Richtung\n\nBis Ende Januar will ich eine Werkstatt haben, weil ich bauen will.\n\n## Woran man es sieht\n\nDas Regal steht.\n\n## Aufwinde\n\n- Holz besorgen\n- **Werkbank** aufbauen\n- Chor\n\n## 12-Wochen-Review\n',
   '20-phoenix/reviews/Feuer-Review W1 - 2026-Q1.md': '---\ntype: feuer-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\nwoche: W1\nscore: 60\n---\n## Was lief gut?\n\nHolz gekauft\n',
   '20-phoenix/reviews/Feuer-Review W12 - 2026-Q1.md': '---\ntype: feuer-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\nwoche: W12\nscore: 80\n---\n',
   [CYCLE]: '---\ntype: phönix-zyklus\nstatus: aktiv\nende: "2026-02-15"\nära: "[[Ära 1]]"\n---\n# Zyklus\n\n## Zyklus-Ziele\n\n### Werkstatt\n\n## Phasen\n\n| Phase | Start | Ende | Status |\n|---|---|---|---|\n| Sturm 1 | 17.11.2025 | 08.02.2026 | 🔥 läuft |\n| Asche 1 | 09.02.2026 | 15.02.2026 | – |\n\n## Reviews & Bilanzen\n\n- alt\n- [[Zyklus-Retro Zyklus 2026-H1]] — *wird am Ende erstellt*\n',
-  '20-phoenix/Ära 1.md': '---\ntype: ära\n---\n# Ära\nVision: Ruhe.\n\n## Zyklen\n\n| # | Zyklus | Status | Link |\n|---|---|---|---|\n| 1 | 2026-H1 | 🔥 Aktiv | [[Zyklus 2026-H1]] |\n',
+  '20-phoenix/Ära 1.md': '---\ntype: phönix-ära\n---\n# Ära\nVision: Ruhe.\n\n## Flüge\n\n| # | Flug | Kurs | Status | Link |\n|---|---|---|---|---|\n| 1 | 2026 | | 🔥 Aktiv | [[Zyklus 2026-H1]] |\n| 2 | 2027 | | 🔲 Geplant | |\n',
 };
 const said = (text) => ({ confirmed: true, value: { text } });
+const STORM_REVIEW = '20-phoenix/reviews/Feuersturm-Review Feuersturm 2026-Q1.md';
 
-test('rituals: storm review, then ashes, then cycle retro, each written, linked and reversible', async () => {
+test('rituals: storm review asks for the direction without a score, then ashes, then the Ära-Blick; each written, linked and reversible', async () => {
   const s = setup({ notes: RITUAL_NOTES, claude: [
-    { situation: 'Zwölf Wochen.', blocks: [{ id: 'r', kind: 'compare', use: 'results', question: 'Ziele?', reason: '', options: [{ id: 'g1', text: 'x', hint: '3 von 4 Brettern' }], suggestion: ['g1:reached'] }, { id: 'v', kind: 'choice', use: 'verdict', question: 'Insgesamt?', reason: '', suggestion: ['erfolgreich'] }] },
+    { situation: 'Zwölf Wochen.', blocks: [
+      { id: 'w', kind: 'text', use: 'led', question: 'Wohin hat dich die Werkstatt geführt?', reason: '' },
+      { id: 'a', kind: 'checks', use: 'updrafts', question: 'Was hat getragen?', reason: '', options: [{ id: 'x', text: 'Erfunden' }], suggestion: ['u1', 'x'] },
+      { id: 'v', kind: 'choice', use: 'verdict', question: 'Insgesamt?', reason: '', suggestion: ['erfolgreich'] },
+      { id: 'r', kind: 'compare', use: 'results', question: 'Ziele?', reason: '', suggestion: ['g1:reached'] },
+    ] },
     EVALUATION,
   ] });
   const kinds = async () => (await s.sheets.today()).rituals.map((r) => r.kind);
   assert.deepEqual(await kinds(), ['stormReview']);
-  await assert.rejects(s.sheets.create({ date: DAY, kind: 'cycleRetro' }), /steht gerade nicht an/);
+  await assert.rejects(s.sheets.create({ date: DAY, kind: 'eraReview' }), /steht gerade nicht an/);
+  await assert.rejects(s.sheets.create({ date: DAY, kind: 'cycleRetro' }), /gibt es nicht/);
 
   const review = await s.sheets.create({ date: DAY, kind: 'stormReview' });
   assert.equal(review.id, '2026-02-08-stormReview');
+  assert.deepEqual(review.blocks.map((b) => b.use), ['led', 'updrafts', 'different', 'learned', 'course', 'next'], 'kein Urteil, keine Ziele');
   const byUse = Object.fromEntries(review.blocks.map((b) => [b.use, b]));
-  assert.deepEqual(byUse.results.options.map((o) => [o.text, o.hint]), [['Ziel 1: Regal', '3 von 4 Brettern'], ['Ziel 2: Chor', '']]);
-  assert.deepEqual(byUse.verdict.suggestion, ['erfolgreich']);
+  assert.deepEqual(byUse.updrafts.options.map((o) => o.text), ['Holz besorgen', 'Werkbank aufbauen', 'Chor']);
+  assert.deepEqual(byUse.updrafts.suggestion, ['u1']);
   const input = JSON.parse(s.asked[0].input);
-  assert.deepEqual([input.average, input.trend, input.missingWeeks.length], [70, 'steigend', 10]);
-  await send(s, review, { [byUse.results.id]: { confirmed: true, value: { items: { g1: 'reached' } } }, [byUse.good.id]: said('Feste Zeiten\n## Kein Titel'), [byUse.verdict.id]: { confirmed: true, value: { option: 'erfolgreich' } } });
+  assert.equal(input.direction, 'Bis Ende Januar will ich eine Werkstatt haben, weil ich bauen will.');
+  assert.equal(input.missingWeeks.length, 10);
+  assert.equal('average' in input || 'trend' in input || 'course' in input && Array.isArray(input.course), false, 'kein Score');
+  assert.doesNotMatch(s.asked[0].system, /verdict|results \(compare/);
+  await send(s, review, { w: said('In die Werkstatt\n## Kein Titel'), a: { confirmed: true, value: { options: ['u2'] } }, [byUse.next.id]: said('Möbel') });
   await s.sheets.idle();
-  const path = '20-phoenix/reviews/Feuersturm-Review Feuersturm 2026-Q1.md';
-  assert.match(s.note(path), /ø_execution_score: 70\nbilanz: erfolgreich/);
-  assert.match(s.note(path), /\| Ziel 1: Regal \| 3 von 4 Brettern \| 🟢 Erreicht \|/);
-  assert.match(s.note(path), /\n\\## Kein Titel/);
-  assert.match(s.note(path), /## Fazit/);
+  const note = s.note(STORM_REVIEW);
+  assert.match(note, /## Richtung\n\nBis Ende Januar will ich eine Werkstatt haben/);
+  assert.match(note, /## Wohin die Richtung geführt hat\n\nIn die Werkstatt\n\\## Kein Titel/);
+  assert.match(note, /- \[ \] Holz besorgen\n- \[x\] Werkbank aufbauen/);
+  assert.match(note, /## Fazit/);
+  assert.doesNotMatch(note, /score|Score|bilanz|Ø/);
   assert.match(s.note(OLD_STORM), /status: abgeschlossen/);
   assert.match(s.note(OLD_STORM), /## 12-Wochen-Review\n+- \[\[Feuersturm-Review Feuersturm 2026-Q1\]\]/);
-
-  assert.deepEqual(JSON.parse(s.asked[1].input).top, [{ id: 'g1', title: 'Ziel 1: Regal' }, { id: 'g2', title: 'Ziel 2: Chor' }], 'kein erfundener Stand');
+  assert.doesNotMatch(s.asked[1].system, /`score` \(0–10\)/);
 
   // Abgeschickt bleibt es noch zum Nachlesen stehen; die Ruhewoche kommt dazu.
   assert.deepEqual(await kinds(), ['stormReview', 'ashes']);
@@ -1027,25 +1038,75 @@ test('rituals: storm review, then ashes, then cycle retro, each written, linked 
   assert.equal(s.asked.length, 3, 'keine Auswertung der Ruhewoche');
 
   s.clock.now = new Date('2026-02-16T08:00:00Z');
-  assert.deepEqual(await kinds(), ['cycleRetro']);
-  const retro = await s.sheets.create({ date: '2026-02-16', kind: 'cycleRetro' });
-  await send(s, retro, { achieved: said('Die Werkstatt steht'), correction: { confirmed: true, value: { option: 'nein' } } });
+  assert.deepEqual(await kinds(), ['eraReview']);
+  const era = await s.sheets.create({ date: '2026-02-16', kind: 'eraReview' });
+  assert.deepEqual(era.blocks.map((b) => [b.use, b.question]), [
+    ['real', 'Was ist wahr geworden oder näher gerückt?'], ['notMore', 'Was willst du nicht mehr, oder nicht mehr so?'],
+    ['reachable', 'Was ist unter heutigen Umständen erreichbar?'], ['course', 'Welchen Kurs nimmt der nächste Flug?'],
+  ]);
+  await send(s, era, { real: said('Die Werkstatt steht'), course: said('2027 geht es um Möbel, weil ich bauen will.') });
   await s.sheets.idle();
-  const done = s.sheets.get(retro.id);
+  const done = s.sheets.get(era.id);
   assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualLink', 'applied'], ['ritualTable', 'applied'], ['ritualClose', 'applied']]);
-  const file = '20-phoenix/zyklen/Zyklus-Retro Zyklus 2026-H1.md';
-  assert.match(s.note(file), /\[\[Feuersturm 2026-Q1\]\] · Ø 70\/100 · erfolgreich/);
-  assert.match(s.note(file), /Kurskorrektur nötig: \*\*nein\*\*/);
-  assert.match(s.note(CYCLE), /- alt\n- \[\[Zyklus-Retro Zyklus 2026-H1\]\]\n/);
-  assert.match(s.note(CYCLE), /\| 08\.02\.2026 \| ✅ abgeschlossen → \[\[Feuersturm 2026-Q1\]\] · \[\[Feuersturm-Review Feuersturm 2026-Q1\\\|Review\]\] Ø 70 · Erfolgreich \|/);
+  const file = '20-phoenix/flüge/Ära-Blick 2026.md';
+  assert.match(s.note(file), /type: ära-blick\n[\s\S]*jahr: 2026\nzyklus: "\[\[Zyklus 2026-H1\]\]"\nära: "\[\[Ära 1\]\]"/);
+  assert.match(s.note(file), /## Feuerstürme\n\n- \[\[Feuersturm 2026-Q1\]\]/);
+  assert.match(s.note(file), /## Welchen Kurs nimmt der nächste Flug\?\n\n2027 geht es um Möbel/);
+  assert.match(s.note(CYCLE), /- alt\n- \[\[Zyklus-Retro Zyklus 2026-H1\]\] — \*wird am Ende erstellt\*\n- \[\[Ära-Blick 2026\]\]/);
+  assert.match(s.note(CYCLE), /\| 08\.02\.2026 \| ✅ abgeschlossen → \[\[Feuersturm 2026-Q1\]\] · \[\[Feuersturm-Review Feuersturm 2026-Q1\\\|Rückblick\]\] \|/);
   assert.match(s.note(CYCLE), /\| 15\.02\.2026 \| 🌑 läuft → \[\[Aschezeit 2026-02\]\] \|/);
-  const era = '20-phoenix/Ära 1.md';
-  assert.match(s.note(era), /✅ Abgeschlossen \| \[\[Zyklus 2026-H1\]\] · \[\[Zyklus-Retro Zyklus 2026-H1\\\|Retro\]\] \|/);
-  for (const e of [...done.entries].reverse()) await s.sheets.undo(retro.id, e.id);
+  const eraNote = '20-phoenix/Ära 1.md';
+  assert.match(s.note(eraNote), /\| 2026 \| \| ✅ Abgeschlossen \| \[\[Zyklus 2026-H1\]\] · \[\[Ära-Blick 2026\\\|Ära-Blick\]\] \|/);
+  assert.match(s.note(CYCLE), /status: abgeschlossen/);
+  for (const e of [...done.entries].reverse()) await s.sheets.undo(era.id, e.id);
   assert.equal(s.hasNote(file), false);
-  assert.match(s.note(CYCLE), /wird am Ende erstellt/);
-  assert.match(s.note(era), /🔥 Aktiv \| \[\[Zyklus 2026-H1\]\] \|/);
+  assert.match(s.note(eraNote), /🔥 Aktiv \| \[\[Zyklus 2026-H1\]\] \|/);
   assert.match(s.note(CYCLE), /status: aktiv/);
+});
+
+test('rituals: an old storm with goals and scores still gets a review without score; a stored cycle retro breaks nothing', async () => {
+  const old = '---\ntype: feuersturm\nstatus: aktiv\nstart: "2025-11-17"\nende: "2026-02-08"\nzyklus: "[[Zyklus 2026-H1]]"\n---\n# Feuersturm\n\n## Ziele (max. 3)\n\n### Ziel 1: Regal\n\n**Lag-Metrik**: 4 Bretter\n\n## Wochen-Tracker (Lead-Metriken)\n\n| Woche | Score |\n|---|---|\n| W1 | 60/100 |\n\n## 12-Wochen-Review\n';
+  const s = setup({ notes: { ...RITUAL_NOTES, [OLD_STORM]: old }, claude: [] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'stormReview' });
+  assert.equal(sheet.blocks.some((b) => b.kind === 'compare' || b.use === 'updrafts'), false);
+  await send(s, sheet, { led: said('Regal steht halb') });
+  await s.sheets.idle();
+  assert.equal(s.sheets.get(sheet.id).entries.every((e) => e.state === 'applied'), true);
+  assert.doesNotMatch(s.note(STORM_REVIEW), /score|Ø|## Richtung/);
+
+  // Eine Zyklus-Retro von vor 2027, mitten im Eintragen liegen geblieben.
+  const retro = { ...structuredClone(s.store.get(sheet.id)), id: '2026-02-15-cycleRetro', kind: 'cycleRetro', date: '2026-02-15', state: 'working', submittedAt: null, sendId: null, entries: [{ id: 'ritualNote-1', kind: 'ritualNote', title: 'Retro-Notiz des Zyklus', state: 'pending', error: null }] };
+  s.store.save(retro);
+  const again = s.make();
+  again.resume();
+  await again.idle();
+  assert.equal(again.get(retro.id).kind, 'cycleRetro');
+  await assert.rejects(again.submit({ id: retro.id, revision: retro.revision, answers: {}, sendId: 'send-0002' }), /gibt es nicht mehr/);
+  s.clock.now = new Date('2026-02-16T08:00:00Z');
+  assert.deepEqual((await again.today()).rituals.map((r) => r.kind), ['ashes', 'eraReview']);
+});
+
+test('rituals: the Ära-Blick also follows a flight; an old cycle retro counts as done', async () => {
+  const flight = '20-phoenix/flüge/Flug 2026.md';
+  const s = setup({ notes: {
+    '20-phoenix/Ära 1.md': RITUAL_NOTES['20-phoenix/Ära 1.md'].replace('[[Zyklus 2026-H1]]', '[[Flug 2026]]'),
+    [flight]: '---\ntype: flug\nstatus: aktiv\nstart: "2026-01-01"\nende: "2026-02-08"\nära: "[[Ära 1]]"\n---\n# Flug 2026\n\n## Kurs\n\n2026 geht es um Ruhe.\n\n## Ära-Blick\n',
+    [CYCLE]: RITUAL_NOTES[CYCLE].replace('ende: "2026-02-15"', 'ende: "2026-01-31"'),
+    '20-phoenix/zyklen/Zyklus-Retro Zyklus 2026-H1.md': '---\ntype: zyklus-retro\nzyklus: "[[Zyklus 2026-H1]]"\n---\n',
+  }, claude: [] });
+  const [era] = (await s.sheets.today()).rituals;
+  assert.deepEqual([era.kind, era.date, era.title, era.ok], ['eraReview', '2026-02-08', 'Flug 2026', true]);
+  const sheet = await s.sheets.create({ date: DAY, kind: 'eraReview' });
+  await send(s, sheet, { notMore: said('Hetze') });
+  await s.sheets.idle();
+  const note = s.note('20-phoenix/flüge/Ära-Blick 2026.md');
+  assert.match(note, /flug: "\[\[Flug 2026\]\]"/);
+  assert.match(s.note(flight), /status: abgeschlossen/);
+  assert.match(s.note(flight), /## Ära-Blick\n+- \[\[Ära-Blick 2026\]\]/);
+  assert.match(s.note('20-phoenix/Ära 1.md'), /✅ Abgeschlossen \| \[\[Flug 2026\]\] · \[\[Ära-Blick 2026\\\|Ära-Blick\]\]/);
+
+  s.clock.now = new Date('2026-02-02T08:00:00Z');
+  await assert.rejects(s.make().create({ date: '2026-02-02', kind: 'eraReview' }), /schon eine Notiz/, 'die alte Retro zählt');
 });
 
 test('rituals: done elsewhere, the prepared sheet disappears; a broken one does not stop the day', async () => {
@@ -1071,7 +1132,7 @@ test('rituals: prepared on their own, and kept out of the history of the day', a
   assert.deepEqual(s.store.recent(DAY, 5, { week: true }), []);
 });
 
-test('rituals: late answers use the day of sending and fresh scores; undoing the note undoes what builds on it', async () => {
+test('rituals: late answers use the day of sending and fresh facts; undoing the note undoes what builds on it', async () => {
   const s = setup({ notes: RITUAL_NOTES, claude: [] });
   const sheet = await s.sheets.create({ date: DAY, kind: 'stormReview' });
   s.clock.now = new Date('2026-02-12T08:00:00Z');
@@ -1082,7 +1143,7 @@ test('rituals: late answers use the day of sending and fresh scores; undoing the
   await s.sheets.idle();
   const path = '20-phoenix/reviews/Feuersturm-Review Feuersturm 2026-Q1.md';
   assert.match(s.note(path), /date: 2026-02-12/);
-  assert.match(s.note(path), /ø_execution_score: 80/);
+  assert.match(s.note(path), /\[\[Feuer-Review W2 - 2026-Q1\]\]/);
   await s.sheets.undo(sheet.id, s.sheets.get(sheet.id).entries.find((e) => e.kind === 'ritualNote').id);
   assert.equal(s.hasNote(path), false);
   assert.match(s.note(OLD_STORM), /status: aktiv/);
@@ -1101,7 +1162,7 @@ test('rituals: an empty rest week still gets its note; failures stay visible; re
   saved.entries.at(-1).state = 'failed';
   s.store.save(saved);
   s.clock.now = new Date('2026-02-20T08:00:00Z');
-  assert.deepEqual((await s.sheets.today()).rituals.map((r) => r.kind), ['ashes', 'cycleRetro']);
+  assert.deepEqual((await s.sheets.today()).rituals.map((r) => r.kind), ['ashes', 'eraReview']);
 
   s.store.save({ ...saved, state: 'working' });
   s.clock.now = new Date('2026-04-20T08:00:00Z');

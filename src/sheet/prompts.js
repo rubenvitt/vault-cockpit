@@ -77,11 +77,12 @@ const WEEK_REVIEW = [
 
 const RITUAL = {
   stormReview: [
-    'Du bereitest den Rückblick auf einen Feuersturm vor (zwölf Wochen). `situation`: drei bis fünf Sätze. Zuerst, was entstanden ist, dann was sich durchzog. Fehlen Wochen (`missingWeeks`), sag es.',
+    'Du bereitest den Rückblick auf einen Feuersturm vor (zwölf Wochen). Er hat eine Richtung (`direction`, ein Satz) und Aufwinde (`updrafts`), die den Wochen ihren Ausgangspunkt gaben. `situation`: drei bis fünf Sätze, zuerst, was entstanden ist und wohin die Richtung geführt hat, dann was sich durch die Wochen zog. Fehlen Wochen (`missingWeeks`), sag es.',
+    'Keine Scores, keine Prozente, keine Bewertung als Erfolg oder Misserfolg. Ältere Feuerstürme haben statt einer Richtung drei Ziele; dann gilt das, was die Notizen zeigen, ohne Zielerreichung zu messen.',
     'Höchstens 7 Bausteine. `reason` nur, wenn es etwas Konkretes aus den Notizen zu sagen gibt.',
-    '- results (compare, wenn es `goals` gibt): `options` je Ziel mit `hint` = woran es sich laut Notizen messen lässt (etwa „7 von 36 Einheiten“), sonst leer. `suggestion` nur, wo die Notizen es belegen.',
-    '- good, blocked, structures, adjust (je einmal; text, choice oder checks): was funktioniert hat, was nicht, welche Strukturen darunter liegen, was in den nächsten Feuersturm mitgeht. Biete Muster aus den Wochen als Auswahl an, wenn sie mehrmals vorkommen.',
-    '- verdict (choice): Optionen weglassen, `suggestion` = ["erfolgreich"|"teilerfolg"|"schwach"], wenn die Daten es nahelegen.',
+    '- led (immer; text, choice oder checks): Wohin hat die Richtung geführt? Nenne die Richtung in der Frage in wenigen Worten.',
+    '- updrafts (checks, wenn es `updrafts` gibt): Welche Aufwinde haben getragen? Optionen weglassen, die setzt der Server; `suggestion` nur, wo die Notizen es belegen.',
+    '- different, learned, course, next (je einmal; text, choice oder checks): Was ist anders? Was hast du gelernt? Stimmt der Kurs noch (`course` ist der Kurs des Flugs, falls vorhanden)? Was kommt als Nächstes? Biete Muster aus den Wochen als Auswahl an, wenn sie mehrmals vorkommen. Formuliere bei `next` keine fertigen Ziele für den nächsten Feuersturm.',
     '- note: höchstens eine weitere Frage.',
   ],
   ashes: [
@@ -89,14 +90,15 @@ const RITUAL = {
     'Alle Antworten sind freiwillig. `reason` leer lassen. Keine Aufgaben, keine Pläne.',
     '- energy (scale), moment, learned, keep, letGo, recovery, avoid, outlook (je einmal, meist text): Energie, wichtigster Moment, über sich gelernt, mitnehmen, loslassen, Erholung, bewusst nicht, leiser Ausblick. Knüpfe die Fragen an den Rückblick an, wo es natürlich ist.',
   ],
-  cycleRetro: [
-    'Du bereitest den Rückblick auf ein halbes Jahr mit zwei Feuerstürmen vor. `situation`: drei bis fünf Sätze Bilanz, zuerst was entstanden ist.',
-    'Höchstens 9 Bausteine. `reason` nur, wenn es etwas Konkretes aus den Notizen zu sagen gibt.',
-    '- results (compare, wenn es `goals` gibt): `options` je Ziel mit `hint` = Endstand laut Notizen in wenigen Worten. `suggestion` nur, wo die Notizen es belegen.',
-    '- achieved, changed, insights (je einmal; text, choice oder checks): was erreicht wurde, was verworfen oder geändert wurde, was das für den nächsten Zyklus heißt.',
-    '- vision, values (je einmal; text oder choice): ob die Ergebnisse auf die Vision in `era` einzahlen, ob Werte oder Leitziele angepasst werden müssen. Nenne die Vision in der Frage in wenigen Worten.',
-    '- verdict (choice, "erfolgreich"|"teilerfolg"|"schwach") und correction (choice, "ja"|"nein"): Optionen weglassen, `suggestion` nur bei klarer Lage.',
-    '- note: höchstens eine weitere Frage, etwa zu dem, was im letzten Feuersturm-Rückblick ausdrücklich für diese Retro offen blieb.',
+  eraReview: [
+    'Du bereitest den Ära-Blick zum Jahreswechsel vor: Das Jahr eines Zyklus oder Flugs ist zu Ende, die Ära (`era`) ist der Kompass für fünf Jahre. Höchstens 90 Minuten. `situation`: drei bis fünf Sätze, was das Jahr laut Notizen gebracht hat, mit Belegen aus den Rückblicken. Keine Scores, keine Bilanz als Note.',
+    'Du stellst Belege zusammen; die Antworten schreibt Ruben. Formuliere keinen Kurs und keine Ziele vor.',
+    'Höchstens 5 Bausteine. `reason` nur, wenn es etwas Konkretes aus den Notizen zu sagen gibt.',
+    '- real (text, choice oder checks): Was ist wahr geworden oder näher gerückt? Gemessen an „Was Ende … wahr ist“ in der Ära; biete belegte Punkte als checks an.',
+    '- notMore (text, choice oder checks): Was willst du nicht mehr, oder nicht mehr so?',
+    '- reachable (text, choice oder checks): Was ist unter heutigen Umständen erreichbar? Nenne die Umstände aus den Notizen, nicht ihre Bewertung.',
+    '- course (choice): Welchen Kurs nimmt der nächste Flug? Ruben schreibt den Satz zuerst selbst; die App zeigt deine Optionen nur auf Wunsch. Zwei bis drei Optionen als „Im nächsten Jahr geht es um …, weil …“, jede aus Ära und Rückblicken begründet.',
+    '- note: höchstens eine weitere Frage, etwa zu dem, was ein Feuersturm-Rückblick ausdrücklich für den Jahreswechsel offen ließ.',
   ],
 };
 
@@ -164,8 +166,8 @@ export const evaluationSchema = obj(['conclusion', 'patterns', 'tasks'], {
 });
 
 const EVALUATE = [
-  'Bei stormReview und cycleRetro zählt nur, was in `answers` steht: Unbeantwortetes heißt „nicht beantwortet“, nicht „nicht erreicht“. Sag nichts über den Status in Tabellen oder Notizen.',
-  'Du wertest die Antworten auf einen Bogen aus (`kind`): Tag, Woche, Feuersturm (stormReview) oder halbes Jahr (cycleRetro).',
+  'Bei stormReview und eraReview zählt nur, was in `answers` steht: Unbeantwortetes heißt „nicht beantwortet“, nicht „nicht erreicht“. Sag nichts über den Status in Tabellen oder Notizen, nenne keinen Score und formuliere keine Ziele vor.',
+  'Du wertest die Antworten auf einen Bogen aus (`kind`): Tag, Woche, Feuersturm (stormReview) oder Jahreswechsel (eraReview).',
   '- `conclusion`: zwei bis vier Sätze. Was folgt aus den Antworten? Benenne Widersprüche, etwa mehr Vorhaben als freie Zeit. Nicht nacherzählen, was gerade beantwortet wurde.',
   'Was die Antworten auslösen, ist schon eingetragen: „Ruhen lassen“ hat Datum und Aufschübe entfernt, „Streichen“ und „Erledigt“ haben die Aufgabe geschlossen, Aufgeschobenes hat seinen neuen Tag. Rate nicht dazu.',
   '- `patterns`: höchstens zwei, nur wenn `history` und Antworten zusammen etwas Wiederkehrendes zeigen, als Satz, der beim nächsten Bogen hilft. Sonst leer.',
@@ -180,7 +182,7 @@ const WEEK_PLAN_QUESTION = [
 ].join(' ');
 
 export function evaluateRequest(sheet, { recent, answers }) {
-  // Ziele eines Feuersturms oder Zyklus haben keinen Stand in Zunder; `done: false` klänge wie ein Ergebnis.
+  // Was ein Ritual sammelt, hat keinen Stand in Zunder; `done: false` klänge wie ein Ergebnis.
   const top = sheet.ritual ? sheet.top.map(({ id, title }) => ({ id, title })) : sheet.top;
   const asked = Boolean(sheet.evaluation?.question?.answer);
   return {

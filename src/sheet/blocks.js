@@ -39,12 +39,12 @@ export const USES = {
     note: ['choice', 'checks', 'scale', 'text'],
   },
   stormReview: {
-    results: ['compare'],
-    good: ['text', 'choice', 'checks'],
-    blocked: ['text', 'choice', 'checks'],
-    structures: ['text', 'choice', 'checks'],
-    adjust: ['text', 'choice', 'checks'],
-    verdict: ['choice'],
+    led: ['text', 'choice', 'checks'],
+    updrafts: ['checks'],
+    different: ['text', 'choice', 'checks'],
+    learned: ['text', 'choice', 'checks'],
+    course: ['text', 'choice'],
+    next: ['text', 'choice', 'checks'],
     note: ['choice', 'checks', 'scale', 'text'],
   },
   ashes: {
@@ -57,15 +57,11 @@ export const USES = {
     avoid: ['text', 'choice', 'checks'],
     outlook: ['text', 'choice'],
   },
-  cycleRetro: {
-    results: ['compare'],
-    achieved: ['text', 'choice', 'checks'],
-    changed: ['text', 'choice', 'checks'],
-    insights: ['text', 'choice', 'checks'],
-    vision: ['text', 'choice'],
-    values: ['text', 'choice'],
-    verdict: ['choice'],
-    correction: ['choice'],
+  eraReview: {
+    real: ['text', 'choice', 'checks'],
+    notMore: ['text', 'choice', 'checks'],
+    reachable: ['text', 'choice', 'checks'],
+    course: ['choice', 'text'],
     note: ['choice', 'checks', 'scale', 'text'],
   },
 };
@@ -77,28 +73,26 @@ export const BUCKETS = {
   deferred: [{ id: 'keep', text: 'Behalten' }, { id: 'done', text: 'Erledigt' }, { id: 'rest', text: 'Ruhen lassen' }, { id: 'drop', text: 'Streichen' }],
 };
 export const RESULTS = [{ id: 'reached', text: 'Erreicht' }, { id: 'partly', text: 'Teilweise' }, { id: 'missed', text: 'Nicht' }];
-export const VERDICTS = [{ id: 'erfolgreich', text: 'Erfolgreich' }, { id: 'teilerfolg', text: 'Teilerfolg' }, { id: 'schwach', text: 'Schwach' }];
-const YES_NO = [{ id: 'nein', text: 'Nein' }, { id: 'ja', text: 'Ja' }];
 
 /** Fragen der großen Rituale, wenn Claude sie nicht selbst stellt; bis auf `results` alle freiwillig. */
 const RITUAL_QUESTIONS = {
-  stormReview: { good: 'Was hat funktioniert?', blocked: 'Was hat nicht funktioniert?', structures: 'Welche tieferliegenden Strukturen erkennst du?', adjust: 'Was nimmst du in den nächsten Feuersturm mit?', verdict: 'Wie war der Feuersturm insgesamt?' },
+  stormReview: { led: 'Wohin hat die Richtung geführt?', updrafts: 'Welche Aufwinde haben getragen?', different: 'Was ist anders?', learned: 'Was hast du gelernt?', course: 'Stimmt der Kurs noch?', next: 'Was kommt als Nächstes?' },
   ashes: { energy: 'Wie viel Energie hast du gerade?', moment: 'Was war der wichtigste Moment?', learned: 'Was hast du über dich gelernt?', keep: 'Was nimmst du mit?', letGo: 'Was lässt du los?', recovery: 'Was tut dir diese Woche gut?', avoid: 'Was lässt du diese Woche bewusst?', outlook: 'Was klingt schon leise an?' },
-  cycleRetro: { achieved: 'Was wurde erreicht?', changed: 'Was wurde verworfen oder geändert?', insights: 'Was heißt das für den nächsten Zyklus?', vision: 'Zahlen die Ergebnisse auf die Langzeitvision ein?', values: 'Müssen Werte oder Leitziele angepasst werden?', verdict: 'Wie war der Zyklus insgesamt?', correction: 'Ist eine Kurskorrektur nötig?' },
+  eraReview: { real: 'Was ist wahr geworden oder näher gerückt?', notMore: 'Was willst du nicht mehr, oder nicht mehr so?', reachable: 'Was ist unter heutigen Umständen erreichbar?', course: 'Welchen Kurs nimmt der nächste Flug?' },
 };
-const FIXED = { goalStatus: RESULTS, verdict: VERDICTS, correction: YES_NO };
+const FIXED = { goalStatus: RESULTS };
 
 /**
  * Eigener Satz zuerst: Bei diesen Zwecken zeigt die App ein leeres Feld und Claudes Vorschläge erst
  * auf Knopfdruck (`ownFirst`). Nichts ist vorgewählt, denn selbst geschriebene Ziele werden eher
  * angegangen als vorformulierte.
  */
-export const OWN_FIRST = { weekPlan: ['goal', 'firstMove'] };
+export const OWN_FIRST = { weekPlan: ['goal', 'firstMove'], eraReview: ['course'] };
 const ownFirst = (mode, use) => Boolean(OWN_FIRST[mode]?.includes(use));
 
 const UPWIND_QUESTION = 'Auf welchen Aufwind zahlt das ein?';
 
-const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 11, weekReview: 9, stormReview: 8, ashes: 8, cycleRetro: 10 };
+const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 11, weekReview: 9, stormReview: 8, ashes: 8, eraReview: 6 };
 const MAX_FLAMES = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -191,10 +185,10 @@ function cleanBlock(raw, mode, ctx) {
   }
   if (kind === 'compare') return ctx.top.length ? compareBlock(ctx.top, { ...raw, ...base }, Boolean(RITUAL_QUESTIONS[mode])) : null;
   // Zuordnung und Ziel-Ergebnis: Die Auswahl legt der Server fest, Claude schlägt nur vor.
-  const fixed = use === 'alignment' ? ctx.goals : FIXED[use] ?? null;
+  const fixed = use === 'alignment' ? ctx.goals : use === 'updrafts' ? ctx.updrafts ?? [] : FIXED[use] ?? null;
   // Aufwinde (ab 2027) fragen immer gleich, damit die Frage zum Feuersturm passt.
   if (use === 'alignment' && ctx.upwinds) base.question = UPWIND_QUESTION;
-  if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, 1) } : null;
+  if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, kind === 'choice' ? 1 : 6) } : null;
   if (kind === 'timeslot') {
     if (mode === 'plan' && ctx.hasFlame) return null;
     if (mode === 'weekPlan' && (!ctx.days.includes(raw.date) || (raw.date === ctx.today && raw.from < ctx.now))) return null;
@@ -278,8 +272,10 @@ function required(mode, ctx) {
   if (RITUAL_QUESTIONS[mode]) {
     return [
       ...(ctx.top.length ? [compareBlock(ctx.top, { question: 'Was ist aus den Zielen geworden?', reason: '' })] : []),
-      ...Object.entries(RITUAL_QUESTIONS[mode]).map(([use, question]) =>
-        use === 'energy' ? { id: use, kind: 'scale', use, question, reason: '', min: 1, max: 10 } : FIXED[use] ? { id: use, kind: 'choice', use, question, reason: '', options: FIXED[use], suggestion: [] } : text(use, question)),
+      ...Object.entries(RITUAL_QUESTIONS[mode]).flatMap(([use, question]) =>
+        use === 'energy' ? [{ id: use, kind: 'scale', use, question, reason: '', min: 1, max: 10 }]
+          : use === 'updrafts' ? (ctx.updrafts?.length ? [{ id: use, kind: 'checks', use, question, reason: '', options: ctx.updrafts, suggestion: [] }] : [])
+            : [text(use, question)]),
     ];
   }
   if (mode === 'free') return [text('note', 'Möchtest du etwas festhalten?')];

@@ -1062,9 +1062,13 @@ werden weiter gelesen. Mittwochs fragt der Morgenbogen „Stimmt der Fokus noch?
 (Tag in der Zeitzone der Einstellungen): „Ja, weiter“ ändert nichts, ein eigener Satz ersetzt den Abschnitt
 `## Feuer-Ziel` der Feuer-Notiz und lässt sich zurücknehmen.
 
-Auch Feuersturm-Rückblick, Aschezeit und Zyklus-Retro gehen diesen Weg (`src/sheet/ritual.js`). Sie erscheinen, wenn
-ein Feuersturm (`type: feuersturm`) oder Zyklus (`type: phönix-zyklus`) laut `ende` zu Ende geht und es noch keine Notiz
-dazu gibt. Der Server legt die Notiz an, verlinkt sie, trägt den Stand in die Tabelle des Zyklus oder der Ära ein und setzt den Feuersturm oder Zyklus auf `abgeschlossen`.
+Auch Feuersturm-Rückblick, Aschezeit und Ära-Blick gehen diesen Weg (`src/sheet/ritual.js`). Der Feuersturm-Rückblick
+erscheint, wenn ein Feuersturm (`type: feuersturm`) laut `ende` zu Ende geht; er fragt nach der Richtung (`## Richtung`)
+und den Aufwinden (`## Aufwinde`), ohne Score. Der Ära-Blick mit seinen vier Fragen erscheint nach dem Ende eines
+Zyklus (`type: phönix-zyklus`, der letzte endet am 27.12.2026) oder Flugs (`type: flug`) und legt `Ära-Blick JJJJ`
+(`type: ära-blick`) im Ordner `flüge/` neben der Ära an. Der Server legt die Notiz an, verlinkt sie, trägt den Stand
+in die Tabelle des Zyklus, Flugs oder der Ära ein und setzt Feuersturm, Zyklus oder Flug auf `abgeschlossen`. Ältere
+Feuerstürme mit drei Zielen bleiben lesbar; die Zyklus-Retro gibt es nicht mehr.
 Die Aschezeit wird nicht ausgewertet. Archivieren bleibt Handarbeit.
 
 Der Eingang (`src/sheet/inbox.js`) nimmt Gesprochenes und Getipptes aus der App an, sichert es und ordnet es danach

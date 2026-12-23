@@ -112,7 +112,9 @@ struct SheetScreen: View {
         case .weekReview: "Woche abschließen"
         case .stormReview: "Feuersturm abschließen"
         case .ashes: "Festhalten"
+        case .eraReview: "Jahr abschließen"
         case .cycleRetro: "Zyklus abschließen"
+        case .unknown: "Abschicken"
         }
     }
 
