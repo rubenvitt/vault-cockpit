@@ -476,7 +476,7 @@ test('Traum-Handler mit Wächter: vault_create nach wiki/sources und Journal-Les
   try {
     const snapshots = createSnapshots({ dir: dataDir, vaultPath: root });
     snapshots.begin('2026-12-18-0300');
-    const guarded = guardTraumEditor(createEditor({ vaultPath: root, index }), { index, vaultPath: root, runId: '2026-12-18-0300', snapshots });
+    const guarded = guardTraumEditor(createEditor({ vaultPath: root, index }), { index, vaultPath: root, runId: '2026-12-18-0300', today: '2026-12-18', snapshots });
     const handler = createVaultMcpHandler({
       index, capture: null, editor: guarded, journal: null, documents: null, policy: compilePolicy({}),
       verifyToken: (token) => principals.get(token), allowSensitive: false, allowCreate: true, denyPaths: ['_System/journal/'],

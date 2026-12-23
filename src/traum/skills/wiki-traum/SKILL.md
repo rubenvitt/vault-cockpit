@@ -37,8 +37,9 @@ Lies die genannten Nachbar-Seiten, dann entscheide:
   mehrere Einträge) **oder allein trägt** (ein eigenständiges Konzept, keine
   Session-Notiz). Sonst als `status: draft` anlegen. Neue Seiten nur unter
   `wiki/concepts`, `wiki/synthesis` oder `wiki/procedures`, mit vollständigem
-  Frontmatter: `type`, `title`, `summary`, `status` (`draft` oder `active`),
-  `confidence`, `tags`.
+  Frontmatter: `type`, `title`, `summary` (Einzeiler, höchstens 80 Zeichen),
+  `status` (`draft` oder `active`), `confidence`, `tags`. `created` und `updated`
+  setzt der Editor selbst auf den Tag des Laufs.
 - **verwerfen**: zu speziell, reines Session-Detail, schon vollständig im Wiki.
   Unter `verworfen` mit kurzer Begründung.
 

@@ -406,7 +406,7 @@ export function createTraum({
           },
         };
         guarded = guardTraumEditor(editor, {
-          index, vaultPath, runId, snapshots: recording, maxPages: cfg.maxPages ?? 30,
+          index, vaultPath, runId, today: day, snapshots: recording, maxPages: cfg.maxPages ?? 30,
           onWrite: (p) => {
             if (!marker.touched.includes(p)) marker.touched.push(p);
             writeJson(markerFile, marker);

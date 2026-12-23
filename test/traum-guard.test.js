@@ -20,7 +20,7 @@ const put = (p, text) => {
   writeFileSync(join(root, p), text);
 };
 const manifest = () => JSON.parse(readFileSync(join(dataDir, RUN, 'manifest.json'), 'utf8'));
-const guard = (opts = {}) => guardTraumEditor(editor, { index: idx, vaultPath: root, runId: RUN, snapshots, maxPages: 30, onWrite: (p) => writes.push(p), ...opts });
+const guard = (opts = {}) => guardTraumEditor(editor, { index: idx, vaultPath: root, runId: RUN, today: '2026-12-18', snapshots, maxPages: 30, onWrite: (p) => writes.push(p), ...opts });
 
 const PAGE = '---\ntype: concept\ntitle: Backpressure\nsummary: Widerstand\nstatus: active\nrelations:\n  - "uses [[loops]]"\nsources:\n  - "[[quelle-a]]"\n---\n\n# Backpressure\n\nAlter Text.\n\n## Quellen\n\n- [[quelle-a]]\n';
 const NEW_PAGE = '---\ntype: concept\ntitle: Neu\nsummary: Etwas Neues\nstatus: draft\nconfidence: low\ntags: [traum]\n---\n\n# Neu\n\nText.\n';
@@ -167,6 +167,41 @@ test('rejects create without required frontmatter', () => {
   assert.throws(() => g.create({ folder: 'wiki/concepts', name: '../sources/Neu', content: NEW_PAGE }));
   assert.ok(!existsSync(join(root, 'wiki/concepts/Neu.md')));
   assert.deepEqual(manifest().files, {});
+});
+
+test('create fills in missing created and updated with the run day (VCP-158)', () => {
+  const g = guard();
+  g.create({ folder: 'wiki/procedures', name: 'Ohne Datum', content: NEW_PAGE });
+  const text = read('wiki/procedures/Ohne Datum.md');
+  assert.equal(fm('wiki/procedures/Ohne Datum.md').created, '2026-12-18');
+  assert.equal(fm('wiki/procedures/Ohne Datum.md').updated, '2026-12-18');
+  assert.match(text, /^---\ntype: concept\n[\s\S]*tags: \[traum\]\ncreated: 2026-12-18\nupdated: 2026-12-18\n---\n\n# Neu\n\nText\.\n$/);
+});
+
+test('create keeps given dates and rejects malformed ones (VCP-158)', () => {
+  const g = guard();
+  g.create({ folder: 'wiki/concepts', name: 'Mit Datum', content: NEW_PAGE.replace('tags: [traum]\n', 'tags: [traum]\ncreated: 2026-12-01\n') });
+  assert.equal(fm('wiki/concepts/Mit Datum.md').created, '2026-12-01');
+  assert.equal(fm('wiki/concepts/Mit Datum.md').updated, '2026-12-18');
+  for (const bad of ['created: gestern', 'updated: 18.12.2026', 'created:']) {
+    const content = NEW_PAGE.replace('tags: [traum]\n', `tags: [traum]\n${bad}\n`);
+    assert.throws(() => g.create({ folder: 'wiki/concepts', name: 'Falsch', content }), /JJJJ-MM-TT/, bad);
+  }
+  assert.ok(!existsSync(join(root, 'wiki/concepts/Falsch.md')));
+});
+
+test('create rejects a summary over 80 characters (VCP-158)', () => {
+  const g = guard();
+  const long = 'ä'.repeat(81);
+  assert.throws(() => g.create({ folder: 'wiki/concepts', name: 'Lang', content: NEW_PAGE.replace('summary: Etwas Neues', `summary: ${long}`) }), /höchstens 80 Zeichen/);
+  assert.ok(!existsSync(join(root, 'wiki/concepts/Lang.md')));
+  assert.deepEqual(manifest().files, {});
+  const r = g.create({ folder: 'wiki/concepts', name: 'Genau', content: NEW_PAGE.replace('summary: Etwas Neues', `summary: ${'ä'.repeat(80)}`) });
+  assert.ok(r.changed);
+});
+
+test('guard needs the run day', () => {
+  assert.throws(() => guard({ today: undefined }), /today/);
 });
 
 test('rejects create over an existing page', () => {
