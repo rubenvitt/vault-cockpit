@@ -15,7 +15,7 @@ import { createStateStore } from '../src/capture/state.js';
 import { fillTracker, weekTargets } from '../src/sheet/week.js';
 import { evaluateRequest } from '../src/sheet/prompts.js';
 import { written } from '../src/sheet/apply.js';
-import { findFeuer } from '../src/cockpit/feuer.js';
+import { findFeuer, findFeuersturm } from '../src/cockpit/feuer.js';
 import { createEditor } from '../src/vault/edit.js';
 import { buildIndex, openIndex } from '../src/vault/index.js';
 import { compilePolicy } from '../src/vault/policy.js';
@@ -1038,7 +1038,7 @@ test('rituals: storm review asks for the direction without a score, then ashes, 
   assert.equal(s.asked.length, 3, 'keine Auswertung der Ruhewoche');
 
   s.clock.now = new Date('2026-02-16T08:00:00Z');
-  assert.deepEqual(await kinds(), ['eraReview']);
+  assert.deepEqual(await kinds(), ['eraReview', 'stormPlan']);
   const era = await s.sheets.create({ date: '2026-02-16', kind: 'eraReview' });
   assert.deepEqual(era.blocks.map((b) => [b.use, b.question]), [
     ['real', 'Was ist wahr geworden oder näher gerückt?'], ['notMore', 'Was willst du nicht mehr, oder nicht mehr so?'],
@@ -1083,10 +1083,10 @@ test('rituals: an old storm with goals and scores still gets a review without sc
   assert.equal(again.get(retro.id).kind, 'cycleRetro');
   await assert.rejects(again.submit({ id: retro.id, revision: retro.revision, answers: {}, sendId: 'send-0002' }), /gibt es nicht mehr/);
   s.clock.now = new Date('2026-02-16T08:00:00Z');
-  assert.deepEqual((await again.today()).rituals.map((r) => r.kind), ['ashes', 'eraReview']);
+  assert.deepEqual((await again.today()).rituals.map((r) => r.kind), ['ashes', 'eraReview', 'stormPlan']);
 });
 
-test('rituals: the Ära-Blick also follows a flight; an old cycle retro counts as done', async () => {
+test('rituals: the Ära-Blick also follows a flight', async () => {
   const flight = '20-phoenix/flüge/Flug 2026.md';
   const s = setup({ notes: {
     '20-phoenix/Ära 1.md': RITUAL_NOTES['20-phoenix/Ära 1.md'].replace('[[Zyklus 2026-H1]]', '[[Flug 2026]]'),
@@ -1104,9 +1104,14 @@ test('rituals: the Ära-Blick also follows a flight; an old cycle retro counts a
   assert.match(s.note(flight), /status: abgeschlossen/);
   assert.match(s.note(flight), /## Ära-Blick\n+- \[\[Ära-Blick 2026\]\]/);
   assert.match(s.note('20-phoenix/Ära 1.md'), /✅ Abgeschlossen \| \[\[Flug 2026\]\] · \[\[Ära-Blick 2026\\\|Ära-Blick\]\]/);
+});
 
-  s.clock.now = new Date('2026-02-02T08:00:00Z');
-  await assert.rejects(s.make().create({ date: '2026-02-02', kind: 'eraReview' }), /schon eine Notiz/, 'die alte Retro zählt');
+test('rituals: an old cycle retro counts as the Ära-Blick', async () => {
+  const s = setup({ notes: {
+    [CYCLE]: RITUAL_NOTES[CYCLE].replace('ende: "2026-02-15"', 'ende: "2026-02-05"'),
+    '20-phoenix/zyklen/Zyklus-Retro Zyklus 2026-H1.md': '---\ntype: zyklus-retro\nzyklus: "[[Zyklus 2026-H1]]"\n---\n',
+  }, claude: [] });
+  await assert.rejects(s.sheets.create({ date: DAY, kind: 'eraReview' }), /schon eine Notiz/);
 });
 
 test('rituals: done elsewhere, the prepared sheet disappears; a broken one does not stop the day', async () => {
@@ -1115,7 +1120,7 @@ test('rituals: done elsewhere, the prepared sheet disappears; a broken one does 
   const path = '20-phoenix/reviews/Feuersturm-Review Feuersturm 2026-Q1.md';
   writeFileSync(join(s.root, path), '---\ntype: feuersturm-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\n---\n');
   s.index.refresh(path);
-  assert.deepEqual((await s.sheets.today()).rituals.map((r) => r.kind), ['ashes']);
+  assert.deepEqual((await s.sheets.today()).rituals.map((r) => r.kind), ['ashes', 'stormPlan']);
   const { getNote } = s.index;
   s.index.getNote = (p) => { if (p === OLD_STORM || p === path) throw new Error('kaputt'); return getNote(p); };
   await s.sheets.tick();
@@ -1162,7 +1167,7 @@ test('rituals: an empty rest week still gets its note; failures stay visible; re
   saved.entries.at(-1).state = 'failed';
   s.store.save(saved);
   s.clock.now = new Date('2026-02-20T08:00:00Z');
-  assert.deepEqual((await s.sheets.today()).rituals.map((r) => r.kind), ['ashes', 'eraReview']);
+  assert.deepEqual((await s.sheets.today()).rituals.map((r) => r.kind), ['ashes', 'eraReview', 'stormPlan']);
 
   s.store.save({ ...saved, state: 'working' });
   s.clock.now = new Date('2026-04-20T08:00:00Z');
@@ -1170,4 +1175,143 @@ test('rituals: an empty rest week still gets its note; failures stay visible; re
   again.resume();
   await again.idle();
   assert.equal(s.store.get(sheet.id).state, 'done');
+});
+
+// --- Planung von Feuersturm und Flug (Übergang 2026/27) ---
+
+const ERA = '20-phoenix/Ära 1.md';
+const FLIGHT_2027 = '20-phoenix/flüge/Flug 2027.md';
+const PLANNING = {
+  [ERA]: '---\ntype: phönix-ära\n---\n# Ära\n\n## Flüge\n\n| # | Flug | Kurs | Status | Link |\n|---|---|---|---|---|\n| 2 | 2026 | | 🔥 Aktiv | [[Zyklus 2026-H2]] |\n| 3 | 2027 | *offen* | 🔲 Geplant | |\n',
+  '20-phoenix/zyklen/Zyklus 2026-H2.md': '---\ntype: phönix-zyklus\nstatus: aktiv\nstart: "2026-06-29"\nende: "2026-12-27"\nära: "[[Ära 1]]"\n---\n# Zyklus\n\n## Reviews & Bilanzen\n',
+  '20-phoenix/_archiv/Zyklus 2026-H2/Feuersturm 2026-Q4/Feuersturm 2026-Q4.md': '---\ntype: feuersturm\nstatus: abgeschlossen\nstart: "2026-09-28"\nende: "2026-12-20"\nzyklus: "[[Zyklus 2026-H2]]"\n---\n# Feuersturm\n\n## Ziele (max. 3)\n\n### Ziel 1: Sichtbar\n',
+  '20-phoenix/_archiv/Zyklus 2026-H2/Feuersturm 2026-Q4/Feuersturm-Review Feuersturm 2026-Q4.md': '---\ntype: feuersturm-review\ndate: 2026-12-22\nfeuersturm: "[[Feuersturm 2026-Q4]]"\n---\n## Verbesserungen\n\nSport klein halten.\n',
+};
+const FLIGHT_NOTE = '---\ntype: flug\nstatus: aktiv\nstart: 2027-01-01\nende: 2027-12-31\nära: "[[Ära 1]]"\n---\n# Flug 2027\n\n## Kurs\n\n2027 geht es um Beratung, weil sie trägt.\n\n## Themen je Sturm\n\n| Sturm | Thema | Status |\n|-------|-------|--------|\n| 2027-Q1 | Beratung sichtbar | festgelegt |\n| 2027-Q2 | – | Vermutung |\n\n## Ära-Blick\n';
+const PRE_XMAS = new Date('2026-12-23T08:00:00Z');
+
+test('storm plan: own sentence first, the note in the format the week reads, the flight knows it; undo is exact', async () => {
+  const s = setup({ now: PRE_XMAS, notes: { ...PLANNING, [FLIGHT_2027]: FLIGHT_NOTE }, claude: [{
+    situation: 'Das Quartal beginnt nach den Feiertagen.',
+    blocks: [
+      { id: 'd', kind: 'choice', use: 'direction', question: 'Wohin?', reason: '', options: [{ id: 'a', text: 'Bis Ende März will ich einen Vortrag halten, weil er sichtbar macht.' }, { id: 'b', text: 'Etwas anderes' }], suggestion: ['a'] },
+      { id: 's', kind: 'choice', use: 'start', question: 'Ab wann?', reason: 'Bis 3.1. ist frei.', options: [{ id: 'x', text: 'erfunden' }], suggestion: ['2027-01-04'] },
+      { id: 't', kind: 'checks', use: 'travel', question: 'Reisen?', reason: '', options: [{ id: 't1', text: '11.–17.1.: Bruchsal' }, { id: 't2', text: '8.–14.3.: Köln' }], suggestion: ['t1', 't2'] },
+      { id: 'f', kind: 'choice', use: 'firstMove', question: 'Erster Zug?', reason: '', options: [{ id: 'm1', text: 'Michael fragen' }, { id: 'm2', text: 'CfP lesen' }], suggestion: ['m1'] },
+    ],
+  }] });
+  const rituals = (await s.sheets.today()).rituals;
+  const offer = rituals.find((r) => r.kind === 'stormPlan');
+  assert.deepEqual([offer.date, offer.title, offer.ok], ['2026-12-20', 'Feuersturm 2027-Q1', true]);
+  assert.equal(rituals.some((r) => r.kind === 'flightPlan'), false, 'die Flugplanung wartet auf den Ära-Blick');
+
+  const sheet = await s.sheets.create({ date: '2026-12-23', kind: 'stormPlan' });
+  assert.equal(sheet.free, true);
+  const byUse = Object.fromEntries(sheet.blocks.map((b) => [b.use, b]));
+  assert.deepEqual([byUse.direction.ownFirst, byUse.direction.suggestion], [true, []], 'nichts vorgewählt');
+  assert.deepEqual([byUse.firstMove.ownFirst, byUse.firstMove.suggestion], [true, []]);
+  assert.deepEqual(byUse.start.options.map((o) => o.id), ['2026-12-28', '2027-01-04', '2027-01-11']);
+  assert.deepEqual(byUse.start.suggestion, ['2027-01-04']);
+  assert.equal(byUse.updrafts.kind, 'text', 'Aufwinde schreibt Ruben selbst');
+  const input = JSON.parse(s.asked[0].input);
+  assert.equal(input.flight.course, '2027 geht es um Beratung, weil sie trägt.');
+  assert.match(input.lastReview, /Sport klein halten/);
+  assert.equal(input.events[0].title, 'Zahnarzt');
+  assert.match(s.asked[0].system, /Formuliere keine Ziele vor/);
+
+  await assert.rejects(send(s, sheet, { [byUse.start.id]: { confirmed: true, value: { option: '2027-01-04' } } }), /Richtung/);
+  await send(s, sheet, {
+    d: said('Bis Ende März will ich als Berater einen Vortrag halten, weil er mich sichtbar macht.'),
+    s: { confirmed: true, value: { option: '2027-01-04' } },
+    [byUse.updrafts.id]: said('- Vortrag gliedern\n* Probe mit Alisa\n3. Einreichen'),
+    t: { confirmed: true, value: { options: ['t1'] } },
+    [byUse.later.id]: said('Lifeline Hub'),
+    f: { confirmed: true, value: { option: 'm1' } },
+  }, 'send-0002');
+  await s.sheets.idle();
+  const done = s.sheets.get(sheet.id);
+  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualTable', 'applied']]);
+  assert.equal(s.asked.length, 1, 'keine Auswertung');
+  const path = '20-phoenix/feuerstürme/Feuersturm 2027-Q1.md';
+  const note = s.note(path);
+  assert.match(note, /^---\ntype: feuersturm\nstatus: aktiv\nzeitraum: "04\.01\.2027 – 28\.03\.2027"\nstart: 2027-01-04\nende: 2027-03-28\nflug: "\[\[Flug 2027\]\]"\nära: "\[\[Ära 1\]\]"\ntags:\n  - phönix-progression\n  - feuersturm\n---\n/);
+  assert.match(note, /## Richtung\n\nBis Ende März will ich als Berater einen Vortrag halten, weil er mich sichtbar macht\.\n\n## Woran man es sieht\n\n## Aufwinde\n\n- Vortrag gliedern\n- Probe mit Alisa\n- Einreichen\n\n## Reisewochen\n\n- 11\.–17\.1\.: Bruchsal\n\n## Außerdem\n\n## Bewusst später\n\n- Lifeline Hub\n\n## Erster Zug\n\nMichael fragen\n/);
+  assert.match(s.note(FLIGHT_2027), /\| 2027-Q1 \| Beratung sichtbar \| 🔥 geplant → \[\[Feuersturm 2027-Q1\]\] \|/);
+  const storm = findFeuersturm(s.index, '2027-01-04');
+  assert.deepEqual([storm.title, storm.number, storm.feuerFolder, storm.reviewFolder], ['Feuersturm 2027-Q1', 1, '20-phoenix/feuer', '20-phoenix/reviews']);
+  assert.equal(findFeuersturm(s.index, '2027-03-22').number, 12);
+
+  // Steht noch zum Nachlesen da, wird aber nicht noch einmal angeboten.
+  assert.deepEqual((await s.sheets.today()).rituals.filter((r) => r.kind === 'stormPlan').map((r) => r.ok), [false]);
+  for (const e of [...done.entries].reverse()) await s.sheets.undo(sheet.id, e.id);
+  assert.equal(s.hasNote(path), false);
+  assert.match(s.note(FLIGHT_2027), /\| 2027-Q1 \| Beratung sichtbar \| festgelegt \|/);
+});
+
+test('storm plan: not while a storm runs or before its review, and never on the day of the review', async () => {
+  const s = setup({ now: new Date('2026-12-15T08:00:00Z'), notes: { ...PLANNING, '20-phoenix/_archiv/Zyklus 2026-H2/Feuersturm 2026-Q4/Feuersturm-Review Feuersturm 2026-Q4.md': '' }, claude: [] });
+  const kinds = async () => (await s.make().today()).rituals.map((r) => r.kind);
+  assert.equal((await kinds()).includes('stormPlan'), false, 'läuft noch bis zum 20.12.');
+  s.clock.now = new Date('2026-12-21T08:00:00Z');
+  assert.equal((await kinds()).includes('stormPlan'), false, 'erst der Rückblick');
+  const review = '20-phoenix/reviews/Feuersturm-Review Feuersturm 2026-Q4.md';
+  mkdirSync(join(s.root, '20-phoenix/reviews'), { recursive: true });
+  writeFileSync(join(s.root, review), '---\ntype: feuersturm-review\ndate: 2026-12-21\nfeuersturm: "[[Feuersturm 2026-Q4]]"\n---\n');
+  s.index.refresh(review);
+  assert.equal((await kinds()).includes('stormPlan'), false, 'nicht am Tag des Rückblicks');
+  s.clock.now = new Date('2026-12-22T08:00:00Z');
+  assert.equal((await kinds()).includes('stormPlan'), true);
+});
+
+test('flight plan: after the Ära-Blick, a note with course and four storms, the year in the era table', async () => {
+  const s = setup({ now: PRE_XMAS, notes: PLANNING, claude: [] });
+  const offered = async () => (await s.make().today()).rituals.filter((r) => r.kind === 'flightPlan');
+  assert.deepEqual(await offered(), []);
+  await assert.rejects(s.sheets.create({ date: '2026-12-23', kind: 'flightPlan' }), /steht gerade nicht an/);
+  const blick = '20-phoenix/flüge/Ära-Blick 2026.md';
+  mkdirSync(join(s.root, '20-phoenix/flüge'), { recursive: true });
+  writeFileSync(join(s.root, blick), '---\ntype: ära-blick\njahr: 2026\nzyklus: "[[Zyklus 2026-H2]]"\n---\n## Welchen Kurs nimmt der nächste Flug?\n\nBeratung.\n');
+  s.index.refresh(blick);
+  assert.deepEqual((await offered()).map((r) => [r.date, r.title, r.ok]), [['2027-01-01', 'Flug 2027', true]]);
+
+  const sheet = await s.sheets.create({ date: '2026-12-23', kind: 'flightPlan' });
+  assert.deepEqual(sheet.blocks.map((b) => b.use), ['course', 'q1', 'q2', 'q3', 'q4', 'dates', 'outside']);
+  await assert.rejects(send(s, sheet, { q1: said('Beratung') }), /Kurs/);
+  await send(s, sheet, { course: said('2027 geht es um Beratung | Sichtbarkeit, weil sie trägt.'), q1: said('Beratung sichtbar'), q3: said('Umzug?'), dates: said('1.–14.8. Urlaub\nKonferenz im Mai'), outside: said('Software mit Michael') }, 'send-0003');
+  await s.sheets.idle();
+  const done = s.sheets.get(sheet.id);
+  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualTable', 'applied']]);
+  const note = s.note(FLIGHT_2027);
+  assert.match(note, /^---\ntype: flug\nstatus: aktiv\nzeitraum: "2027"\nstart: 2027-01-01\nende: 2027-12-31\nära: "\[\[Ära 1\]\]"\n/);
+  assert.match(note, /## Kurs\n\n2027 geht es um Beratung \| Sichtbarkeit, weil sie trägt\.\n/);
+  assert.match(note, /\| 2027-Q1 \| Beratung sichtbar \| festgelegt \|\n\| 2027-Q2 \| – \| Vermutung \|\n\| 2027-Q3 \| Umzug\? \| Vermutung \|/);
+  assert.match(note, /## Feste Termine\n\n- 1\.–14\.8\. Urlaub\n- Konferenz im Mai\n\n## Was draußen bleibt\n\n- Software mit Michael\n\n## Ära-Blick\n$/);
+  assert.match(s.note(ERA), /\| 3 \| 2027 \| 2027 geht es um Beratung \/ Sichtbarkeit, weil sie trägt\. \| 🔲 Geplant \| \[\[Flug 2027\]\] \|/);
+  assert.deepEqual((await offered()).map((r) => r.ok), [false]);
+
+  // Der nächste Feuersturm zahlt auf diesen Flug ein.
+  const plan = (await s.make().today()).rituals.find((r) => r.kind === 'stormPlan');
+  assert.equal(plan.ok, true);
+  for (const e of [...done.entries].reverse()) await s.sheets.undo(sheet.id, e.id);
+  assert.equal(s.hasNote(FLIGHT_2027), false);
+  assert.match(s.note(ERA), /\| 3 \| 2027 \| \*offen\* \| 🔲 Geplant \| \|/);
+});
+
+test('storm review of a planned storm: the flight row is closed, the rest week leaves the flight alone', async () => {
+  const storm = '20-phoenix/feuerstürme/Feuersturm 2027-Q1.md';
+  const s = setup({ now: new Date('2027-03-29T08:00:00Z'), notes: {
+    [ERA]: PLANNING[ERA],
+    [FLIGHT_2027]: FLIGHT_NOTE.replace('| Beratung sichtbar | festgelegt |', '| Beratung sichtbar | 🔥 geplant → [[Feuersturm 2027-Q1]] |'),
+    [storm]: '---\ntype: feuersturm\nstatus: aktiv\nstart: 2027-01-04\nende: 2027-03-28\nflug: "[[Flug 2027]]"\n---\n# Feuersturm: 2027-Q1\n\n## Richtung\n\nBis Ende März will ich einen Vortrag halten.\n\n## Aufwinde\n\n- Gliedern\n- Proben\n- Einreichen\n\n## 12-Wochen-Review\n\n## Aschezeit danach\n',
+  }, claude: [] });
+  const review = await s.sheets.create({ date: '2027-03-29', kind: 'stormReview' });
+  assert.deepEqual(review.blocks.find((b) => b.use === 'updrafts').options.map((o) => o.text), ['Gliedern', 'Proben', 'Einreichen']);
+  await send(s, review, { led: said('Vortrag gehalten'), course: said('Ja') });
+  await s.sheets.idle();
+  assert.match(s.note('20-phoenix/reviews/Feuersturm-Review Feuersturm 2027-Q1.md'), /## Stimmt der Kurs noch\?\n\nJa/);
+  assert.match(s.note(FLIGHT_2027), /\| 2027-Q1 \| Beratung sichtbar \| ✅ abgeschlossen → \[\[Feuersturm 2027-Q1\]\] · \[\[Feuersturm-Review Feuersturm 2027-Q1\\\|Rückblick\]\] \|/);
+  const ashes = await s.sheets.create({ date: '2027-03-29', kind: 'ashes' });
+  await send(s, ashes, {}, 'send-0004');
+  await s.sheets.idle();
+  assert.deepEqual(s.sheets.get(ashes.id).entries.map((e) => e.kind), ['ritualNote', 'ritualLink']);
 });

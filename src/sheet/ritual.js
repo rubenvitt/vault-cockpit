@@ -1,10 +1,11 @@
 import { addDays } from '../cockpit/week.js';
-import { baseName } from '../cockpit/feuer.js';
+import { baseName, cell, dayLabel, zeitraumStart } from '../cockpit/feuer.js';
 import { answerText, line, plain } from './blocks.js';
 import { sectionText } from './collect.js';
 
 /**
- * Große Rituale: Feuersturm-Rückblick, Aschezeit und Ära-Blick. Derselbe Weg wie bei Tag und
+ * Große Rituale: Feuersturm-Rückblick, Aschezeit und Ära-Blick, dazu die Planung von Feuersturm
+ * und Flug. Derselbe Weg wie bei Tag und
  * Woche. Ein Bogen liegt unter dem letzten Tag des Feuersturms, Zyklus oder Flugs, um den es geht.
  * Seit 2027 hat ein Feuersturm eine Richtung statt drei Zielen, und der Ära-Blick zum Jahreswechsel
  * ersetzt die Zyklus-Retro. Ältere Notizen bleiben lesbar; Bögen der Art `cycleRetro` bietet
@@ -13,8 +14,10 @@ import { sectionText } from './collect.js';
  * shortcut: Archivieren, das MOC, offene Aufgaben in Zunder und die Ideen-Inventur bleiben bei den
  * Skills; hierher holen, wenn das am Telefon wirklich fehlt.
  */
-export const RITUAL_KINDS = ['stormReview', 'ashes', 'eraReview'];
-const NOTE_TYPE = { stormReview: 'feuersturm-review', ashes: 'aschezeit', eraReview: 'ära-blick' };
+export const RITUAL_KINDS = ['stormReview', 'ashes', 'eraReview', 'stormPlan', 'flightPlan'];
+/** Planungen werden nicht ausgewertet; was zählt, schreibt Ruben selbst. */
+export const PLAN_KINDS = ['stormPlan', 'flightPlan'];
+const NOTE_TYPE = { stormReview: 'feuersturm-review', ashes: 'aschezeit', eraReview: 'ära-blick', stormPlan: 'feuersturm', flightPlan: 'flug' };
 /** So lange nach dem Ende wird ein Ritual noch angeboten. */
 const DAYS = { stormReview: 28, ashes: 14, eraReview: 28 };
 /** Sammelordner der Feuerstürme; im Archiv liegt jeder in seinem eigenen. */
@@ -32,6 +35,16 @@ const folderOf = (path) => path.split('/').slice(0, -1).join('/');
 export const listItems = (text) => [...String(text ?? '').matchAll(/^\s*(?:[-*]|\d+\.)\s+(?:\[.\]\s+)?(.+)$/gm)].map((m) => m[1].replace(/\*\*/g, '').trim()).filter(Boolean);
 /** Feuersturm aus dem Namen: `Feuersturm 2027-Q1` → `2027-Q1`. */
 const labelOf = (title) => title.replace(/^Feuersturm\s+/i, '');
+const STORM_DAYS = 12 * 7;
+const weekday = (iso) => (new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7;
+/** Erster Montag ab diesem Tag. */
+const mondayFrom = (iso) => addDays(iso, (7 - weekday(iso)) % 7);
+/** Quartal, in dem der größte Teil der zwölf Wochen liegt: `2027-Q1`. */
+export const quarterOf = (start) => {
+  const mid = addDays(start, 41);
+  return `${mid.slice(0, 4)}-Q${Math.floor((Number(mid.slice(5, 7)) - 1) / 3) + 1}`;
+};
+const archived = (n) => n.path.includes('_archiv');
 
 export function createRitualCollector({ index }) {
   const notes = (type) => index.notesOfType(type);
@@ -44,11 +57,11 @@ export function createRitualCollector({ index }) {
   const inside = (kind, end, today, from) => from <= today && today <= addDays(end, DAYS[kind]);
   /** Zyklus oder Flug, zu dem ein Feuersturm gehört. */
   const holderOf = (fm) => {
-    const flight = linked(fm.flug);
-    const found = flight && notes(FLIGHT).find((n) => baseName(n.path) === flight);
-    if (found) return found;
-    const cycle = linked(fm.zyklus);
-    return (cycle && notes(CYCLE).find((n) => baseName(n.path) === cycle)) || null;
+    const pick = (type, name) => {
+      const n = name && notes(type).find((x) => baseName(x.path) === name);
+      return n ? { ...n, type } : null;
+    };
+    return pick(FLIGHT, linked(fm.flug)) ?? pick(CYCLE, linked(fm.zyklus));
   };
   const eraOf = (fm) => {
     const name = linked(fm['ära']);
@@ -64,15 +77,70 @@ export function createRitualCollector({ index }) {
       if (inside('stormReview', storm.end, today, addDays(storm.end, -2))) out.push({ kind: 'stormReview', date: storm.end, title: storm.title, parent: storm, ok: !reviewed });
       if (reviewed && inside('ashes', storm.end, today, addDays(storm.end, 1))) out.push({ kind: 'ashes', date: storm.end, title: storm.title, parent: storm, ok: !about(NOTE_TYPE.ashes, 'feuersturm', storm.title).length });
     }
-    // Erst nach dem letzten Tag. Der Zyklus 2026-H2 ist der letzte; danach endet jedes Jahr ein Flug.
-    const span = [...ended(CYCLE), ...ended(FLIGHT)].sort((a, b) => b.end.localeCompare(a.end)).find((c) => c.end < today);
-    if (span && inside('eraReview', span.end, today, addDays(span.end, 1))) {
+    // Der Zyklus 2026-H2 ist der letzte, erst nach seinem letzten Tag. Danach endet jedes Jahr ein Flug;
+    // dessen Ära-Blick geht schon zwei Wochen vor Silvester, wenn der letzte Feuersturm vorbei ist.
+    const from = (c) => (c.type === FLIGHT ? addDays(c.end, -14) : addDays(c.end, 1));
+    const span = [...ended(CYCLE), ...ended(FLIGHT)].sort((a, b) => b.end.localeCompare(a.end)).find((c) => from(c) <= today);
+    if (span && inside('eraReview', span.end, today, from(span))) {
       const key = span.type === FLIGHT ? 'flug' : 'zyklus';
       // Eine Zyklus-Retro alter Art zählt auch.
       const done = about(NOTE_TYPE.eraReview, key, span.title).length || (key === 'zyklus' && about('zyklus-retro', 'zyklus', span.title).length);
       out.push({ kind: 'eraReview', date: span.end, title: span.title, parent: span, ok: !done });
     }
+    const plan = stormPlanDue(today);
+    if (plan) out.push(plan);
+    const flight = flightPlanDue(today);
+    if (flight) out.push(flight);
     return out;
+  }
+
+  /** Feuerstürme mit Beginn und Ende, auch ohne `ende` im Frontmatter. */
+  const storms = () => notes('feuersturm').map((n) => {
+    const start = day(n.frontmatter.start) ?? zeitraumStart(n.frontmatter.zeitraum);
+    return { path: n.path, title: baseName(n.path), start, end: day(n.frontmatter.ende) ?? (start && addDays(start, STORM_DAYS - 1)), frontmatter: n.frontmatter };
+  }).filter((n) => n.start && n.end);
+
+  /**
+   * Sturmplanung: Für den nächsten Montag läuft kein Feuersturm und es ist keiner geplant. Erst, wenn
+   * der letzte Feuersturm seinen Rückblick hat (oder dessen Zeit vorbei ist): Rückblick und Planung
+   * sind getrennte Termine. Ist der neue angelegt, bleibt der Bogen bis zu seinem Beginn stehen.
+   */
+  function stormPlanDue(today) {
+    const nextMonday = mondayFrom(addDays(today, 1));
+    const all = storms();
+    // Ohne Phönix im Vault keine Planung.
+    if (!all.length && !notes(FLIGHT).length && !activeEra()) return null;
+    const prev = all.filter((s) => s.end < nextMonday).sort((a, b) => b.end.localeCompare(a.end))[0] ?? null;
+    const after = all.filter((s) => !prev || s.start > prev.end).sort((a, b) => a.start.localeCompare(b.start))[0];
+    const date = prev?.end ?? `${today.slice(0, 7)}-01`;
+    if (after) return prev && today <= after.start ? { kind: 'stormPlan', date, title: after.title, parent: prev, ok: false } : null;
+    // Rückblick und Planung an getrennten Tagen: frühestens am Tag nach dem Rückblick.
+    const reviews = prev ? about(NOTE_TYPE.stormReview, 'feuersturm', prev.title) : [];
+    if (prev && today <= addDays(prev.end, DAYS.stormReview) && !reviews.some((n) => (day(n.frontmatter.date) ?? '') < today)) return null;
+    const first = mondayFrom([prev ? addDays(prev.end, 8) : nextMonday, nextMonday].sort().at(-1));
+    return { kind: 'stormPlan', date, title: `Feuersturm ${quarterOf(first)}`, parent: prev, ok: true, first };
+  }
+
+  const flightOf = (year) => notes(FLIGHT).find((n) => baseName(n.path) === `Flug ${year}` || day(n.frontmatter.start)?.slice(0, 4) === String(year)) ?? null;
+  const activeEra = () => ERAS.flatMap(notes).find((n) => !archived(n)) ?? null;
+
+  /**
+   * Flugplanung zum Jahreswechsel, ab Dezember bis Ende Januar, solange das Jahr keinen Flug hat.
+   * Endet zum Jahreswechsel ein Zyklus oder Flug, kommt erst sein Ära-Blick.
+   */
+  function flightPlanDue(today) {
+    const month = Number(today.slice(5, 7));
+    if (month !== 12 && month !== 1) return null;
+    const year = Number(today.slice(0, 4)) + (month === 12 ? 1 : 0);
+    const date = `${year}-01-01`;
+    const exists = flightOf(year);
+    if (exists) return { kind: 'flightPlan', date, title: `Flug ${year}`, parent: null, ok: false };
+    const turn = [...ended(CYCLE), ...ended(FLIGHT)].filter((c) => `${year - 1}-12-01` <= c.end && c.end <= `${year}-01-31`);
+    const open = turn.some((c) => {
+      const key = c.type === FLIGHT ? 'flug' : 'zyklus';
+      return !about(NOTE_TYPE.eraReview, key, c.title).length && !(key === 'zyklus' && about('zyklus-retro', 'zyklus', c.title).length);
+    });
+    return open ? null : { kind: 'flightPlan', date, title: `Flug ${year}`, parent: null, ok: true, year };
   }
 
   const weeksOf = (storm) => about('feuer-review', 'feuersturm', storm.title)
@@ -80,7 +148,51 @@ export function createRitualCollector({ index }) {
     .filter((w) => w.week >= 1 && w.week <= 12)
     .sort((a, b) => a.week - b.week);
 
-  function collect({ kind, title, parent }, today) {
+  function collectStormPlan({ title, parent, first }, today) {
+    const start = first ?? mondayFrom(addDays(today, 1));
+    const starts = [0, 7, 14].map((n) => addDays(start, n)).map((d) => ({ id: d, text: `ab ${dayLabel(d)}${d.slice(0, 4)}`, hint: `bis ${dayLabel(addDays(d, STORM_DAYS - 1))}${addDays(d, STORM_DAYS - 1).slice(0, 4)}` }));
+    const flight = flightOf(quarterOf(start).slice(0, 4));
+    const eraNote = (flight && eraOf(flight.frontmatter)) || activeEra();
+    const flightText = bodyOf(flight?.path);
+    const [review] = parent ? about(NOTE_TYPE.stormReview, 'feuersturm', parent.title) : [];
+    // Neben dem laufenden Sammelordner, sonst neben der Ära; im Archiv legt Laterne nichts an.
+    const own = parent && !parent.path.includes('_archiv') && STORMS.test(baseName(folderOf(parent.path))) ? folderOf(parent.path) : null;
+    const folder = own ?? [eraNote ? folderOf(eraNote.path) : parent ? folderOf(folderOf(parent.path)) : '', 'feuerstürme'].filter(Boolean).join('/');
+    return {
+      ritual: {
+        title, today, end: parent?.end ?? null, folder, starts, table: flight?.path ?? null,
+        flight: flight ? baseName(flight.path) : null, era: eraNote ? baseName(eraNote.path) : null, facts: { starts: starts.map((o) => o.id) },
+      },
+      top: [],
+      material: {
+        flight: flight ? { name: baseName(flight.path), course: sectionText(flightText, 'Kurs').slice(0, 1500), themes: sectionText(flightText, 'Themen je Sturm').slice(0, 2000) } : null,
+        era: bodyOf(eraNote?.path).slice(0, 5000),
+        lastReview: bodyOf(review?.path).slice(0, 8000),
+      },
+    };
+  }
+
+  function collectFlightPlan({ title, date }, today) {
+    const year = date.slice(0, 4);
+    const eraNote = activeEra();
+    const [eraReview] = notes(NOTE_TYPE.eraReview).filter((n) => String(n.frontmatter.jahr ?? '') === String(Number(year) - 1));
+    const before = [...ended(FLIGHT), ...ended(CYCLE)].filter((c) => c.end < date).sort((a, b) => b.end.localeCompare(a.end))[0];
+    const folder = eraNote ? [folderOf(eraNote.path), 'flüge'].filter(Boolean).join('/') : before ? folderOf(before.path) : 'flüge';
+    return {
+      ritual: { title, today, end: null, year, folder, table: eraNote?.path ?? null, era: eraNote ? baseName(eraNote.path) : null, facts: { year } },
+      top: [],
+      material: {
+        era: bodyOf(eraNote?.path).slice(0, 8000),
+        eraReview: bodyOf(eraReview?.path).slice(0, 8000),
+        lastYear: bodyOf(before?.path).slice(0, 5000),
+      },
+    };
+  }
+
+  function collect(target, today) {
+    if (target.kind === 'stormPlan') return collectStormPlan(target, today);
+    if (target.kind === 'flightPlan') return collectFlightPlan(target, today);
+    const { kind, title, parent } = target;
     const text = bodyOf(parent.path);
     const base = { title, path: parent.path, folder: folderOf(parent.path), today, end: parent.end };
     if (kind === 'stormReview') {
@@ -95,7 +207,7 @@ export function createRitualCollector({ index }) {
       };
       const pick = (body) => ['Feuer-Ziel', 'Fokus', 'Was lief gut?', 'Was hat gebremst?', 'Anpassungen für nächste Woche', 'Fazit'].map((h) => sectionText(body, h)).filter(Boolean).join('\n').slice(0, 1800);
       return {
-        ritual: { ...base, table: holder?.path ?? null, cycle: holder && holder.type !== FLIGHT ? baseName(holder.path) : null, label: labelOf(title), facts, updrafts, weeks: weeks.map((w) => w.title) },
+        ritual: { ...base, table: holder?.path ?? null, cycle: holder?.type === CYCLE ? baseName(holder.path) : null, label: labelOf(title), facts, updrafts, weeks: weeks.map((w) => w.title) },
         top: [],
         material: {
           storm: text.slice(0, 12_000),
@@ -111,7 +223,8 @@ export function createRitualCollector({ index }) {
       const last = notes(NOTE_TYPE.ashes).filter((n) => !n.path.includes('_archiv')).at(-1);
       const own = folderOf(parent.path);
       return {
-        ritual: { ...base, table: holder?.path ?? null, cycle: holder && holder.type !== FLIGHT ? baseName(holder.path) : null, facts: {}, folder: last ? folderOf(last.path) : STORMS.test(baseName(own)) ? `${folderOf(own)}/aschezeiten` : own },
+        // Nur der Zyklus führt die Aschezeit als eigene Zeile.
+        ritual: { ...base, table: holder?.type === CYCLE ? holder.path : null, cycle: holder?.type === CYCLE ? baseName(holder.path) : null, facts: {}, folder: last ? folderOf(last.path) : STORMS.test(baseName(own)) ? `${folderOf(own)}/aschezeiten` : own },
         top: [],
         material: { review: bodyOf(review?.path).slice(0, 12_000) },
       };
@@ -151,18 +264,32 @@ const PARENT = {
   eraReview: { type: CYCLE, heading: 'Reviews & Bilanzen', closes: 'Zyklus abgeschlossen' },
 };
 const FLIGHT_PARENT = { type: FLIGHT, heading: 'Ära-Blick', closes: 'Flug abgeschlossen' };
-export const parentOf = (sheet) => (sheet.kind === 'eraReview' && sheet.ritual.span === 'flug' ? FLIGHT_PARENT : PARENT[sheet.kind]);
+const PLANNED = { heading: null, closes: null };
+export const parentOf = (sheet) => (PLAN_KINDS.includes(sheet.kind) ? PLANNED : sheet.kind === 'eraReview' && sheet.ritual.span === 'flug' ? FLIGHT_PARENT : PARENT[sheet.kind]);
 
 export function ritualEntries(sheet, add) {
-  const { closes } = parentOf(sheet);
-  add('ritualNote', { stormReview: 'Rückblick-Notiz des Feuersturms', ashes: 'Notiz zur Aschezeit', eraReview: 'Notiz zum Ära-Blick' }[sheet.kind]);
-  add('ritualLink', `Link in „${sheet.ritual.title}“`);
-  if (sheet.ritual.table) add('ritualTable', `Status in „${baseName(sheet.ritual.table)}“`);
+  const { heading, closes } = parentOf(sheet);
+  const planned = sheet.kind === 'stormPlan' ? stormOf(sheet).title : sheet.ritual.title;
+  add('ritualNote', { stormReview: 'Rückblick-Notiz des Feuersturms', ashes: 'Notiz zur Aschezeit', eraReview: 'Notiz zum Ära-Blick', stormPlan: `Neue Notiz „${planned}“`, flightPlan: `Neue Notiz „${planned}“` }[sheet.kind]);
+  if (heading) add('ritualLink', `Link in „${sheet.ritual.title}“`);
+  if (sheet.ritual.table) add('ritualTable', `${sheet.kind === 'flightPlan' ? 'Kurs' : 'Status'} in „${baseName(sheet.ritual.table)}“`);
   if (closes) add('ritualClose', closes);
 }
 
+/** Beginn, Ende und Name des geplanten Feuersturms aus der Antwort; ohne Antwort der erste Vorschlag. */
+export function stormOf({ blocks, answers, ritual }) {
+  const b = blocks.find((x) => x.use === 'start');
+  const chosen = b && answers[b.id]?.option;
+  const start = chosen && b.options.some((o) => o.id === chosen) ? chosen : b?.options[0]?.id ?? ritual.starts[0].id;
+  const label = quarterOf(start);
+  return { start, end: addDays(start, STORM_DAYS - 1), label, title: `Feuersturm ${label}` };
+}
+
 /** Abschnitt mit neuem Stand in der Tabellenzeile dieses Rituals; `null`: keine passende Zeile. */
-export function markRow(section, { kind, ritual }, note) {
+export function markRow(section, sheet, note) {
+  const { kind, ritual } = sheet;
+  if (kind === 'flightPlan') return markCourse(section, sheet, note);
+  if (kind === 'stormPlan') return markPlanned(section, sheet, note);
   const start = dmy(addDays(ritual.end, 1));
   const mine = (cells) => (kind === 'ashes'
     ? cells.some((c) => c.trim() === start)
@@ -190,17 +317,57 @@ export function markRow(section, { kind, ritual }, note) {
   return null;
 }
 
+/** Zeilen einer Tabelle mit Kopf; `change` ändert die Zellen der passenden Zeile oder gibt false. */
+function editRow(section, change) {
+  const lines = String(section ?? '').split('\n');
+  let head = null;
+  for (const [i, text] of lines.entries()) {
+    const cells = text.trim().startsWith('|') ? text.split(/(?<!\\)\|/) : null;
+    if (!cells) head = null;
+    else if (!head) head = cells.map((c) => c.trim());
+    else if (change(cells, head)) {
+      lines[i] = cells.join('|');
+      return lines.join('\n');
+    }
+  }
+  return null;
+}
+
+/** Zeile des Feuersturms in „Themen je Sturm“ des Flugs: jetzt geplant. */
+const markPlanned = (section, sheet, note) => {
+  const { label } = stormOf(sheet);
+  return editRow(section, (cells, head) => {
+    const status = head.indexOf('Status');
+    if (status === -1 || !cells.some((c) => c.trim() === label || c.includes(`[[${note}]]`))) return false;
+    cells[status] = ` 🔥 geplant → [[${note}]] `;
+    return true;
+  });
+};
+
+/** Zeile des Jahres in der Flüge-Tabelle der Ära: Kurs und Link. */
+const markCourse = (section, { ritual, blocks, answers }, note) => editRow(section, (cells, head) => {
+  const [flight, course, link] = ['Flug', 'Kurs', 'Link'].map((h) => head.indexOf(h));
+  if (flight === -1 || course === -1 || cells[flight]?.trim() !== String(ritual.year)) return false;
+  const b = blocks.find((x) => x.use === 'course' && answers[x.id]);
+  if (b) cells[course] = ` ${cell(answerText(b, answers[b.id], plain))} `;
+  const at = link === -1 ? course : link;
+  if (link !== -1 && !cells[at].includes(`[[${note}]]`)) cells[at] = ` ${[cells[at].trim(), `[[${note}]]`].filter(Boolean).join(' · ')} `;
+  return true;
+});
+
 /** Link auf die neue Notiz; ein vorhandener bleibt, nur sein „wird … erstellt“ fällt weg. */
 export function linkLine(before, link) {
   if (!before?.includes(link)) return [before ?? '', `- ${link}`].filter(Boolean).join('\n');
   return before.split('\n').map((l) => (l.includes(link) ? l.replace(/ — \*wird [^*]*\*$/, '') : l)).join('\n');
 }
 
-const nameOf = ({ kind, ritual }) => ({
-  stormReview: `Feuersturm-Review ${ritual.title}`,
-  ashes: `Aschezeit ${addDays(ritual.end, 1).slice(0, 7)}`,
-  eraReview: `Ära-Blick ${ritual.year}`,
-})[kind];
+const nameOf = (sheet) => {
+  const { kind, ritual } = sheet;
+  if (kind === 'stormPlan') return stormOf(sheet).title;
+  if (kind === 'flightPlan') return `Flug ${ritual.year}`;
+  if (kind === 'ashes') return `Aschezeit ${addDays(ritual.end, 1).slice(0, 7)}`;
+  return kind === 'eraReview' ? `Ära-Blick ${ritual.year}` : `Feuersturm-Review ${ritual.title}`;
+};
 
 function folderFor({ kind, ritual }) {
   if (kind !== 'stormReview') return ritual.folder;
@@ -231,7 +398,50 @@ export function ritualNote(sheet) {
   const name = nameOf(sheet);
   const link = (t) => `[[${t}]]`;
   const head = (fields, heading, quote) => ['---', `type: ${type}`, `date: ${today}`, 'tags:', '  - phönix-progression', `  - ${type}`, ...fields.filter(Boolean), '---', '', `# ${heading}`, '', ...quote.filter(Boolean).map((q) => `> ${q}`)];
+  /** Ein Absatz: der eigene Satz oder die gewählte Option. */
+  const sentence = (use) => text(use).replace(/\s*\n\s*/g, ' ');
+  /** Eine Zeile je Punkt; eigene Aufzählungszeichen fallen weg. */
+  const items = (use) => {
+    const b = block(use);
+    if (!b) return '';
+    const v = answers[b.id];
+    const list = v.options ? v.options.map((id) => plain(b.options.find((o) => o.id === id)?.text ?? '')) : text(use).split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim());
+    return list.filter(Boolean).map((l) => `- ${l}`).join('\n');
+  };
+  /** Planungen: jeder Abschnitt steht da, auch leer, damit Laterne und Obsidian ihn finden. */
+  const always = (heading, body) => ['', `## ${heading}`, ...(body ? ['', body] : [])];
   let lines;
+  if (kind === 'stormPlan') {
+    const { start, end, label } = stormOf(sheet);
+    const flight = ritual.flight;
+    lines = [
+      '---', 'type: feuersturm', 'status: aktiv', `zeitraum: "${dmy(start)} – ${dmy(end)}"`, `start: ${start}`, `ende: ${end}`,
+      ...(flight ? [`flug: "${link(flight)}"`] : []), ...(era ? [`ära: "${link(era)}"`] : []),
+      'tags:', '  - phönix-progression', '  - feuersturm', '---', '',
+      `# Feuersturm: ${label}`, '',
+      `> Zeitraum: **${dmy(start)} – ${dmy(end)}** (12 Wochen)`, ...(flight ? [`> Flug: ${link(flight)}`] : []), ...(era ? [`> Ära: ${link(era)}`] : []), `> In Laterne geplant am ${dmy(today)}.`,
+      ...always('Richtung', sentence('direction')), ...always('Woran man es sieht', text('evidence')), ...always('Aufwinde', items('updrafts')),
+      ...always('Reisewochen', items('travel')), ...always('Außerdem', items('also')), ...always('Bewusst später', items('later')),
+      ...always('Erster Zug', sentence('firstMove')),
+      ...section('Notizen', notes), ...always('12-Wochen-Review'), ...always('Aschezeit danach'),
+    ];
+    return { path: `${ritual.folder}/${nameOf(sheet)}.md`, content: `${lines.join('\n').replace(/\n+$/, '')}\n` };
+  }
+  if (kind === 'flightPlan') {
+    const { year } = ritual;
+    const themes = ['q1', 'q2', 'q3', 'q4'].map((use, i) => `| ${year}-Q${i + 1} | ${cell(sentence(use)) || '–'} | ${i ? 'Vermutung' : 'festgelegt'} |`);
+    lines = [
+      '---', 'type: flug', 'status: aktiv', `zeitraum: "${year}"`, `start: ${year}-01-01`, `ende: ${year}-12-31`, ...(era ? [`ära: "${link(era)}"`] : []),
+      'tags:', '  - phönix-progression', '  - flug', '---', '',
+      `# Flug ${year}`, '',
+      `> Zeitraum: **01.01.${year} – 31.12.${year}** (4 Feuerstürme)`, ...(era ? [`> Ära: ${link(era)}`] : []), `> In Laterne geplant am ${dmy(today)}.`,
+      ...always('Kurs', sentence('course')),
+      '', '## Themen je Sturm', '', '> Nur der erste Sturm ist festgelegt, die anderen sind Vermutungen.', '', '| Sturm | Thema | Status |', '|-------|-------|--------|', ...themes,
+      ...always('Feste Termine', items('dates')), ...always('Was draußen bleibt', items('outside')),
+      ...section('Notizen', notes), ...always('Ära-Blick'),
+    ];
+    return { path: `${ritual.folder}/${nameOf(sheet)}.md`, content: `${lines.join('\n').replace(/\n+$/, '')}\n` };
+  }
   if (kind === 'stormReview') {
     const carried = block('updrafts');
     const updrafts = carried ? carried.options.map((o) => `- [${answers[carried.id].options.includes(o.id) ? 'x' : ' '}] ${plain(o.text)}`).join('\n') : '';

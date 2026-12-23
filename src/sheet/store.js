@@ -8,7 +8,7 @@ import { writePrivate } from '../cockpit/settings.js';
  * bleibt der alte als `2026-02-10-plan~1.json` liegen; gelöscht wird nie.
  */
 // `cycleRetro` gibt es nicht mehr, alte Bögen bleiben lesbar.
-const KIND = 'plan|review|weekPlan|weekReview|stormReview|ashes|eraReview|cycleRetro';
+const KIND = 'plan|review|weekPlan|weekReview|stormReview|ashes|eraReview|stormPlan|flightPlan|cycleRetro';
 const ID = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-(${KIND})$`);
 const FILE = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-(${KIND})(~\\d+)?\\.json$`);
 

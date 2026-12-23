@@ -481,6 +481,8 @@ private struct SheetCard: View {
         case .stormReview: return "Feuersturm abschließen"
         case .ashes: return "Ruhewoche beginnen"
         case .eraReview: return "Aufs Jahr schauen"
+        case .stormPlan: return "Feuersturm planen"
+        case .flightPlan: return "Flug planen"
         case .cycleRetro: return "Zyklus abschließen"
         case .unknown: return "Öffnen"
         }

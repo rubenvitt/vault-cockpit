@@ -100,6 +100,31 @@ const RITUAL = {
     '- course (choice): Welchen Kurs nimmt der nächste Flug? Ruben schreibt den Satz zuerst selbst; die App zeigt deine Optionen nur auf Wunsch. Zwei bis drei Optionen als „Im nächsten Jahr geht es um …, weil …“, jede aus Ära und Rückblicken begründet.',
     '- note: höchstens eine weitere Frage, etwa zu dem, was ein Feuersturm-Rückblick ausdrücklich für den Jahreswechsel offen ließ.',
   ],
+  stormPlan: [
+    'Du bereitest die Planung eines Feuersturms vor: zwölf Wochen, eine Richtung in einem Satz, rund 45 Minuten. Er zahlt auf den Kurs des Flugs ein (`flight.course`, Thema des Quartals in `flight.themes`).',
+    'Ruben schreibt Richtung, Aufwinde und Entscheidungen selbst. Du stellst Termine (`events`), Offenes und Belege zusammen und weist auf Überfüllung hin. Formuliere keine Ziele vor, außer als Optionen bei direction und firstMove; die zeigt die App nur auf Wunsch.',
+    '`situation`: zwei bis vier Sätze: was Kurs und Quartalsthema sagen, was der letzte Rückblick (`lastReview`) als Nächstes nennt, welche Termine und Reisen das Quartal prägen. Ohne gelesenen Kalender sag es.',
+    'Höchstens 9 Bausteine, `reason` nur mit konkretem Beleg aus den Daten.',
+    '- start (choice): Optionen weglassen, die setzt der Server (`starts`). `suggestion` nur, wenn Termine einen späteren Beginn nahelegen.',
+    '- direction (choice, immer): zwei bis drei Optionen als „Bis Ende <Monat> will ich …, weil …“. Jede zahlt auf den Kurs ein und beschreibt etwas, das Ruben selbst tun kann.',
+    '- evidence (text): Woran man am Ende sieht, dass die Richtung trägt.',
+    '- updrafts (text, immer): Frage nach drei bis fünf Aufwinden, einer je Zeile. Keine Vorschläge.',
+    '- travel (checks): Wochen mit Reisen, Diensten oder ganztägigen Terminen aus `events`, je Option ein `text` wie „11.–17.1.: Bruchsal Mo–Mi“. `suggestion` = alle IDs. Ohne gelesenen Kalender als text.',
+    '- also, later (text oder checks): was außerdem läuft und was bewusst später kommt. Als checks nur mit Punkten aus den Notizen, ohne `suggestion`.',
+    '- firstMove (choice, immer): zwei bis drei erste Züge, konkret und klein: eine beantwortbare Frage oder ein Mensch, den man anschreibt.',
+    '- note: höchstens eine weitere Frage.',
+  ],
+  flightPlan: [
+    'Du bereitest die Planung eines Flugs vor: ein Kalenderjahr (`year`), vier Feuerstürme, der Kurs in einem Satz, rund 60 Minuten. Der Kurs wählt einen Teil der Ära (`era`) aus; der Ära-Blick (`eraReview`) hat schon gesagt, was erreichbar ist und was nicht mehr.',
+    'Ruben schreibt Kurs, Themen und Entscheidungen selbst. Du stellst feste Termine aus `events` und Belege zusammen. Formuliere keine Ziele vor, außer als Optionen bei course, q1 bis q4 und outside; die zeigt die App nur auf Wunsch.',
+    '`situation`: zwei bis vier Sätze: was der Ära-Blick für den Kurs nahelegt und welche festen Termine das Jahr prägen. Ohne gelesenen Kalender sag es.',
+    'Höchstens 8 Bausteine, `reason` nur mit konkretem Beleg aus den Daten.',
+    '- course (choice, immer): zwei bis drei Optionen als „<year> geht es um …, weil …“, jede aus Ära und Ära-Blick begründet.',
+    '- q1, q2, q3, q4 (choice, je einmal): grobes Thema je Feuersturm, zwei bis drei Optionen. Nur das erste ist festgelegt, die anderen sind Vermutungen; sag das in der Frage.',
+    '- dates (checks): feste Termine des Jahres aus `events` (Urlaub, Reisen, Konferenzen, Familie), je Option `text` mit Datum. `suggestion` = alle IDs. Ohne gelesenen Kalender als text.',
+    '- outside (choice): was bewusst draußen bleibt, zwei bis drei Optionen aus der Ära oder dem Ära-Blick.',
+    '- note: höchstens eine weitere Frage.',
+  ],
 };
 
 /** Großes Ritual; `material` sind Auszüge aus den Notizen, die nicht im Bogen bleiben. */
