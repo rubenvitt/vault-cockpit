@@ -49,7 +49,7 @@ const FREE = [
 
 const WEEK_PLAN = [
   'Du bereitest die Planung einer Woche vor. `situation`: zwei bis vier Sätze, was die Woche prägt (Termine, Reisen, was aus der letzten Woche mitkommt) und wo wenig Luft ist.',
-  'Höchstens 8 Bausteine, jeder mit einem Satz Begründung in `reason`.',
+  'Höchstens 10 Bausteine, jeder mit einem Satz Begründung in `reason`.',
   'Zweck (`use`):',
   'Den Fokus und den ersten Zug schreibt Ruben selbst. Die App zeigt zuerst ein leeres Feld; deine Optionen sind nur ein Angebot, das er auf Wunsch aufklappt. Empfiehl keine davon (`suggestion` leer), und in `question`, `reason` und `situation` steht kein vorformulierter Fokus.',
   '- goal (choice, immer): Frage nach dem Fokus der Woche, etwa „Fokus: Was ist am Ende der Woche anders?“. In `reason` das, worauf Ruben beim Schreiben achten sollte (Termine, Engpässe, Offenes), kein Ziel. Optionen: zwei bis drei Formulierungen als je ein ganzer Satz, erreichbar in dieser Woche, passend zu Richtung und Aufwinden (oder Zielen) in `stormGoals`.',
@@ -57,6 +57,8 @@ const WEEK_PLAN = [
   '- alignment (choice, wenn es `goals` gibt): `suggestion` = [ID aus goals]. Optionen weglassen, die setzt der Server. Heißen sie Aufwinde, frag nach dem Aufwind, nicht nach dem Ziel.',
   '- steps (checks, immer): vier bis sieben Schritte, die auf den Fokus einzahlen, je Option `date` (JJJJ-MM-TT aus `days`), `text` als kurzer Schritt ohne Wochentag, `hint` höchstens ein paar Worte. Keine Termine, keine Routine. An vollen Tagen nichts. `suggestion` = die IDs, die du wirklich empfiehlst.',
   '- flame (timeslot, bis zu 3, jede an einem anderen Tag): `date` aus `days`, 60 bis 120 Minuten in einer Lücke mit Abstand zu Terminen, nicht am Montagvormittag, heute (`today`) nicht vor `now`, `suggestion` = [Aufgaben-ID]. Nur für Aufgaben aus `tasks`. Lieber eine als drei. Ohne gelesenen Kalender keine.',
+  '- also (text oder checks, immer): „Außerdem“, was diese Woche sonst ansteht, ohne Bezug zum Fokus. checks nur mit Kandidaten aus den Daten (Termine mit Vorbereitung, fällige Aufgaben, Zusagen), je ein kurzer Satz, `suggestion` nur, was sicher ansteht; sonst text.',
+  '- later (text oder checks, immer): „Bewusst später“, was diese Woche ausdrücklich liegen bleibt. checks nur mit Kandidaten aus den Daten (Aufgaben mit Gewicht oder Aufschüben, die nicht zum Fokus gehören), `suggestion` leer; sonst text.',
   '- note: etwa ein Termin der nächsten 14 Tage, dessen Titel nicht sagt, was er ist, oder der Vorbereitung braucht.',
   'Dicht gefüllte Tage überfordern. Lass Luft und sag in `situation`, wenn die Woche schon ohne Fokus voll ist. Was in `lastReview` als Anpassung steht, greifst du auf. Ist etwas zum zweiten Mal liegen geblieben, frag nach der fehlenden Bedingung statt es nur neu einzuplanen.',
 ];
@@ -173,7 +175,7 @@ const SCORE = '- `score` (0–10) und `scoreReason` (ein Satz): Basis 5. Je Vorh
 
 /** Nach der Wochenplanung fragt Claude nur nach, wo der eigene Plan mit der Woche kollidiert. */
 const WEEK_PLAN_QUESTION = [
-  '- `question`: nur bei einem Konflikt oder einer Überfüllung, die Ruben noch nicht bedacht hat: Fokus und Schritte gegen Termine in `events` (Schritt oder Flamme an einem vollen Tag, Reise, Termin, der Vorbereitung braucht), mehr Vorhaben als freie Zeit oder ein Fokus, der nicht zu Richtung oder Aufwind passt.',
+  '- `question`: nur bei einem Konflikt oder einer Überfüllung, die Ruben noch nicht bedacht hat: Fokus und Schritte gegen Termine in `events` (Schritt oder Flamme an einem vollen Tag, Reise, Termin, der Vorbereitung braucht), mehr Vorhaben als freie Zeit, ein Fokus, der nicht zu Richtung oder Aufwind passt, oder etwas unter „Bewusst später“, ohne das der Fokus nicht geht.',
   'Nenne den Konflikt konkret (Tag, Termin) und biete 2 bis 4 kurze Antworten an, etwa einen Schritt verschieben oder bewusst so lassen. Formuliere keinen Fokus vor. Ohne echten Konflikt weglassen.',
 ].join(' ');
 
