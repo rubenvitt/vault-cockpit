@@ -154,7 +154,7 @@ struct SheetBlockView: View {
                 ForEach(block.options) { option in
                     row(option, isOn: answer.value.option == option.id, isRound: true) { set(SheetValue(option: option.id)) }
                 }
-                text(prompt: "Etwas anderes")
+                text(prompt: block.placeholder ?? "Etwas anderes")
             }
         }
     }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanAnswers, cleanSheet, freeGap, plain } from '../src/sheet/blocks.js';
+import { cleanAnswers, cleanSheet, freeGap, plain, sheetSchema } from '../src/sheet/blocks.js';
 import { createCollector } from '../src/sheet/collect.js';
 import { createFlameCalendar } from '../src/sheet/lichtung.js';
 import { createSheets } from '../src/sheet/service.js';
@@ -821,6 +821,48 @@ test('weekly sheets are part of the backup; ISO week 53 and Sundays are handled'
   assert.equal(other.get('2026-02-09-weekPlan').source, 'short');
   assert.deepEqual(weekTargets('2026-12-28'), { weekPlan: '2026-12-28', weekReview: '2026-12-21' });
   assert.deepEqual(weekTargets('2027-01-03'), { weekPlan: '2027-01-04', weekReview: '2026-12-28' });
+});
+
+test('Morgenbogen mittwochs: Stimmt der Fokus noch? Ändern ersetzt nur das Feuer-Ziel', async () => {
+  const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n## Feuer-Ziel\n\nDas **Regal** steht.\n\n- Unterpunkt\n\n## Erster Zug\n\nHolz.\n\n## Außerdem\n\n- Steuer\n';
+  const notes = { ...WEEK, [FEUER]: feuer };
+  // 05:30 in Berlin ist Mittwoch, egal was UTC sagt; der Morgenbogen entsteht zur planHour.
+  const s = setup({ notes, now: new Date('2026-02-11T04:30:00Z'), claude: [PLAN, EVALUATION] });
+  await s.sheets.tick();
+  const sheet = s.sheets.get('2026-02-11-plan');
+  const [focus] = sheet.blocks;
+  assert.deepEqual([focus.use, focus.kind, focus.question, focus.reason, focus.placeholder], ['focus', 'choice', 'Stimmt der Fokus noch?', 'Das Regal steht.', 'Neuer Fokus']);
+  assert.deepEqual(focus.options, [{ id: 'keep', text: 'Ja, weiter' }]);
+  assert.deepEqual(focus.suggestion, []);
+  // Claude darf den Baustein nicht selbst wählen.
+  assert.doesNotMatch(JSON.stringify(sheetSchema('plan')), /"focus"/);
+
+  await send(s, sheet, { focus: { confirmed: true, value: { text: '## Der Keller\nist leer.' } } });
+  await s.sheets.idle();
+  const done = s.sheets.get(sheet.id);
+  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['focus', 'applied']]);
+  assert.equal(s.note(FEUER), feuer.replace('## Feuer-Ziel\n\nDas **Regal** steht.\n\n- Unterpunkt\n', '## Feuer-Ziel\nDer Keller ist leer.\n'));
+  assert.equal((await s.sheets.today('2026-02-11')).goal, 'Der Keller ist leer.');
+  await s.sheets.undo(sheet.id, 'focus-1');
+  assert.match(s.note(FEUER), /## Feuer-Ziel\nDas \*\*Regal\*\* steht\.\n\n- Unterpunkt\n\n## Erster Zug/);
+});
+
+test('Morgenbogen: „Ja, weiter“ und Überspringen ohne Folgen, kein Fokus-Baustein an anderen Tagen oder ohne Fokus', async () => {
+  const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n## Feuer-Ziel\n\nDas Regal steht.\n';
+  const s = setup({ notes: { ...WEEK, [FEUER]: feuer }, now: new Date('2026-02-11T07:00:00Z'), claude: [new Error('aus')] });
+  const sheet = await s.sheets.create({ date: '2026-02-11', kind: 'plan' });
+  assert.equal(sheet.blocks[0].use, 'focus');
+  await send(s, sheet, { focus: { confirmed: true, value: { option: 'keep' } } });
+  await s.sheets.idle();
+  assert.deepEqual(s.sheets.get(sheet.id).entries, []);
+  assert.equal(s.note(FEUER), feuer);
+  assert.equal(s.hasNote('daily-notes/2026-02-11.md'), false);
+  const tuesday = await setup({ notes: { ...WEEK, [FEUER]: feuer }, now: MONDAY, claude: [new Error('aus')] }).sheets.create({ date: DAY, kind: 'plan' });
+  assert.equal(tuesday.blocks.some((b) => b.use === 'focus'), false);
+  const none = await setup({ notes: WEEK, now: new Date('2026-02-11T07:00:00Z'), claude: [new Error('aus')] }).sheets.create({ date: '2026-02-11', kind: 'plan' });
+  assert.equal(none.blocks.some((b) => b.use === 'focus'), false);
+  const review = await s.sheets.create({ date: '2026-02-11', kind: 'review' });
+  assert.equal(review.blocks.some((b) => b.use === 'focus'), false);
 });
 
 test('fillTracker keeps foreign cells, adds a missing row, leaves odd rows alone', () => {
