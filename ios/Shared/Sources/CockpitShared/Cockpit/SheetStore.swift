@@ -72,7 +72,7 @@ public final class SheetStore {
     public func refresh() async {
         if shown != date {
             shown = date
-            remote.select(key: "blatt/\(date)", query: [URLQueryItem(name: "datum", value: date)]) { _ in false }
+            remote.select(key: "blatt/\(date)", query: [URLQueryItem(name: "datum", value: date), URLQueryItem(name: "arten", value: "2")]) { _ in false }
         }
         await send()
         await remote.refresh()

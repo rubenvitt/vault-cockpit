@@ -1425,7 +1425,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       if (sheets && path === sheets.path) {
         if (!session) return json(res, 401, { error: 'unauthorized', error_description: 'Anmeldung unter /login nötig' });
         try {
-          return json(res, 200, await sheets.today(url.searchParams.get('datum')));
+          return json(res, 200, await sheets.today(url.searchParams.get('datum'), url.searchParams.get('arten')));
         } catch (err) {
           if (!(err instanceof ActionError)) throw err;
           return json(res, err.status, { error: 'sheet_unavailable', message: err.message });
