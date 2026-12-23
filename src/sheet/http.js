@@ -14,8 +14,8 @@ export function sheetRoutes({ sheets, inbox = null }) {
   const free = (v) => (v === '1' ? true : v === '0' ? false : null);
   return {
     path: '/api/blatt',
-    async today(date) {
-      const day = await sheets.today(date);
+    async today(date, kinds) {
+      const day = await sheets.today(date, kinds);
       return inbox ? { ...day, inbox: inbox.list(day.date) } : day;
     },
     actions: {

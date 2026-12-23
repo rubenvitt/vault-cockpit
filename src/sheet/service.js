@@ -172,6 +172,9 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
    * Große Rituale, die heute anstehen, und abgeschickte noch zwei Tage zum Nachlesen. Ist das
    * Ritual woanders erledigt worden, verschwindet der vorbereitete Bogen.
    */
+  /** Rituale, die auch eine App von vor 2027 zeichnen kann. */
+  const LEGACY_RITUALS = ['stormReview', 'ashes', 'cycleRetro'];
+
   function currentRituals() {
     return rituals.due(today()).map(({ kind, date, title, ok }) => {
       const id = sheetId(date, kind);
@@ -324,7 +327,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     get: (id) => view(sheetOrFail(id)),
 
     /** Tagesansicht: was heute zählt, dazu die Bögen des Tages. */
-    async today(date = null) {
+    /** `kinds` = "2": Die App kennt die Rituale ab 2027; ältere Apps scheitern an unbekannten Arten. */
+    async today(date = null, kinds = null) {
       checkOn();
       const at = checkDate(date ?? today());
       const free = isFree(at);
@@ -340,7 +344,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         busy: KINDS.filter((k) => queues.has(sheetId(at, k))),
         // Am freien Tag bleibt auch die Woche außen vor.
         weekly: free ? null : weekly(at),
-        rituals: at === today() ? currentRituals() : [],
+        rituals: at === today() ? currentRituals().filter((r) => kinds === '2' || LEGACY_RITUALS.includes(r.kind)) : [],
         reviewHour: settings.get().sheet.reviewHour,
       };
     },
