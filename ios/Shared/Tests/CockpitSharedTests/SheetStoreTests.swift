@@ -172,6 +172,23 @@ final class SheetStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testUnknownRitualKindFromANewerServerIsLeftOut() async throws {
+        var object = try JSONSerialization.jsonObject(with: dayJSON()) as! [String: Any]
+        var sheet = object["plan"] as! [String: Any]
+        sheet["id"] = "2026-02-08-somethingNew"
+        sheet["kind"] = "somethingNew"
+        sheet["date"] = "2026-02-08"
+        object["rituals"] = [["kind": "somethingNew", "date": "2026-02-08", "title": "Neu", "ok": true, "busy": false, "sheet": sheet]]
+        let transport = FakeTransport { _ in (200, try! JSONSerialization.data(withJSONObject: object)) }
+        let directory = try temporaryDirectory()
+        let store = SheetStore(context: makeContext(transport, directory: directory), drafts: SheetDrafts(directory: directory.appending(path: "Boegen")))
+        await store.load()
+        XCTAssertNotNil(store.day, "der Tag lädt trotzdem")
+        XCTAssertEqual(store.rituals, [])
+        store.stop()
+    }
+
+    @MainActor
     func testRejectedAnswersStayReadable() async throws {
         let day = try dayJSON()
         let transport = FakeTransport { _ in (200, day) }

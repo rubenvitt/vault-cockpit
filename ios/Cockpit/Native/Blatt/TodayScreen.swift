@@ -480,7 +480,9 @@ private struct SheetCard: View {
         case .weekReview: return "Woche abschließen"
         case .stormReview: return "Feuersturm abschließen"
         case .ashes: return "Ruhewoche beginnen"
+        case .eraReview: return "Aufs Jahr schauen"
         case .cycleRetro: return "Zyklus abschließen"
+        case .unknown: return "Öffnen"
         }
     }
 }

@@ -1,29 +1,37 @@
 import { addDays } from '../cockpit/week.js';
-import { baseName, cell } from '../cockpit/feuer.js';
-import { answerText, plain, RESULTS, VERDICTS } from './blocks.js';
+import { baseName } from '../cockpit/feuer.js';
+import { answerText, line, plain } from './blocks.js';
 import { sectionText } from './collect.js';
 
 /**
- * Große Rituale: Feuersturm-Rückblick, Aschezeit und Zyklus-Retro. Derselbe Weg wie bei Tag und
- * Woche. Ein Bogen liegt unter dem letzten Tag des Feuersturms oder Zyklus, um den es geht.
+ * Große Rituale: Feuersturm-Rückblick, Aschezeit und Ära-Blick. Derselbe Weg wie bei Tag und
+ * Woche. Ein Bogen liegt unter dem letzten Tag des Feuersturms, Zyklus oder Flugs, um den es geht.
+ * Seit 2027 hat ein Feuersturm eine Richtung statt drei Zielen, und der Ära-Blick zum Jahreswechsel
+ * ersetzt die Zyklus-Retro. Ältere Notizen bleiben lesbar; Bögen der Art `cycleRetro` bietet
+ * Laterne nicht mehr an.
  *
  * shortcut: Archivieren, das MOC, offene Aufgaben in Zunder und die Ideen-Inventur bleiben bei den
  * Skills; hierher holen, wenn das am Telefon wirklich fehlt.
  */
-export const RITUAL_KINDS = ['stormReview', 'ashes', 'cycleRetro'];
-const NOTE_TYPE = { stormReview: 'feuersturm-review', ashes: 'aschezeit', cycleRetro: 'zyklus-retro' };
+export const RITUAL_KINDS = ['stormReview', 'ashes', 'eraReview'];
+const NOTE_TYPE = { stormReview: 'feuersturm-review', ashes: 'aschezeit', eraReview: 'ära-blick' };
 /** So lange nach dem Ende wird ein Ritual noch angeboten. */
-const DAYS = { stormReview: 28, ashes: 14, cycleRetro: 28 };
+const DAYS = { stormReview: 28, ashes: 14, eraReview: 28 };
 /** Sammelordner der Feuerstürme; im Archiv liegt jeder in seinem eigenen. */
 const STORMS = /^feuerst(ü|u\u0308)rme$/i;
-const ICON = { reached: '🟢', partly: '🟡', missed: '🔴' };
+const FLIGHT = 'flug';
+const CYCLE = 'phönix-zyklus';
+const ERAS = ['phönix-ära', 'ära'];
 
 const day = (v) => /^\d{4}-\d{2}-\d{2}/.exec(v instanceof Date ? v.toISOString() : String(v ?? ''))?.[0] ?? null;
 const dmy = (iso) => iso.split('-').reverse().join('.');
 /** `[[Ordner/Name|Alias]]` → `Name` */
 const linked = (v) => baseName(String(Array.isArray(v) ? v[0] : v ?? '').replace(/^\[\[|\]\]$/g, '').split(/[|#]/)[0]);
 const folderOf = (path) => path.split('/').slice(0, -1).join('/');
-const number = (v) => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+/** Punkte einer Markdown-Liste, ohne Kästchen und Fettdruck. */
+export const listItems = (text) => [...String(text ?? '').matchAll(/^\s*(?:[-*]|\d+\.)\s+(?:\[.\]\s+)?(.+)$/gm)].map((m) => m[1].replace(/\*\*/g, '').trim()).filter(Boolean);
+/** Feuersturm aus dem Namen: `Feuersturm 2027-Q1` → `2027-Q1`. */
+const labelOf = (title) => title.replace(/^Feuersturm\s+/i, '');
 
 export function createRitualCollector({ index }) {
   const notes = (type) => index.notesOfType(type);
@@ -32,8 +40,20 @@ export function createRitualCollector({ index }) {
     return row && !row.sensitivity ? String(row.content ?? '').replace(/^---\n[\s\S]*?\n---\n/, '') : '';
   };
   const about = (type, key, title) => notes(type).filter((n) => linked(n.frontmatter[key]) === title);
-  const ended = (type) => notes(type).map((n) => ({ path: n.path, title: baseName(n.path), end: day(n.frontmatter.ende), frontmatter: n.frontmatter })).filter((n) => n.end).sort((a, b) => b.end.localeCompare(a.end));
+  const ended = (type) => notes(type).map((n) => ({ path: n.path, type, title: baseName(n.path), end: day(n.frontmatter.ende), frontmatter: n.frontmatter })).filter((n) => n.end).sort((a, b) => b.end.localeCompare(a.end));
   const inside = (kind, end, today, from) => from <= today && today <= addDays(end, DAYS[kind]);
+  /** Zyklus oder Flug, zu dem ein Feuersturm gehört. */
+  const holderOf = (fm) => {
+    const flight = linked(fm.flug);
+    const found = flight && notes(FLIGHT).find((n) => baseName(n.path) === flight);
+    if (found) return found;
+    const cycle = linked(fm.zyklus);
+    return (cycle && notes(CYCLE).find((n) => baseName(n.path) === cycle)) || null;
+  };
+  const eraOf = (fm) => {
+    const name = linked(fm['ära']);
+    return (name && ERAS.flatMap(notes).find((n) => baseName(n.path) === name)) || null;
+  };
 
   /** Rituale, deren Zeit gekommen ist. `ok`: Es gibt noch keine Notiz dazu. */
   function due(today) {
@@ -44,74 +64,79 @@ export function createRitualCollector({ index }) {
       if (inside('stormReview', storm.end, today, addDays(storm.end, -2))) out.push({ kind: 'stormReview', date: storm.end, title: storm.title, parent: storm, ok: !reviewed });
       if (reviewed && inside('ashes', storm.end, today, addDays(storm.end, 1))) out.push({ kind: 'ashes', date: storm.end, title: storm.title, parent: storm, ok: !about(NOTE_TYPE.ashes, 'feuersturm', storm.title).length });
     }
-    // Erst nach dem letzten Tag: Der liegt in der Ruhewoche.
-    const cycle = ended('phönix-zyklus').find((c) => c.end < today);
-    if (cycle && inside('cycleRetro', cycle.end, today, addDays(cycle.end, 1))) out.push({ kind: 'cycleRetro', date: cycle.end, title: cycle.title, parent: cycle, ok: !about(NOTE_TYPE.cycleRetro, 'zyklus', cycle.title).length });
+    // Erst nach dem letzten Tag. Der Zyklus 2026-H2 ist der letzte; danach endet jedes Jahr ein Flug.
+    const span = [...ended(CYCLE), ...ended(FLIGHT)].sort((a, b) => b.end.localeCompare(a.end)).find((c) => c.end < today);
+    if (span && inside('eraReview', span.end, today, addDays(span.end, 1))) {
+      const key = span.type === FLIGHT ? 'flug' : 'zyklus';
+      // Eine Zyklus-Retro alter Art zählt auch.
+      const done = about(NOTE_TYPE.eraReview, key, span.title).length || (key === 'zyklus' && about('zyklus-retro', 'zyklus', span.title).length);
+      out.push({ kind: 'eraReview', date: span.end, title: span.title, parent: span, ok: !done });
+    }
     return out;
   }
 
-  /** `### Ziel …` oder, im Zyklus, die Überschriften unter „Zyklus-Ziele“. */
-  function goalsOf(text, heading) {
-    const own = sectionText(text, heading);
-    const names = [...(own || text).matchAll(/^### (.+)$/gm)].map((m) => m[1]);
-    const listed = names.length ? names : [...own.matchAll(/^(?:[-*]|\d+\.)\s+(?:\[.\]\s+)?(.+)$/gm)].map((m) => m[1]);
-    return listed.slice(0, 6).map((t, i) => ({ id: `g${i + 1}`, title: plain(/^\*\*(.+?)\*\*/.exec(t)?.[1] ?? t.replace(/\*\*/g, '')).slice(0, 160), done: false }));
-  }
-
   const weeksOf = (storm) => about('feuer-review', 'feuersturm', storm.title)
-    .map((n) => ({ path: n.path, title: baseName(n.path), week: Number(/\d+/.exec(String(n.frontmatter.woche ?? ''))?.[0] ?? 0), score: number(n.frontmatter.score ?? n.frontmatter.execution_score) }))
+    .map((n) => ({ path: n.path, title: baseName(n.path), week: Number(/\d+/.exec(String(n.frontmatter.woche ?? ''))?.[0] ?? 0) }))
     .filter((w) => w.week >= 1 && w.week <= 12)
     .sort((a, b) => a.week - b.week);
 
   function collect({ kind, title, parent }, today) {
     const text = bodyOf(parent.path);
-    const cycle = kind === 'cycleRetro' ? null : linked(parent.frontmatter.zyklus);
-    const cycleNote = cycle && notes('phönix-zyklus').find((n) => baseName(n.path) === cycle);
-    const base = { table: cycleNote?.path ?? null, cycle: cycle || null, title, path: parent.path, folder: folderOf(parent.path), today, end: parent.end };
+    const base = { title, path: parent.path, folder: folderOf(parent.path), today, end: parent.end };
     if (kind === 'stormReview') {
+      const holder = holderOf(parent.frontmatter);
       const weeks = weeksOf(parent);
-      const scores = weeks.filter((w) => w.score !== null);
-      const mean = (list) => (list.length ? Math.round(list.reduce((n, w) => n + w.score, 0) / list.length) : null);
-      const [early, late] = [mean(scores.filter((w) => w.week <= 6)), mean(scores.filter((w) => w.week > 6))];
+      const direction = plain(sectionText(text, 'Richtung').split(/\n\s*\n/)[0] ?? '').slice(0, 400);
+      const updrafts = listItems(sectionText(text, 'Aufwinde')).slice(0, 6).map((t, i) => ({ id: `u${i + 1}`, text: line(plain(t), 120) }));
       const facts = {
-        average: mean(scores),
-        trend: early === null || late === null ? null : late - early > 5 ? 'steigend' : early - late > 5 ? 'fallend' : 'stabil',
-        course: scores.map((w) => `W${w.week}: ${w.score}`),
+        direction: direction || null,
+        updrafts: updrafts.map((u) => u.text),
         missingWeeks: Array.from({ length: 12 }, (_, i) => i + 1).filter((n) => !weeks.some((w) => w.week === n)).map((n) => `W${n}`),
       };
-      const pick = (body) => ['Feuer-Ziel', 'Was lief gut?', 'Was hat gebremst?', 'Anpassungen für nächste Woche', 'Fazit'].map((h) => sectionText(body, h)).filter(Boolean).join('\n').slice(0, 1800);
+      const pick = (body) => ['Feuer-Ziel', 'Fokus', 'Was lief gut?', 'Was hat gebremst?', 'Anpassungen für nächste Woche', 'Fazit'].map((h) => sectionText(body, h)).filter(Boolean).join('\n').slice(0, 1800);
       return {
-        ritual: { ...base, facts, weeks: weeks.map((w) => w.title) },
-        top: goalsOf(text, 'Ziele (max. 3)'),
+        ritual: { ...base, table: holder?.path ?? null, cycle: holder && holder.type !== FLIGHT ? baseName(holder.path) : null, label: labelOf(title), facts, updrafts, weeks: weeks.map((w) => w.title) },
+        top: [],
         material: {
           storm: text.slice(0, 12_000),
+          course: holder ? sectionText(bodyOf(holder.path), 'Kurs').slice(0, 1500) || null : null,
           weeks: weeks.map((w) => ({ week: `W${w.week}`, text: pick(bodyOf(w.path)) })),
           experiments: about('experiment', 'feuersturm', title).slice(0, 8).map((n) => ({ name: baseName(n.path), result: n.frontmatter.ergebnis ?? null, text: bodyOf(n.path).slice(0, 1200) })),
         },
       };
     }
     if (kind === 'ashes') {
+      const holder = holderOf(parent.frontmatter);
       const [review] = about(NOTE_TYPE.stormReview, 'feuersturm', title);
       const last = notes(NOTE_TYPE.ashes).filter((n) => !n.path.includes('_archiv')).at(-1);
       const own = folderOf(parent.path);
-      return { ritual: { ...base, facts: {}, folder: last ? folderOf(last.path) : STORMS.test(baseName(own)) ? `${folderOf(own)}/aschezeiten` : own }, top: [], material: { review: bodyOf(review?.path).slice(0, 12_000) } };
+      return {
+        ritual: { ...base, table: holder?.path ?? null, cycle: holder && holder.type !== FLIGHT ? baseName(holder.path) : null, facts: {}, folder: last ? folderOf(last.path) : STORMS.test(baseName(own)) ? `${folderOf(own)}/aschezeiten` : own },
+        top: [],
+        material: { review: bodyOf(review?.path).slice(0, 12_000) },
+      };
     }
-    const storms = about('feuersturm', 'zyklus', title).sort((a, b) => String(day(a.frontmatter.ende)).localeCompare(String(day(b.frontmatter.ende)))).map((n) => {
+    // Ära-Blick: das Jahr des Zyklus oder Flugs, der gerade zu Ende ging.
+    const span = parent.type === FLIGHT ? 'flug' : 'zyklus';
+    const storms = about('feuersturm', span, title).sort((a, b) => String(day(a.frontmatter.ende)).localeCompare(String(day(b.frontmatter.ende)))).map((n) => {
       const name = baseName(n.path);
       const [review] = about(NOTE_TYPE.stormReview, 'feuersturm', name);
-      return { name, path: review?.path ?? null, score: number(review?.frontmatter['ø_execution_score']), verdict: review?.frontmatter.bilanz ?? null };
+      return { name, path: review?.path ?? null };
     });
-    const era = linked(parent.frontmatter['ära']);
-    const eraNote = [...notes('phönix-ära'), ...notes('ära')].find((n) => baseName(n.path) === era);
+    const eraNote = eraOf(parent.frontmatter);
     return {
-      ritual: { ...base, table: eraNote?.path ?? null, era: era || null, facts: { storms: storms.map(({ name, score, verdict }) => ({ name, score, verdict })) } },
-      top: goalsOf(text, 'Zyklus-Ziele'),
+      ritual: {
+        ...base, span, year: parent.end.slice(0, 4), table: eraNote?.path ?? null, era: eraNote ? baseName(eraNote.path) : linked(parent.frontmatter['ära']) || null,
+        folder: eraNote ? [folderOf(eraNote.path), 'flüge'].filter(Boolean).join('/') : base.folder,
+        facts: { storms: storms.map((s) => s.name) },
+      },
+      top: [],
       material: {
-        cycle: text.slice(0, 10_000),
-        reviews: storms.map((s) => ({ storm: s.name, text: bodyOf(s.path).slice(0, 14_000) })),
-        between: about('zwischenbilanz', 'zyklus', title).map((n) => bodyOf(n.path).slice(0, 4000)),
-        ashes: about(NOTE_TYPE.ashes, 'zyklus', title).map((n) => bodyOf(n.path).slice(0, 3000)),
-        era: bodyOf(eraNote?.path).slice(0, 5000),
+        [span === 'flug' ? 'flight' : 'cycle']: text.slice(0, 10_000),
+        reviews: storms.map((s) => ({ storm: s.name, text: bodyOf(s.path).slice(0, 8000) })),
+        between: span === 'zyklus' ? about('zwischenbilanz', 'zyklus', title).map((n) => bodyOf(n.path).slice(0, 4000)) : [],
+        ashes: about(NOTE_TYPE.ashes, span, title).map((n) => bodyOf(n.path).slice(0, 3000)),
+        era: bodyOf(eraNote?.path).slice(0, 8000),
       },
     };
   }
@@ -123,22 +148,25 @@ export function createRitualCollector({ index }) {
 const PARENT = {
   stormReview: { type: 'feuersturm', heading: '12-Wochen-Review', closes: 'Feuersturm abgeschlossen' },
   ashes: { type: 'feuersturm', heading: 'Aschezeit danach', closes: null },
-  cycleRetro: { type: 'phönix-zyklus', heading: 'Reviews & Bilanzen', closes: 'Zyklus abgeschlossen' },
+  eraReview: { type: CYCLE, heading: 'Reviews & Bilanzen', closes: 'Zyklus abgeschlossen' },
 };
-export const parentOf = (sheet) => PARENT[sheet.kind];
+const FLIGHT_PARENT = { type: FLIGHT, heading: 'Ära-Blick', closes: 'Flug abgeschlossen' };
+export const parentOf = (sheet) => (sheet.kind === 'eraReview' && sheet.ritual.span === 'flug' ? FLIGHT_PARENT : PARENT[sheet.kind]);
 
 export function ritualEntries(sheet, add) {
-  const { closes } = PARENT[sheet.kind];
-  add('ritualNote', { stormReview: 'Review-Notiz des Feuersturms', ashes: 'Notiz zur Aschezeit', cycleRetro: 'Retro-Notiz des Zyklus' }[sheet.kind]);
+  const { closes } = parentOf(sheet);
+  add('ritualNote', { stormReview: 'Rückblick-Notiz des Feuersturms', ashes: 'Notiz zur Aschezeit', eraReview: 'Notiz zum Ära-Blick' }[sheet.kind]);
   add('ritualLink', `Link in „${sheet.ritual.title}“`);
   if (sheet.ritual.table) add('ritualTable', `Status in „${baseName(sheet.ritual.table)}“`);
   if (closes) add('ritualClose', closes);
 }
 
 /** Abschnitt mit neuem Stand in der Tabellenzeile dieses Rituals; `null`: keine passende Zeile. */
-export function markRow(section, { kind, ritual, answers, blocks }, note) {
+export function markRow(section, { kind, ritual }, note) {
   const start = dmy(addDays(ritual.end, 1));
-  const mine = (cells) => (kind === 'ashes' ? cells.some((c) => c.trim() === start) : cells.some((c) => c.includes(`[[${ritual.title}]]`) || (kind === 'stormReview' && c.trim() === dmy(ritual.end))));
+  const mine = (cells) => (kind === 'ashes'
+    ? cells.some((c) => c.trim() === start)
+    : cells.some((c) => c.includes(`[[${ritual.title}]]`) || (kind === 'stormReview' && (c.trim() === dmy(ritual.end) || c.trim() === ritual.label))));
   const lines = String(section ?? '').split('\n');
   let head = null;
   for (const [i, text] of lines.entries()) {
@@ -148,14 +176,12 @@ export function markRow(section, { kind, ritual, answers, blocks }, note) {
     else if (mine(cells)) {
       const status = head.indexOf('Status');
       if (status === -1) return null;
-      const verdict = blocks.find((b) => b.use === 'verdict' && answers[b.id]);
-      const label = verdict && VERDICTS.find((v) => v.id === answers[verdict.id].option)?.text;
       if (kind === 'ashes') cells[status] = ` 🌑 läuft → [[${note}]] `;
-      if (kind === 'stormReview') cells[status] = ` ✅ abgeschlossen → [[${ritual.title}]] · [[${note}\\|Review]]${ritual.facts.average === null ? '' : ` Ø ${ritual.facts.average}`}${label ? ` · ${label}` : ''} `;
-      if (kind === 'cycleRetro') {
+      if (kind === 'stormReview') cells[status] = ` ✅ abgeschlossen → [[${ritual.title}]] · [[${note}\\|Rückblick]] `;
+      if (kind === 'eraReview') {
         cells[status] = ' ✅ Abgeschlossen ';
         const link = head.indexOf('Link') === -1 ? status : head.indexOf('Link');
-        if (!cells[link].includes(`[[${note}`)) cells[link] = ` ${[cells[link].trim(), `[[${note}\\|Retro]]`].filter(Boolean).join(' · ')} `;
+        if (!cells[link].includes(`[[${note}`)) cells[link] = ` ${[cells[link].trim(), `[[${note}\\|Ära-Blick]]`].filter(Boolean).join(' · ')} `;
       }
       lines[i] = cells.join('|');
       return lines.join('\n');
@@ -173,7 +199,7 @@ export function linkLine(before, link) {
 const nameOf = ({ kind, ritual }) => ({
   stormReview: `Feuersturm-Review ${ritual.title}`,
   ashes: `Aschezeit ${addDays(ritual.end, 1).slice(0, 7)}`,
-  cycleRetro: `Zyklus-Retro ${ritual.title}`,
+  eraReview: `Ära-Blick ${ritual.year}`,
 })[kind];
 
 function folderFor({ kind, ritual }) {
@@ -182,8 +208,17 @@ function folderFor({ kind, ritual }) {
   return STORMS.test(parts.at(-1)) ? [...parts.slice(0, -1), 'reviews'].join('/') : ritual.folder;
 }
 
+/** Fragen des Ära-Blicks, so stehen sie auch in der Notiz. */
+export const ERA_QUESTIONS = {
+  real: 'Was ist wahr geworden oder näher gerückt?',
+  notMore: 'Was will ich nicht mehr, oder nicht mehr so?',
+  reachable: 'Was ist unter heutigen Umständen erreichbar?',
+  course: 'Welchen Kurs nimmt der nächste Flug?',
+};
+
 export function ritualNote(sheet) {
-  const { kind, ritual, blocks, answers, top } = sheet;
+  const { kind, ritual, blocks, answers } = sheet;
+  if (!RITUAL_KINDS.includes(kind)) throw new Error('Diesen Bogen gibt es nicht mehr; die Notiz bitte in Obsidian schreiben');
   const { title, facts, today, era, weeks = [] } = ritual;
   const block = (use) => blocks.find((b) => b.use === use && answers[b.id]);
   const text = (use) => {
@@ -191,13 +226,6 @@ export function ritualNote(sheet) {
     return b ? answerText(b, answers[b.id], plain).trim().replace(/^(#{1,6}\s)/gm, '\\$1') : '';
   };
   const section = (heading, body, level = '##') => (body ? ['', `${level} ${heading}`, '', body] : []);
-  const verdict = block('verdict') && answers[block('verdict').id];
-  const results = block('results');
-  const items = results ? answers[results.id].items : {};
-  const goals = results && top.length
-    ? ['| Ziel | Stand | Ergebnis |', '|------|-------|----------|', ...results.options.map((o) => `| ${cell(plain(o.text))} | ${cell(plain(o.hint)) || '–'} | ${items[o.id] ? `${ICON[items[o.id]]} ${RESULTS.find((r) => r.id === items[o.id]).text}` : 'offen gelassen'} |`)].join('\n')
-    : '';
-  const bilanz = verdict ? [VERDICTS.map((v) => `- [${verdict.option === v.id ? 'x' : ' '}] ${v.text}`).join('\n'), verdict.text ? plain(verdict.text) : ''].filter(Boolean).join('\n\n') : '';
   const notes = blocks.filter((b) => b.use === 'note' && answers[b.id]).map((b) => `- ${plain(b.question)} ${answerText(b, answers[b.id], plain).replace(/\s*\n\s*/g, ' ')}`).join('\n');
   const type = NOTE_TYPE[kind];
   const name = nameOf(sheet);
@@ -205,13 +233,16 @@ export function ritualNote(sheet) {
   const head = (fields, heading, quote) => ['---', `type: ${type}`, `date: ${today}`, 'tags:', '  - phönix-progression', `  - ${type}`, ...fields.filter(Boolean), '---', '', `# ${heading}`, '', ...quote.filter(Boolean).map((q) => `> ${q}`)];
   let lines;
   if (kind === 'stormReview') {
-    const facts_ = [facts.average === null ? '' : `- Ø Score: **${facts.average}/100**`, facts.trend ? `- Trend: ${facts.trend}` : '', facts.course.length ? `- Verlauf: ${facts.course.join(' · ')}` : ''].filter(Boolean).join('\n');
+    const carried = block('updrafts');
+    const updrafts = carried ? carried.options.map((o) => `- [${answers[carried.id].options.includes(o.id) ? 'x' : ' '}] ${plain(o.text)}`).join('\n') : '';
     lines = [
-      ...head([`feuersturm: "${link(title)}"`, facts.average !== null && `ø_execution_score: ${facts.average}`, verdict?.option && `bilanz: ${verdict.option}`], `Feuersturm-Review: ${title}`, [`Datum: **${dmy(today)}**`, `Feuersturm: ${link(title)}`]),
-      ...section('Execution-Verlauf', facts_), ...section('Ziele — Lag-Metriken final', goals),
-      ...section('Was funktioniert hat', text('good')), ...section('Was nicht funktioniert hat', text('blocked')),
-      ...section('Tieferliegende Strukturen', text('structures')), ...section('Verbesserungen für nächsten Feuersturm', text('adjust')),
-      ...section('Notizen', notes), ...section('Gesamteinschätzung', bilanz), ...section('Verlinkte Feuer-Reviews', weeks.map((w) => `- ${link(w)}`).join('\n')),
+      ...head([`feuersturm: "${link(title)}"`], `Feuersturm-Rückblick: ${title}`, [`Datum: **${dmy(today)}**`, `Feuersturm: ${link(title)}`]),
+      ...section('Richtung', facts.direction ? plain(facts.direction) : ''),
+      ...section('Wohin die Richtung geführt hat', text('led')),
+      ...section('Aufwinde, die getragen haben', updrafts),
+      ...section('Was ist anders?', text('different')), ...section('Was habe ich gelernt?', text('learned')),
+      ...section('Stimmt der Kurs noch?', text('course')), ...section('Was kommt als Nächstes?', text('next')),
+      ...section('Notizen', notes), ...section('Verlinkte Feuer-Reviews', weeks.map((w) => `- ${link(w)}`).join('\n')),
     ];
   } else if (kind === 'ashes') {
     const energy = block('energy') && answers[block('energy').id].number;
@@ -225,14 +256,12 @@ export function ritualNote(sheet) {
       '', '## Notizen während der Woche',
     ];
   } else {
-    const correction = block('correction') && answers[block('correction').id];
+    const span = ritual.span === 'flug' ? 'flug' : 'zyklus';
     lines = [
-      ...head([`zyklus: "${link(title)}"`, ...facts.storms.map((s, i) => `feuersturm_${i + 1}: "${link(s.name)}"`), era && `ära: "${link(era)}"`, verdict?.option && `bilanz: ${verdict.option}`], `Zyklus-Retro: ${title}`, [`Datum: **${dmy(today)}**`, `Zyklus: ${link(title)}`, era && `Ära: ${link(era)}`]),
-      ...section('Feuerstürme', facts.storms.map((s) => `- ${[link(s.name), s.score !== null && `Ø ${s.score}/100`, s.verdict && plain(s.verdict)].filter(Boolean).join(' · ')}`).join('\n')),
-      ...section('Zyklus-Ziele — Endstand', goals), ...section('Was erreicht wurde', text('achieved')), ...section('Was verworfen oder geändert wurde', text('changed')),
-      ...section('Erkenntnisse für den nächsten Zyklus', text('insights')),
-      ...section('Alignment mit der Ära', [['Zahlen die Ergebnisse auf die Langzeitvision ein?', text('vision')], ['Müssen Werte oder Leitziele angepasst werden?', text('values')]].filter(([, a]) => a).map(([q, a]) => `**${q}**\n${a}`).join('\n\n')),
-      ...section('Notizen', notes), ...section('Bilanz', [bilanz, correction ? `Kurskorrektur nötig: **${correction.option ?? plain(correction.text)}**` : ''].filter(Boolean).join('\n\n')),
+      ...head([`jahr: ${ritual.year}`, `${span}: "${link(title)}"`, era && `ära: "${link(era)}"`], `Ära-Blick ${ritual.year}`, [`Datum: **${dmy(today)}**`, `${span === 'flug' ? 'Flug' : 'Zyklus'}: ${link(title)}`, era && `Ära: ${link(era)}`]),
+      ...section('Feuerstürme', facts.storms.map((s) => `- ${link(s)}`).join('\n')),
+      ...Object.entries(ERA_QUESTIONS).flatMap(([use, question]) => section(question, text(use))),
+      ...section('Notizen', notes),
     ];
   }
   return { path: `${folderFor(sheet)}/${name}.md`, content: `${lines.join('\n')}\n` };

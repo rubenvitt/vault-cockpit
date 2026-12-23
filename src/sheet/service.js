@@ -131,15 +131,16 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     const { ritual, top, material } = rituals.collect(target, today());
     // `free`: Die Aschezeit wird nicht ausgewertet.
     const sheet = { id, date, kind, revision, free: kind === 'ashes', state: 'open', createdAt: stamp(), day: { date, goal: null, events: [], tasks: [], sources: {} }, ritual, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
+    const ctx = { top, updrafts: ritual.updrafts ?? [] };
     let made = null;
     if (claude.available()) {
       try {
-        made = cleanSheet(await claude.write({ ...ritualRequest(kind, { sheet, material, today: today() }), schema: sheetSchema(kind), timeoutMs: TIMEOUT_MS }), kind, { top });
+        made = cleanSheet(await claude.write({ ...ritualRequest(kind, { sheet, material, today: today() }), schema: sheetSchema(kind), timeoutMs: TIMEOUT_MS }), kind, ctx);
       } catch (err) {
         logger.warn?.(`Bogen ${id}: Claude hat keinen Bogen geliefert, Kurzbogen: ${err.message}`);
       }
     }
-    return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, { top })) };
+    return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, ctx)) };
   }
 
   /** Zwischen Vorbereiten und Abschicken vergehen Tage: Datum und Kennzahlen gelten vom Abschicken. */
@@ -342,6 +343,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
           if (sheet.sendId === sendId) return sheet;
           throw new ActionError('Der Bogen ist schon abgeschickt', 409);
         }
+        // Etwa eine Zyklus-Retro von vor 2027: lesbar, aber nichts mehr einzutragen.
+        if (!KINDS.includes(sheet.kind) && !isWeek(sheet.kind) && !isRitual(sheet.kind)) throw new ActionError('Diesen Bogen gibt es nicht mehr', 410);
         if (sheet.revision !== Number(revision)) throw new ActionError('Es gibt einen neueren Bogen. Deine Antworten sind noch auf dem Gerät.', 409);
         const clean = cleanAnswers(answers, sheet.blocks);
         if (sheet.kind === 'weekPlan' && !sheet.blocks.some((b) => b.use === 'goal' && clean[b.id])) throw new ActionError('Es fehlt noch der Fokus: worum es diese Woche geht');

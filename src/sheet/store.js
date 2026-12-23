@@ -4,10 +4,11 @@ import { writePrivate } from '../cockpit/settings.js';
 
 /**
  * Bögen als JSON-Dateien, eine je Bogen: `2026-02-10-plan.json`, für die Woche unter ihrem Montag,
- * für die großen Rituale unter dem letzten Tag des Feuersturms oder Zyklus. Wird ein Bogen neu erstellt,
+ * für die großen Rituale unter dem letzten Tag des Feuersturms, Zyklus oder Flugs. Wird ein Bogen neu erstellt,
  * bleibt der alte als `2026-02-10-plan~1.json` liegen; gelöscht wird nie.
  */
-const KIND = 'plan|review|weekPlan|weekReview|stormReview|ashes|cycleRetro';
+// `cycleRetro` gibt es nicht mehr, alte Bögen bleiben lesbar.
+const KIND = 'plan|review|weekPlan|weekReview|stormReview|ashes|eraReview|cycleRetro';
 const ID = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-(${KIND})$`);
 const FILE = new RegExp(`^\\d{4}-\\d{2}-\\d{2}-(${KIND})(~\\d+)?\\.json$`);
 

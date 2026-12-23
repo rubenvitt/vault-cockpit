@@ -32,7 +32,8 @@ public struct SheetDay: Decodable, Equatable, Sendable {
         case .review: review
         case .weekPlan: weekly?.plan.sheet
         case .weekReview: weekly?.review.sheet
-        case .stormReview, .ashes, .cycleRetro: ritual(kind)?.sheet
+        case .stormReview, .ashes, .eraReview, .cycleRetro: ritual(kind)?.sheet
+        case .unknown: nil
         }
     }
 
@@ -41,7 +42,8 @@ public struct SheetDay: Decodable, Equatable, Sendable {
         case .plan, .review: busy.contains(kind.rawValue)
         case .weekPlan: weekly?.plan.busy == true
         case .weekReview: weekly?.review.busy == true
-        case .stormReview, .ashes, .cycleRetro: ritual(kind)?.busy == true
+        case .stormReview, .ashes, .eraReview, .cycleRetro: ritual(kind)?.busy == true
+        case .unknown: false
         }
     }
 
@@ -54,8 +56,9 @@ public struct SheetDay: Decodable, Equatable, Sendable {
         case .review: if date == sheet.date { review = sheet }
         case .weekPlan: if weekly?.plan.date == sheet.date { weekly?.plan.sheet = sheet }
         case .weekReview: if weekly?.review.date == sheet.date { weekly?.review.sheet = sheet }
-        case .stormReview, .ashes, .cycleRetro:
+        case .stormReview, .ashes, .eraReview, .cycleRetro:
             if let i = rituals?.firstIndex(where: { $0.kind == sheet.kind && $0.date == sheet.date }) { rituals?[i].sheet = sheet }
+        case .unknown: break
         }
     }
     /// Quellen, die gerade nicht gelesen wurden, in Worten.
@@ -66,7 +69,14 @@ public struct SheetDay: Decodable, Equatable, Sendable {
 }
 
 public enum SheetKind: String, Codable, CaseIterable, Sendable {
-    case plan, review, weekPlan, weekReview, stormReview, ashes, cycleRetro
+    /// `cycleRetro` bietet der Server seit 2027 nicht mehr an; alte Bögen bleiben lesbar.
+    /// `unknown`: eine Art, die erst ein neuerer Server kennt. Sie steht nirgends auf dem Blatt.
+    case plan, review, weekPlan, weekReview, stormReview, ashes, eraReview, cycleRetro, unknown
+
+    public init(from decoder: Decoder) throws {
+        self = SheetKind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+
     public var title: String {
         switch self {
         case .plan: "Tagesplanung"
@@ -75,17 +85,19 @@ public enum SheetKind: String, Codable, CaseIterable, Sendable {
         case .weekReview: "Wochenrückblick"
         case .stormReview: "Feuersturm-Rückblick"
         case .ashes: "Aschezeit"
+        case .eraReview: "Ära-Blick"
         case .cycleRetro: "Zyklus-Retro"
+        case .unknown: "Bogen"
         }
     }
     public var isWeekly: Bool { self == .weekPlan || self == .weekReview }
-    public var isRitual: Bool { self == .stormReview || self == .ashes || self == .cycleRetro }
+    public var isRitual: Bool { self == .stormReview || self == .ashes || self == .eraReview || self == .cycleRetro }
 }
 
-/// Rückblick auf einen Feuersturm oder Zyklus, oder der Beginn der Ruhewoche.
+/// Rückblick auf einen Feuersturm, Ära-Blick zum Jahreswechsel, oder der Beginn der Ruhewoche.
 public struct SheetRitual: Decodable, Equatable, Sendable {
     public let kind: SheetKind
-    /// Letzter Tag des Feuersturms oder Zyklus, um den es geht.
+    /// Letzter Tag des Feuersturms, Zyklus oder Flugs, um den es geht.
     public let date: String
     public let title: String
     public let busy: Bool
