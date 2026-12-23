@@ -12,6 +12,10 @@ const IDEA_HEADINGS = ['Verbindungen', 'Querverbindungen'];
 const STATUS = ['active', 'draft', 'faded', 'stale'];
 const CREATE_STATUS = ['draft', 'active'];
 const REQUIRED = ['type', 'title', 'summary', 'status', 'confidence', 'tags'];
+// Wie im Wiki-Schema (mycel.py lint, Kategorie meta): Einzeiler mit höchstens 80 Zeichen.
+const SUMMARY_MAX = 80;
+// Datumsfelder einer neuen Seite; fehlen sie, setzt der Wächter den Tag des Laufs ein.
+const DATED = ['created', 'updated'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const WIKILINK = /^\[\[[^[\]\n]+\]\]$/;
 const NEW_ENTRY = { relations: /^[a-z-]+ \[\[[^\]]+\]\]$/, sources: /\[\[[^\]]+\]\]/ };
@@ -89,7 +93,8 @@ function checkHeading(content, heading) {
  *
  * - Ändern: Seiten unter `wiki/{concepts,entities,synthesis,sources,questions,procedures}/`
  *   (auch Unterordner), nie Log, Index, versteckte Ordner oder durch einen Symlink.
- * - Anlegen: nur in `wiki/concepts`, `wiki/synthesis`, `wiki/procedures`, mit striktem, vollständigem Frontmatter.
+ * - Anlegen: nur in `wiki/concepts`, `wiki/synthesis`, `wiki/procedures`, mit striktem, vollständigem Frontmatter;
+ *   `summary` ein Einzeiler mit höchstens 80 Zeichen, fehlende `created`/`updated` setzt der Wächter auf `today`.
  * - Frontmatter: nur `status`, `confirmed`, `decay`, `supersedes`, `superseded_by`,
  *   `relations` und `sources` (beide nur ergänzen). `vault_edit` darf das Frontmatter nicht ändern.
  * - Ideen (`00-inbox/Ideen/*.md`): nur anhängen, unter „Verbindungen“, sonst „Querverbindungen“,
@@ -97,7 +102,8 @@ function checkHeading(content, heading) {
  * - Verschieben nie; höchstens `maxPages` verschiedene Dateien.
  * Vor jeder erlaubten Schreibaktion sichert `snapshots.before` den Vorher-Stand.
  */
-export function guardTraumEditor(editor, { index, vaultPath, runId, snapshots, maxPages = 30, onWrite = () => {} }) {
+export function guardTraumEditor(editor, { index, vaultPath, runId, snapshots, today, maxPages = 30, onWrite = () => {} }) {
+  if (!DATE.test(String(today ?? ''))) throw new Error('Wächter braucht today als Datum JJJJ-MM-TT');
   const vaultReal = realpathSync(vaultPath);
   const touched = new Set();
   const created = new Set();
@@ -205,10 +211,20 @@ export function guardTraumEditor(editor, { index, vaultPath, runId, snapshots, m
       if (missing.length) throw new Error(`Neue Seite braucht Frontmatter mit ${REQUIRED.join(', ')}; es fehlen: ${missing.join(', ')}`);
       const status = rawStatus(block);
       if (!CREATE_STATUS.includes(status)) throw new Error(`status einer neuen Seite muss genau draft oder active sein, nicht „${status ?? fm.status}“`);
+      const summary = String(fm.summary);
+      if (/[\r\n]/.test(summary.trim())) throw new Error('summary muss ein Einzeiler sein');
+      const len = [...summary.trim()].length;
+      if (len > SUMMARY_MAX) throw new Error(`summary darf höchstens ${SUMMARY_MAX} Zeichen haben, nicht ${len}; kürzer fassen`);
+      for (const k of DATED) {
+        if (keys.includes(k) && !DATE.test(String(fm[k] ?? ''))) throw new Error(`${k} muss ein Datum JJJJ-MM-TT sein, nicht „${fm[k]}“`);
+      }
+      const add = DATED.filter((k) => !keys.includes(k)).map((k) => `${k}: ${today}`);
+      // Vor dem schließenden „---“ einfügen; der Rest der Seite bleibt Byte für Byte, wie der Agent ihn schrieb.
+      const page = add.length ? text.replace(block, block.replace(/(\r?\n)---(\r?\n)$/, (_, a, b) => `${a}${add.join(a)}${a}---${b}`)) : text;
       noSymlink(target);
       if (index.getNote(target) || exists(target)) throw new Error(`„${target}“ gibt es schon; bestehende Seiten ändern statt neu anlegen`);
       reserve(target);
-      const r = editor.create({ folder: dir, name, content: text });
+      const r = editor.create({ folder: dir, name, content: page });
       if (r?.changed) created.add(r.path);
       return done(r);
     },
