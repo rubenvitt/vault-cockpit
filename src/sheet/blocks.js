@@ -64,6 +64,27 @@ export const USES = {
     course: ['choice', 'text'],
     note: ['choice', 'checks', 'scale', 'text'],
   },
+  stormPlan: {
+    start: ['choice'],
+    direction: ['choice', 'text'],
+    evidence: ['text'],
+    updrafts: ['text'],
+    travel: ['checks', 'text'],
+    also: ['text', 'checks'],
+    later: ['text', 'checks'],
+    firstMove: ['choice', 'text'],
+    note: ['choice', 'checks', 'scale', 'text'],
+  },
+  flightPlan: {
+    course: ['choice', 'text'],
+    q1: ['choice', 'text'],
+    q2: ['choice', 'text'],
+    q3: ['choice', 'text'],
+    q4: ['choice', 'text'],
+    dates: ['checks', 'text'],
+    outside: ['choice', 'text'],
+    note: ['choice', 'checks', 'scale', 'text'],
+  },
 };
 
 /** Die Fächer legt der Server fest: Jedes löst eine bestimmte Änderung in Zunder aus. */
@@ -87,12 +108,17 @@ const FIXED = { goalStatus: RESULTS };
  * auf Knopfdruck (`ownFirst`). Nichts ist vorgewählt, denn selbst geschriebene Ziele werden eher
  * angegangen als vorformulierte.
  */
-export const OWN_FIRST = { weekPlan: ['goal', 'firstMove'], eraReview: ['course'] };
+export const OWN_FIRST = {
+  weekPlan: ['goal', 'firstMove'],
+  eraReview: ['course'],
+  stormPlan: ['direction', 'firstMove'],
+  flightPlan: ['course', 'q1', 'q2', 'q3', 'q4', 'outside'],
+};
 const ownFirst = (mode, use) => Boolean(OWN_FIRST[mode]?.includes(use));
 
 const UPWIND_QUESTION = 'Auf welchen Aufwind zahlt das ein?';
 
-const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 11, weekReview: 9, stormReview: 8, ashes: 8, eraReview: 6 };
+const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 11, weekReview: 9, stormReview: 8, ashes: 8, eraReview: 6, stormPlan: 10, flightPlan: 9 };
 const MAX_FLAMES = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -185,7 +211,7 @@ function cleanBlock(raw, mode, ctx) {
   }
   if (kind === 'compare') return ctx.top.length ? compareBlock(ctx.top, { ...raw, ...base }, Boolean(RITUAL_QUESTIONS[mode])) : null;
   // Zuordnung und Ziel-Ergebnis: Die Auswahl legt der Server fest, Claude schlägt nur vor.
-  const fixed = use === 'alignment' ? ctx.goals : use === 'updrafts' ? ctx.updrafts ?? [] : FIXED[use] ?? null;
+  const fixed = use === 'alignment' ? ctx.goals : use === 'updrafts' && kind === 'checks' ? ctx.updrafts ?? [] : use === 'start' ? ctx.starts ?? [] : FIXED[use] ?? null;
   // Aufwinde (ab 2027) fragen immer gleich, damit die Frage zum Feuersturm passt.
   if (use === 'alignment' && ctx.upwinds) base.question = UPWIND_QUESTION;
   if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, kind === 'choice' ? 1 : 6) } : null;
@@ -267,6 +293,29 @@ function required(mode, ctx) {
       text('good', 'Was lief gut?'),
       text('blocked', 'Was hat gebremst?'),
       text('adjust', 'Was änderst du nächste Woche?'),
+    ];
+  }
+  if (mode === 'stormPlan') {
+    return [
+      ...(ctx.starts?.length ? [{ id: 'start', kind: 'choice', use: 'start', question: 'Wann beginnt der Feuersturm?', reason: 'Zwölf Wochen ab diesem Montag.', options: ctx.starts, suggestion: [ctx.starts[0].id] }] : []),
+      text('direction', 'Wohin geht der Feuersturm? „Bis Ende … will ich …, weil …“'),
+      text('evidence', 'Woran sieht man es am Ende?'),
+      text('updrafts', 'Welche drei bis fünf Aufwinde geben den Wochen ihren Ausgangspunkt? Einer je Zeile.'),
+      text('travel', 'Welche Wochen bist du unterwegs oder im Dienst?'),
+      text('also', 'Was läuft außerdem, ohne Ziel?'),
+      text('later', 'Was kommt bewusst später?'),
+      text('firstMove', 'Was ist der erste Zug?'),
+    ];
+  }
+  if (mode === 'flightPlan') {
+    return [
+      text('course', 'Welchen Kurs nimmt der Flug? „In diesem Jahr geht es um …, weil …“'),
+      text('q1', 'Worum geht es im ersten Feuersturm? (festgelegt)'),
+      text('q2', 'Und im zweiten? (Vermutung)'),
+      text('q3', 'Im dritten? (Vermutung)'),
+      text('q4', 'Im vierten? (Vermutung)'),
+      text('dates', 'Welche festen Termine hat das Jahr? Einer je Zeile.'),
+      text('outside', 'Was bleibt in diesem Jahr bewusst draußen?'),
     ];
   }
   if (RITUAL_QUESTIONS[mode]) {

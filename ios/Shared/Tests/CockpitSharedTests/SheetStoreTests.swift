@@ -179,7 +179,8 @@ final class SheetStoreTests: XCTestCase {
         sheet["kind"] = "somethingNew"
         sheet["date"] = "2026-02-08"
         object["rituals"] = [["kind": "somethingNew", "date": "2026-02-08", "title": "Neu", "ok": true, "busy": false, "sheet": sheet]]
-        let transport = FakeTransport { _ in (200, try! JSONSerialization.data(withJSONObject: object)) }
+        let offered = try JSONSerialization.data(withJSONObject: object)
+        let transport = FakeTransport { _ in (200, offered) }
         let directory = try temporaryDirectory()
         let store = SheetStore(context: makeContext(transport, directory: directory), drafts: SheetDrafts(directory: directory.appending(path: "Boegen")))
         await store.load()

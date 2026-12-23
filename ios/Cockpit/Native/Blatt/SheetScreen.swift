@@ -113,6 +113,8 @@ struct SheetScreen: View {
         case .stormReview: "Feuersturm abschließen"
         case .ashes: "Festhalten"
         case .eraReview: "Jahr abschließen"
+        case .stormPlan: "Feuersturm festlegen"
+        case .flightPlan: "Flug festlegen"
         case .cycleRetro: "Zyklus abschließen"
         case .unknown: "Abschicken"
         }
@@ -151,7 +153,7 @@ struct SheetScreen: View {
                 }
                 .buttonStyle(InkButton(wide: true))
             }
-            Button(sheet.free ? "Festhalten" : submitTitle) {
+            Button(sheet.free && !kind.isRitual ? "Festhalten" : submitTitle) {
                 if !sheet.free, kind == .plan || kind == .weekPlan { UsageDays().note(.planned) }
                 Task { await store.submit(sheet) }
             }

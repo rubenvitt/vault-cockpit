@@ -1069,7 +1069,15 @@ Zyklus (`type: phönix-zyklus`, der letzte endet am 27.12.2026) oder Flugs (`typ
 (`type: ära-blick`) im Ordner `flüge/` neben der Ära an. Der Server legt die Notiz an, verlinkt sie, trägt den Stand
 in die Tabelle des Zyklus, Flugs oder der Ära ein und setzt Feuersturm, Zyklus oder Flug auf `abgeschlossen`. Ältere
 Feuerstürme mit drei Zielen bleiben lesbar; die Zyklus-Retro gibt es nicht mehr.
-Die Aschezeit wird nicht ausgewertet. Archivieren bleibt Handarbeit.
+Für Feuersturm und Flug gibt es Planungsbögen auf demselben Weg. Die Sturmplanung erscheint, wenn für den nächsten
+Montag kein Feuersturm läuft oder geplant ist, frühestens am Tag nach dem Rückblick des letzten. Sie legt
+`Feuersturm JJJJ-Qn` in `feuerstürme/` neben der Ära an (`type: feuersturm`, `start`, `ende` nach zwölf Wochen,
+`flug`; Abschnitte Richtung, Woran man es sieht, Aufwinde, Reisewochen, Außerdem, Bewusst später, Erster Zug) und
+trägt ihn in „Themen je Sturm“ des Flugs ein. Die Flugplanung erscheint von Dezember bis Januar, wenn das Jahr noch
+keinen Flug hat und der Ära-Blick geschrieben ist. Sie legt `Flug JJJJ` (`type: flug`) in `flüge/` an (Kurs, Themen je
+Sturm, Feste Termine, Was draußen bleibt) und schreibt den Kurs in die Flüge-Tabelle der Ära. Richtung, Kurs und
+erster Zug beginnen mit einem leeren Feld; Claudes Vorschläge zeigt die App nur auf Wunsch.
+Aschezeit und Planungen werden nicht ausgewertet. Archivieren bleibt Handarbeit.
 
 Der Eingang (`src/sheet/inbox.js`) nimmt Gesprochenes und Getipptes aus der App an, sichert es und ordnet es danach
 ein: Aufgabe (Zunder), Notiz (Inbox-Ordner), Erlebtes (Tagesnotiz) oder Antwort auf eine Frage im offenen Bogen.

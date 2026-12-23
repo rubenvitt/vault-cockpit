@@ -6,7 +6,7 @@ import { answerText, cleanAnswers, cleanSheet, fallbackSheet, freeGap, line, pla
 import { createApplier, H, planEntries } from './apply.js';
 import { clock, sectionText } from './collect.js';
 import { createRequest, evaluateRequest, evaluationSchema, ritualRequest, weekRequest } from './prompts.js';
-import { createRitualCollector, RITUAL_KINDS } from './ritual.js';
+import { createRitualCollector, PLAN_KINDS, RITUAL_KINDS } from './ritual.js';
 import { sheetId } from './store.js';
 import { createWeekCollector, mondayOf, WEEK_KINDS, weekTargets } from './week.js';
 
@@ -126,12 +126,26 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, ctx)) };
   }
 
+  /**
+   * Termine für eine Planung: was einmal oder zweimal vorkommt, ohne Wochenroutine. Höchstens so
+   * viele, dass Claude sie noch überblickt.
+   */
+  async function planEvents(kind, ritual, sources) {
+    const [from, days] = kind === 'stormPlan' ? [ritual.starts[0].id, 14 * 7 + 14] : [`${ritual.year}-01-01`, 366];
+    const all = await collector.read(sources, 'calendar', () => collector.events(from, days), []);
+    const count = new Map();
+    for (const e of all) count.set(e.title, (count.get(e.title) ?? 0) + 1);
+    return all.filter((e) => count.get(e.title) <= 2).slice(0, 200).map(({ title, date, allDay, from: start, location }) => ({ title, date, allDay, from: start, location }));
+  }
+
   async function buildRitual({ id, target, revision }) {
     const { kind, date } = target;
     const { ritual, top, material } = rituals.collect(target, today());
-    // `free`: Die Aschezeit wird nicht ausgewertet.
-    const sheet = { id, date, kind, revision, free: kind === 'ashes', state: 'open', createdAt: stamp(), day: { date, goal: null, events: [], tasks: [], sources: {} }, ritual, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
-    const ctx = { top, updrafts: ritual.updrafts ?? [] };
+    const sources = {};
+    if (PLAN_KINDS.includes(kind)) material.events = await planEvents(kind, ritual, sources);
+    // `free`: Aschezeit und Planungen werden nicht ausgewertet.
+    const sheet = { id, date, kind, revision, free: kind === 'ashes' || PLAN_KINDS.includes(kind), state: 'open', createdAt: stamp(), day: { date, goal: null, events: [], tasks: [], sources }, ritual, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
+    const ctx = { top, updrafts: ritual.updrafts ?? [], starts: ritual.starts ?? [] };
     let made = null;
     if (claude.available()) {
       try {
@@ -348,6 +362,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         if (sheet.revision !== Number(revision)) throw new ActionError('Es gibt einen neueren Bogen. Deine Antworten sind noch auf dem Gerät.', 409);
         const clean = cleanAnswers(answers, sheet.blocks);
         if (sheet.kind === 'weekPlan' && !sheet.blocks.some((b) => b.use === 'goal' && clean[b.id])) throw new ActionError('Es fehlt noch der Fokus: worum es diese Woche geht');
+        if (sheet.kind === 'stormPlan' && !sheet.blocks.some((b) => b.use === 'direction' && clean[b.id])) throw new ActionError('Es fehlt noch die Richtung des Feuersturms');
+        if (sheet.kind === 'flightPlan' && !sheet.blocks.some((b) => b.use === 'course' && clean[b.id])) throw new ActionError('Es fehlt noch der Kurs des Flugs');
         sheet.answers = clean;
         sheet.sendId = sendId;
         sheet.submittedAt = stamp();
