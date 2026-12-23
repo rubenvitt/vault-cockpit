@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ActionError } from '../cockpit/actions.js';
 import { addDays, localDate, zonedParts } from '../cockpit/week.js';
 import { CAPTURE_ID } from '../capture/router.js';
-import { answerText, cleanAnswers, cleanSheet, fallbackSheet, freeGap, line, plain, sheetSchema } from './blocks.js';
+import { answerText, cleanAnswers, cleanSheet, fallbackSheet, freeGap, line, plain, sheetSchema, withFocus } from './blocks.js';
 import { createApplier, H, planEntries } from './apply.js';
 import { clock, sectionText } from './collect.js';
 import { createRequest, evaluateRequest, evaluationSchema, ritualRequest, weekRequest } from './prompts.js';
@@ -104,8 +104,12 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         logger.warn?.(`Bogen ${id}: Claude hat keinen Bogen geliefert, Kurzbogen: ${err.message}`);
       }
     }
-    return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(mode, ctx)) };
+    const blocks = made ?? fallbackSheet(mode, ctx);
+    return { ...sheet, source: made ? 'claude' : 'short', ...(mode === 'plan' && askFocus(day) ? withFocus(blocks, day.goal) : blocks) };
   }
+
+  /** Mittwochs fragt der Morgenbogen, ob der Fokus noch stimmt; nur, wenn die Woche einen hat. Das Datum ist schon in `tz`. */
+  const askFocus = (day) => new Date(`${day.date}T00:00:00Z`).getUTCDay() === 3 && Boolean(day.goal && day.feuer);
 
   async function buildWeek({ id, date, kind, revision }) {
     const { day, week, top = [], material } = await weeks.collect(kind, date);

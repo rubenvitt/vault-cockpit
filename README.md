@@ -1058,7 +1058,9 @@ höchstens einmal nach, und nur bei Konflikten mit Terminen oder Überfüllung. 
 unter `## Aufwinde` des Feuersturms (ab 2027, mit `## Richtung`), bei älteren aus den Überschriften `### Ziel …`.
 „Außerdem“ (was sonst ansteht) und „Bewusst später“ (was diese Woche liegen bleibt) sind Pflicht im Bogen und
 landen als eigene Abschnitte zwischen `## Erster Zug` und `## Tägliche Schritte`; ältere Feuer-Notizen ohne sie
-werden weiter gelesen.
+werden weiter gelesen. Mittwochs fragt der Morgenbogen „Stimmt der Fokus noch?“, sofern die Woche einen hat
+(Tag in der Zeitzone der Einstellungen): „Ja, weiter“ ändert nichts, ein eigener Satz ersetzt den Abschnitt
+`## Feuer-Ziel` der Feuer-Notiz und lässt sich zurücknehmen.
 
 Auch Feuersturm-Rückblick, Aschezeit und Zyklus-Retro gehen diesen Weg (`src/sheet/ritual.js`). Sie erscheinen, wenn
 ein Feuersturm (`type: feuersturm`) oder Zyklus (`type: phönix-zyklus`) laut `ende` zu Ende geht und es noch keine Notiz

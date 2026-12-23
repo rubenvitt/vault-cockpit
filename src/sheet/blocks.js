@@ -322,6 +322,16 @@ export function cleanSheet(raw, mode, ctx) {
 export const fallbackSheet = (mode, ctx) => ({ situation: '', blocks: required(mode, ctx) });
 
 /**
+ * Mittwochs im Morgenbogen: Stimmt der Fokus der Woche noch? Der Server setzt den Baustein, nicht
+ * Claude. „Ja, weiter“ ändert nichts, ein eigener Satz wird der neue Fokus (`focus` in apply.js).
+ */
+export const FOCUS_KEEP = [{ id: 'keep', text: 'Ja, weiter' }];
+export function withFocus({ situation, blocks }, goal) {
+  const focus = { id: 'focus', kind: 'choice', use: 'focus', question: 'Stimmt der Fokus noch?', reason: line(goal, 240), options: FOCUS_KEEP, suggestion: [], placeholder: 'Neuer Fokus' };
+  return { situation, blocks: [focus, ...blocks.map((b) => (b.id === focus.id ? { ...b, id: `${b.id}-2` } : b))] };
+}
+
+/**
  * Antworten der App gegen die Bausteine prüfen. Nur bestätigte Felder zählen (`confirmed`):
  * Ein Vorschlag, den niemand angetippt hat, ist keine Antwort. Unbekanntes fällt weg.
  */

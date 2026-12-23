@@ -51,6 +51,9 @@ export function planEntries(sheet) {
     weekEntries(sheet, add);
     return entries;
   }
+  // Neuer Fokus mitten in der Woche; „Ja, weiter“ und Überspringen ändern nichts.
+  const [focus] = by('focus').filter((f) => f.value.text);
+  if (focus) add('focus', 'Neuer Fokus in der Feuer-Notiz', { text: line(focus.value.text, 1000).replace(/^#+\s*/, '') });
   const [flame] = by('flame').filter((f) => !f.value.none);
   if (flame) {
     const { from, to, task } = flame.value;
@@ -58,7 +61,7 @@ export function planEntries(sheet) {
   }
   const [tasks] = by('tasks');
   if (tasks) add('day', 'Reihenfolge in Zunder', { tasks: orderOf(tasks.value, flame?.value.task), placed: Object.values(tasks.value.buckets).flat() });
-  if (Object.keys(sheet.answers).length) add('note', sheet.kind === 'review' && !sheet.free ? 'Tages-Review in der Tagesnotiz' : 'Tagesnotiz');
+  if (sheet.blocks.some((b) => b.use !== 'focus' && sheet.answers[b.id])) add('note', sheet.kind === 'review' && !sheet.free ? 'Tages-Review in der Tagesnotiz' : 'Tagesnotiz');
   return entries;
 }
 
@@ -283,6 +286,15 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
         for (const s of [...list].reverse()) writeSection(path, s.heading, s.before, s.after);
       },
     },
+    /** Neuer Fokus: ersetzt den Abschnitt „Feuer-Ziel“ der Feuer-Notiz, der Rest bleibt. */
+    focus: {
+      async prepare(e, sheet) {
+        const { path } = sheet.day.feuer;
+        return { path, sections: previewSections(path, [['Feuer-Ziel', () => e.text]]) };
+      },
+      run: (e) => KIND.note.run(e),
+      undo: (e) => KIND.note.undo(e),
+    },
     /** Schritt der Woche: neue Aufgabe mit Tag und Feuer-Markierung. */
     step: {
       prepare: async () => ({}),
@@ -479,7 +491,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
           e.state = 'failed';
           e.error = line(err.message, 300);
           // Beim nächsten Versuch die Notiz neu lesen, außer es steht schon etwas darin.
-          if (['note', 'evaluation', 'weekNote', 'tracker', 'ritualNote', 'ritualLink', 'ritualTable'].includes(e.kind) && !e.started) delete e.before;
+          if (['note', 'focus', 'evaluation', 'weekNote', 'tracker', 'ritualNote', 'ritualLink', 'ritualTable'].includes(e.kind) && !e.started) delete e.before;
         }
         save();
       }
