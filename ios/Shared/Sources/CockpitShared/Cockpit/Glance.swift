@@ -60,8 +60,13 @@ public struct GlanceLoader: Sendable {
     }
 
     public static func snapshots(appGroup: String) -> SnapshotStore? {
+        #if os(Linux)
+        // App-Gruppen gibt es nur auf Apple-Systemen; unter Linux laufen nur die Tests.
+        return nil
+        #else
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
             .map { SnapshotStore(directory: $0.appending(path: "Widget", directoryHint: .isDirectory)) }
+        #endif
     }
 
     public func load(now: Date = Date()) async -> (day: SheetDay?, savedAt: Date?) {

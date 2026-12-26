@@ -9,6 +9,7 @@ import { createRequest, evaluateRequest, evaluationSchema, ritualRequest, weekRe
 import { createRitualCollector, PLAN_KINDS, RITUAL_KINDS } from './ritual.js';
 import { sheetId } from './store.js';
 import { createWeekCollector, mondayOf, WEEK_KINDS, weekTargets } from './week.js';
+import { bridgeOf, cleanStep, INTERVIEW_KINDS, refineRequest, startInterview } from './interview.js';
 
 /**
  * Bögen: erstellen (Server sammelt, Claude wählt Bausteine), ausfüllen (App), eintragen (Server)
@@ -29,6 +30,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
   const applier = createApplier({ collector, editor, settings, zunder, flameCalendar, now });
   // Je Bogen läuft immer nur eins; ein zweiter Auftrag wartet auf den ersten.
   const queues = new Map();
+  // Überarbeitungen im Interview laufen neben der Warteschlange, damit Absenden nicht auf Claude wartet.
+  const refining = new Set();
   const today = () => localDate(now(), settings.get().tz);
   const stamp = () => now().toISOString();
 
@@ -58,6 +61,9 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     const { id, date, kind, revision, free, state, createdAt, source, situation, blocks, answers, submittedAt, evaluation } = sheet;
     return {
       id, date, kind, revision, free, state, createdAt, source, situation, blocks, answers, submittedAt,
+      // Interview: Abschnitte, wie weit Ruben ist, Claudes Überleitungen und die Antworten bis hierher.
+      interview: sheet.interview ? { steps: sheet.interview.steps, at: sheet.interview.at, bridges: sheet.interview.bridges, refining: sheet.interview.refining } : null,
+      draft: sheet.interview ? sheet.draft ?? {} : null,
       sources: sheet.day?.sources ?? {},
       events: sheet.day?.events ?? [],
       entries: sheet.entries.map((e) => ({ id: e.id, kind: e.kind, title: e.title, state: e.state, message: e.error ?? e.after?.hint ?? null, path: e.before?.path ?? null })),
@@ -125,15 +131,16 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     const { day, week, top = [], material } = await weeks.collect(kind, date);
     const sheet = { id, date, kind, revision, free: false, state: 'open', createdAt: stamp(), day, week, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
     const ctx = { tasks: day.tasks, deferred: day.tasks, top, goal: day.goal, goals: week.goals ?? [], upwinds: Boolean(week.upwinds), days: week.days ?? [], today: today(), now: clock(now(), settings.get().tz) };
+    const req = weekRequest(kind, { sheet, material, recent: store.recent(date, HISTORY, { week: true }), today: today(), now: ctx.now });
     let made = null;
     if (claude.available()) {
       try {
-        made = cleanSheet(await claude.write({ ...weekRequest(kind, { sheet, material, recent: store.recent(date, HISTORY, { week: true }), today: today(), now: ctx.now }), schema: sheetSchema(kind), timeoutMs: TIMEOUT_MS }), kind, ctx);
+        made = cleanSheet(await claude.write({ ...req, schema: sheetSchema(kind), timeoutMs: TIMEOUT_MS }), kind, ctx);
       } catch (err) {
         logger.warn?.(`Bogen ${id}: Claude hat keinen Bogen geliefert, Kurzbogen: ${err.message}`);
       }
     }
-    return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, ctx)) };
+    return withInterview({ ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, ctx)) }, req, ctx);
   }
 
   /**
@@ -158,15 +165,56 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     // `free`: Aschezeit und Planungen werden nicht ausgewertet.
     const sheet = { id, date, kind, revision, free: kind === 'ashes' || PLAN_KINDS.includes(kind), state: 'open', createdAt: stamp(), day: { date, goal: null, events: [], tasks: [], sources }, ritual, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
     const ctx = { top, updrafts: ritual.updrafts ?? [], starts: ritual.starts ?? [] };
+    const req = ritualRequest(kind, { sheet, material, today: today() });
     let made = null;
     if (claude.available()) {
       try {
-        made = cleanSheet(await claude.write({ ...ritualRequest(kind, { sheet, material, today: today() }), schema: sheetSchema(kind), timeoutMs: TIMEOUT_MS }), kind, ctx);
+        made = cleanSheet(await claude.write({ ...req, schema: sheetSchema(kind), timeoutMs: TIMEOUT_MS }), kind, ctx);
       } catch (err) {
         logger.warn?.(`Bogen ${id}: Claude hat keinen Bogen geliefert, Kurzbogen: ${err.message}`);
       }
     }
-    return { ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, ctx)) };
+    return withInterview({ ...sheet, source: made ? 'claude' : 'short', ...(made ?? fallbackSheet(kind, ctx)) }, req, ctx);
+  }
+
+  /**
+   * Größere Bögen laufen als Interview. `prep` behält den Auftrag und den Rahmen fürs Prüfen, damit
+   * Claude spätere Abschnitte mit denselben Daten überarbeiten kann; die App sieht ihn nie.
+   */
+  function withInterview(sheet, req, ctx) {
+    if (!INTERVIEW_KINDS.includes(sheet.kind)) return sheet;
+    return { ...sheet, interview: startInterview(sheet.kind, sheet.blocks), draft: {}, prep: { system: req.system, input: req.input, ctx } };
+  }
+
+  /**
+   * Überarbeitet Abschnitt `n` im Hintergrund. Eingesetzt wird nur, solange der Bogen offen ist und
+   * Ruben in diesem Abschnitt noch nichts beantwortet hat; sonst bleibt der vorbereitete.
+   */
+  async function refine(id, n, revision) {
+    let raw = null;
+    try {
+      const sheet = store.get(id);
+      raw = await claude.write({ ...refineRequest(sheet, n), timeoutMs: TIMEOUT_MS });
+    } catch (err) {
+      logger.warn?.(`Bogen ${id}: Abschnitt ${n + 1} nicht überarbeitet: ${err.message}`);
+    }
+    await enqueue(id, async () => {
+      const sheet = store.get(id);
+      if (!sheet?.interview || sheet.revision !== revision || sheet.interview.refining !== n) return;
+      sheet.interview.refining = null;
+      const ids = sheet.interview.steps[n] ?? [];
+      if (raw && !sheet.submittedAt && !ids.some((b) => sheet.draft?.[b])) {
+        const old = ids.map((b) => sheet.blocks.find((x) => x.id === b)).filter(Boolean);
+        const fresh = cleanStep(raw, sheet.kind, sheet.prep.ctx, old, sheet.blocks.map((b) => b.id));
+        const at = sheet.blocks.findIndex((b) => b.id === ids[0]);
+        sheet.blocks = [...sheet.blocks.slice(0, at).filter((b) => !ids.includes(b.id)), ...fresh, ...sheet.blocks.slice(at).filter((b) => !ids.includes(b.id))];
+        sheet.interview.steps[n] = fresh.map((b) => b.id);
+        const bridge = bridgeOf(raw);
+        if (bridge) sheet.interview.bridges[n] = bridge;
+        sheet.interview.refined.push(n);
+      }
+      store.save(sheet);
+    });
   }
 
   /** Zwischen Vorbereiten und Abschicken vergehen Tage: Datum und Kennzahlen gelten vom Abschicken. */
@@ -376,7 +424,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         // Etwa eine Zyklus-Retro von vor 2027: lesbar, aber nichts mehr einzutragen.
         if (!KINDS.includes(sheet.kind) && !isWeek(sheet.kind) && !isRitual(sheet.kind)) throw new ActionError('Diesen Bogen gibt es nicht mehr', 410);
         if (sheet.revision !== Number(revision)) throw new ActionError('Es gibt einen neueren Bogen. Deine Antworten sind noch auf dem Gerät.', 409);
-        const clean = cleanAnswers(answers, sheet.blocks);
+        // Im Interview liegen frühere Abschnitte schon auf dem Server; was die App mitschickt, gilt.
+        const clean = { ...(sheet.draft ?? {}), ...cleanAnswers(answers, sheet.blocks) };
         if (sheet.kind === 'weekPlan' && !sheet.blocks.some((b) => b.use === 'goal' && clean[b.id])) throw new ActionError('Es fehlt noch der Fokus: worum es diese Woche geht');
         if (sheet.kind === 'stormPlan' && !sheet.blocks.some((b) => b.use === 'direction' && clean[b.id])) throw new ActionError('Es fehlt noch die Richtung des Feuersturms');
         if (sheet.kind === 'flightPlan' && !sheet.blocks.some((b) => b.use === 'course' && clean[b.id])) throw new ActionError('Es fehlt noch der Kurs des Flugs');
@@ -389,6 +438,40 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         return store.save(sheet);
       });
       if (saved.state !== 'done') inBackground(id);
+      return view(saved);
+    },
+
+    /**
+     * Interview: Antworten eines Abschnitts sichern und den nächsten überarbeiten lassen. Ein
+     * Abschnitt lässt sich noch einmal schicken (zurückblättern); spätere bleiben dabei, wie sie sind.
+     */
+    async step({ id, revision, step, answers }) {
+      let next = null;
+      const saved = await enqueue(id, async () => {
+        const sheet = sheetOrFail(id);
+        if (!sheet.interview) throw new ActionError('Dieser Bogen ist kein Interview', 409);
+        if (sheet.submittedAt) throw new ActionError('Der Bogen ist schon abgeschickt', 409);
+        if (sheet.revision !== Number(revision)) throw new ActionError('Es gibt einen neueren Bogen. Deine Antworten sind noch auf dem Gerät.', 409);
+        const n = Number(step);
+        const ids = sheet.interview.steps[n];
+        if (!Number.isInteger(n) || !ids) throw new ActionError('Diesen Abschnitt gibt es nicht');
+        const mine = sheet.blocks.filter((b) => ids.includes(b.id));
+        const draft = Object.fromEntries(Object.entries(sheet.draft ?? {}).filter(([b]) => !ids.includes(b)));
+        sheet.draft = { ...draft, ...cleanAnswers(answers, mine) };
+        const first = sheet.interview.at <= n;
+        sheet.interview.at = Math.max(sheet.interview.at, Math.min(n + 1, sheet.interview.steps.length));
+        const following = sheet.interview.steps[n + 1];
+        if (first && following && claude.available() && !sheet.interview.refined.includes(n + 1) && !following.some((b) => sheet.draft[b])) {
+          sheet.interview.refining = n + 1;
+          next = n + 1;
+        }
+        return store.save(sheet);
+      });
+      if (next !== null) {
+        const run = refine(id, next, saved.revision).catch((err) => logger.warn?.(`Bogen ${id}: ${err.message}`));
+        refining.add(run);
+        void run.finally(() => refining.delete(run));
+      }
       return view(saved);
     },
 
@@ -515,6 +598,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       }
       // Auch nach der Frist: Ein angefangenes Ritual soll nicht hängen bleiben.
       for (const s of store.ofKinds(RITUAL_KINDS)) if (s.state === 'working') inBackground(s.id);
+      // Eine Überarbeitung, die der Neustart abgebrochen hat, kommt nicht mehr; der vorbereitete Abschnitt gilt.
+      for (const s of store.ofKinds(INTERVIEW_KINDS)) if (s?.interview?.refining != null) store.save({ ...s, interview: { ...s.interview, refining: null } });
       for (const n of [-14, -7, 0, 7]) {
         for (const kind of WEEK_KINDS) {
           const id = sheetId(addDays(mondayOf(today()), n), kind);
@@ -524,6 +609,9 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     },
 
     /** Wartet auf laufende Arbeit; für Tests und das Herunterfahren. */
-    idle: () => Promise.allSettled([...queues.values()]),
+    idle: async () => {
+      await Promise.allSettled([...refining]);
+      return Promise.allSettled([...queues.values()]);
+    },
   };
 }

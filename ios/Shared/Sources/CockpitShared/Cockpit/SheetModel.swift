@@ -175,8 +175,41 @@ public struct DaySheet: Codable, Equatable, Identifiable, Sendable {
     public let entries: [SheetEntry]
     public let evaluation: SheetEvaluation?
     public let evaluationError: String?
+    /// Größere Bögen laufen als Interview, Abschnitt für Abschnitt; nil bei Tagesbögen und älteren Servern.
+    public let interview: SheetInterview?
+    /// Antworten früherer Abschnitte, die schon auf dem Server liegen (etwa von einem anderen Gerät).
+    public let draft: [String: SheetValue]?
 
     public var failedEntries: [SheetEntry] { entries.filter { $0.state == .failed } }
+
+    /// Bausteine eines Abschnitts in der Reihenfolge des Leitfadens.
+    public func blocks(ofStep step: Int) -> [SheetBlock] {
+        guard let ids = interview?.steps[safe: step] else { return [] }
+        return ids.compactMap { id in blocks.first { $0.id == id } }
+    }
+}
+
+/// Interview (src/sheet/interview.js): Abschnitte als IDs, wie weit Ruben ist, Claudes Überleitung je
+/// Abschnitt und der Abschnitt, den Claude gerade mit den Antworten überarbeitet.
+public struct SheetInterview: Codable, Equatable, Sendable {
+    public let steps: [[String]]
+    /// Erster Abschnitt, der noch nicht gesichert ist; `steps.count`, wenn alle durch sind.
+    public let at: Int
+    public let bridges: [String: String]
+    public let refining: Int?
+
+    public init(steps: [[String]], at: Int = 0, bridges: [String: String] = [:], refining: Int? = nil) {
+        self.steps = steps
+        self.at = at
+        self.bridges = bridges
+        self.refining = refining
+    }
+
+    public func bridge(_ step: Int) -> String? { bridges[String(step)].flatMap { $0.isEmpty ? nil : $0 } }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
 
 public struct SheetOption: Codable, Equatable, Identifiable, Sendable {

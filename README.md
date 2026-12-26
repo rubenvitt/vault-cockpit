@@ -1097,6 +1097,19 @@ Fragen der letzten freien Tage samt Antworten, damit er anknüpft, statt sich zu
 die Tage seit dem Ende dessen, worum es geht (höchstens zwei Wochen), die Aschezeit zusätzlich, was in den
 Wochen-Reviews des Feuersturms unter „Was lief gut?“, „Was hat gebremst?“ und „Fazit“ steht.
 
+**Interview** (`src/sheet/interview.js`): Wochenbögen und große Rituale laufen in der App Abschnitt für Abschnitt.
+Der Leitfaden je Art legt fest, welche Zwecke in welchem Abschnitt stehen (etwa beim Ära-Blick: Rückschau, dann was
+nicht mehr und was erreichbar ist, dann der Kurs); ein Abschnitt hat mehrere Eingaben. Claude bereitet beim Erstellen
+wie bisher alle Bausteine vor. **Weiter** sichert die Antworten des Abschnitts auf dem Server
+(`POST /aktion/blatt/abschnitt` mit `id`, `fassung`, `abschnitt`, `antworten`), danach überarbeitet Claude im
+Hintergrund den nächsten mit dem ursprünglichen Auftrag und den Antworten bis hierher: Fragen mit Rubens Worten,
+Optionen aus seinen Antworten, höchstens eine Nachfrage, dazu ein Satz als Überleitung. Die App wartet darauf höchstens
+30 Sekunden (oder bis „Nicht warten“); kommt nichts, bleibt der vorbereitete Abschnitt. Eingesetzt wird nur, solange in
+dem Abschnitt noch nichts gesichert ist. Zwecke und IDs bleiben, deshalb trägt das Absenden dasselbe ein wie ohne
+Interview; frühere Abschnitte zählen dabei mit (`draft`). Zurückblättern ändert Antworten, überarbeitet aber nichts
+mehr. Im Bogen stehen dafür `interview` (`steps` als IDs, `at`, `bridges`, `refining`) und `draft`; eine App ohne
+Interview zeigt wie bisher alle Bausteine auf einer Seite.
+
 Der Eingang (`src/sheet/inbox.js`) nimmt Gesprochenes und Getipptes aus der App an, sichert es und ordnet es danach
 ein: Aufgabe (Zunder), Notiz (Inbox-Ordner), Erlebtes (Tagesnotiz) oder Antwort auf eine Frage im offenen Bogen.
 Was Claude nicht sicher zuordnet, bleibt offen. Jeder Eintrag lässt sich umlenken oder zurücknehmen, solange er am

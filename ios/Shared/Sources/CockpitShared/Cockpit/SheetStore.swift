@@ -134,7 +134,7 @@ public final class SheetStore {
 
     private var isWorking: Bool {
         guard let day else { return false }
-        return day.inbox?.contains { $0.state == .sorting } == true || SheetKind.allCases.contains { day.isBusy($0) || day.sheet($0)?.state == .working }
+        return day.inbox?.contains { $0.state == .sorting } == true || SheetKind.allCases.contains { day.isBusy($0) || day.sheet($0)?.state == .working || day.sheet($0)?.interview?.refining != nil }
     }
 
     public func stop() {
@@ -146,9 +146,56 @@ public final class SheetStore {
 
     public func draft(for sheet: DaySheet) -> SheetDrafts.Draft? { drafts["\(sheet.id)-\(sheet.revision)"] }
 
-    /// Antwort eines Bausteins: eigene, sonst der unbestätigte Vorschlag.
+    /// Antwort eines Bausteins: eigene, sonst eine schon auf dem Server gesicherte (Interview), sonst der unbestätigte Vorschlag.
     public func answer(_ block: SheetBlock, in sheet: DaySheet) -> SheetAnswer {
-        draft(for: sheet)?.answers[block.id] ?? SheetAnswer(value: block.suggestion ?? SheetValue(), confirmed: false)
+        draft(for: sheet)?.answers[block.id]
+            ?? sheet.draft?[block.id].map { SheetAnswer(value: $0, confirmed: true) }
+            ?? SheetAnswer(value: block.suggestion ?? SheetValue(), confirmed: false)
+    }
+
+    // MARK: Interview
+
+    /// Abschnitt, der je Bogen gerade zu sehen ist; ohne eigene Wahl der erste noch offene.
+    public private(set) var steps: [String: Int] = [:]
+    /// Abschnitte, bei denen Ruben nicht auf Claudes Überarbeitung warten wollte (`Bogen-ID/Abschnitt`).
+    public private(set) var skipped: Set<String> = []
+
+    public func step(of sheet: DaySheet) -> Int {
+        guard let interview = sheet.interview, !interview.steps.isEmpty else { return 0 }
+        return Swift.min(steps[sheet.id] ?? interview.at, interview.steps.count - 1)
+    }
+
+    /// Claude überarbeitet den gezeigten Abschnitt noch, und Ruben wartet darauf.
+    public func waitsForRefinement(_ sheet: DaySheet) -> Bool {
+        let n = step(of: sheet)
+        return sheet.interview?.refining == n && !skipped.contains("\(sheet.id)/\(n)")
+    }
+
+    public func skipRefinement(_ sheet: DaySheet) { skipped.insert("\(sheet.id)/\(step(of: sheet))") }
+
+    public func back(_ sheet: DaySheet) {
+        steps[sheet.id] = Swift.max(step(of: sheet) - 1, 0)
+    }
+
+    /// Sichert den gezeigten Abschnitt auf dem Server und geht weiter. Ohne Netz geht es trotzdem
+    /// weiter: Die Antworten liegen im Entwurf und gehen mit dem Abschicken raus.
+    public func next(_ sheet: DaySheet) async {
+        let n = step(of: sheet)
+        guard let interview = sheet.interview, n + 1 < interview.steps.count else { return }
+        let ids = Set(interview.steps[n])
+        let answers = (draft(for: sheet)?.answers ?? [:]).filter { ids.contains($0.key) && $0.value.confirmed }
+        steps[sheet.id] = n + 1
+        let json = (try? JSONEncoder().encode(answers)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        do {
+            let reply = try await context.api.action("/aktion/blatt/abschnitt", fields: ["id": sheet.id, "fassung": String(sheet.revision), "abschnitt": String(n), "antworten": json], as: SheetReply.self)
+            show(reply.sheet)
+        } catch let error as CockpitError where error.isUnauthorized {
+            context.onUnauthorized()
+        } catch {
+            // Offline oder abgelehnt: Der Abschnitt bleibt, wie er vorbereitet war.
+            return
+        }
+        poll()
     }
 
     /// Speichert sofort auf dem Gerät.

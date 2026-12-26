@@ -39,6 +39,74 @@ final class SheetStoreTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(DaySheet.self, from: JSONEncoder().encode(plan)), plan)
     }
 
+    /// Der Planungsbogen des Beispiels als Interview: jeder Baustein ein Abschnitt.
+    private func interviewJSON(refining: Int? = nil, at: Int = 0, draft: [String: Any]? = nil) throws -> (Data, [String]) {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: dayJSON()) as? [String: Any])
+        var plan = object["plan"] as! [String: Any]
+        let ids = (plan["blocks"] as! [[String: Any]]).map { $0["id"] as! String }
+        var interview: [String: Any] = ["steps": ids.map { [$0] }, "at": at, "bridges": ["1": "Du nennst den Zahnarzt."]]
+        if let refining { interview["refining"] = refining }
+        plan["interview"] = interview
+        if let draft { plan["draft"] = draft }
+        object["plan"] = plan
+        return (try JSONSerialization.data(withJSONObject: object), ids)
+    }
+
+    @MainActor
+    func testInterviewSavesEachSectionAndWaitsForClaudeOnlyIfWanted() async throws {
+        let (first, ids) = try interviewJSON()
+        XCTAssertGreaterThan(ids.count, 1)
+        let (sharpening, _) = try interviewJSON(refining: 1, at: 1)
+        let transport = FakeTransport { _ in (200, first) }
+        let directory = try temporaryDirectory()
+        let store = SheetStore(context: makeContext(transport, directory: directory), drafts: SheetDrafts(directory: directory.appending(path: "Boegen")), pollInterval: .milliseconds(10))
+        await store.load()
+        let plan = try XCTUnwrap(store.sheet(.plan))
+        XCTAssertEqual(store.step(of: plan), 0)
+        XCTAssertEqual(plan.blocks(ofStep: 0).map(\.id), [ids[0]])
+        XCTAssertEqual(plan.interview?.bridge(1), "Du nennst den Zahnarzt.")
+        let block = plan.blocks(ofStep: 0)[0]
+        store.set(try XCTUnwrap(block.suggestion), for: block, in: plan)
+
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: sharpening) as? [String: Any])
+        let reply = try JSONSerialization.data(withJSONObject: ["ok": true, "message": "Gesichert", "sheet": object.removeValue(forKey: "plan")!])
+        transport.respond { request in (200, request.httpMethod == "POST" ? reply : sharpening) }
+        await store.next(plan)
+        let post = try XCTUnwrap(transport.requests.last { $0.httpMethod == "POST" })
+        XCTAssertEqual(post.url?.path(), "/aktion/blatt/abschnitt")
+        let fields = formFields(post)
+        XCTAssertEqual(fields["abschnitt"], "0")
+        XCTAssertTrue(try XCTUnwrap(fields["antworten"]).contains(ids[0]))
+        let now = try XCTUnwrap(store.sheet(.plan))
+        XCTAssertEqual(store.step(of: now), 1)
+        XCTAssertTrue(store.waitsForRefinement(now))
+        store.skipRefinement(now)
+        XCTAssertFalse(store.waitsForRefinement(now))
+        store.back(now)
+        XCTAssertEqual(store.step(of: now), 0)
+        store.stop()
+    }
+
+    @MainActor
+    func testInterviewAnswersFromTheServerCountAsConfirmed() async throws {
+        let (data, ids) = try interviewJSON(at: 1, draft: [:])
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var plan = object["plan"] as! [String: Any]
+        let note = try XCTUnwrap((plan["blocks"] as! [[String: Any]]).first { $0["kind"] as? String == "text" || $0["kind"] as? String == "choice" })
+        plan["draft"] = [note["id"] as! String: ["text": "Von unterwegs"]]
+        object["plan"] = plan
+        let day = try JSONSerialization.data(withJSONObject: object)
+        let transport = FakeTransport { _ in (200, day) }
+        let directory = try temporaryDirectory()
+        let store = SheetStore(context: makeContext(transport, directory: directory), drafts: SheetDrafts(directory: directory.appending(path: "Boegen")))
+        await store.load()
+        let sheet = try XCTUnwrap(store.sheet(.plan))
+        XCTAssertEqual(store.step(of: sheet), Swift.min(1, ids.count - 1), "der erste offene Abschnitt")
+        let block = try XCTUnwrap(sheet.blocks.first { $0.id == note["id"] as? String })
+        XCTAssertEqual(store.answer(block, in: sheet), SheetAnswer(value: SheetValue(text: "Von unterwegs"), confirmed: true))
+        store.stop()
+    }
+
     func testUnknownBlockBecomesText() throws {
         let json = Data(#"{"id":"x","kind":"hologramm","use":"note","question":"?","suggestion":{"a":1}}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(SheetBlock.self, from: json).kind, .text)
