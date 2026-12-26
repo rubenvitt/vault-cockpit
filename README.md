@@ -1091,6 +1091,12 @@ Sturm, Feste Termine, Was draußen bleibt) und schreibt den Kurs in die Flüge-T
 erster Zug beginnen mit einem leeren Feld; Claudes Vorschläge zeigt die App nur auf Wunsch.
 Aschezeit und Planungen werden nicht ausgewertet. Archivieren bleibt Handarbeit.
 
+Damit kein Bogen wie der vorige beginnt, bekommt Claude die letzten Tage mit (`lastDays`: Review und Notizen der
+Tagesnotizen). Der Tagesbogen nimmt drei Tage, an freien Tagen fünf, dazu die Notiz der laufenden Aschezeit und die
+Fragen der letzten freien Tage samt Antworten, damit er anknüpft, statt sich zu wiederholen. Die großen Rituale nehmen
+die Tage seit dem Ende dessen, worum es geht (höchstens zwei Wochen), die Aschezeit zusätzlich, was in den
+Wochen-Reviews des Feuersturms unter „Was lief gut?“, „Was hat gebremst?“ und „Fazit“ steht.
+
 Der Eingang (`src/sheet/inbox.js`) nimmt Gesprochenes und Getipptes aus der App an, sichert es und ordnet es danach
 ein: Aufgabe (Zunder), Notiz (Inbox-Ordner), Erlebtes (Tagesnotiz) oder Antwort auf eine Frage im offenen Bogen.
 Was Claude nicht sicher zuordnet, bleibt offen. Jeder Eintrag lässt sich umlenken oder zurücknehmen, solange er am

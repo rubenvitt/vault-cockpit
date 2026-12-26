@@ -29,7 +29,7 @@ const PLAN = [
   '- tasks (sort, immer, wenn es Aufgaben gibt): Fächer today, tomorrow, rest (ohne Datum liegen lassen), drop. Die ersten drei unter today sind die wichtigsten. Lieber zu kurz als zu voll: Rechne die freie Zeit zwischen den Terminen. Gewicht: brand vor glut vor ohne vor rauch vor asche. Vorbereitung vor den Termin, zu dem sie gehört. drop nur vorschlagen, wenn vieles dafür spricht.',
   '- flame (timeslot, höchstens einmal): ein zusammenhängender Block von 60 bis 120 Minuten für die Aufgabe, die auf das Wochenziel einzahlt, ohne Wochenziel für die wichtigste, in einer Lücke mit Abstand zu Terminen, nicht am Montagvormittag und nicht vor `now`. Nur weglassen, wenn keine Lücke reicht.',
   '- note: alles andere, etwa ein unklarer Termin („Was ist das, und musst du etwas vorbereiten?“) oder Vorbereitung für die nächsten zwei Tage.',
-  'Greife Muster aus `history` auf, wenn sie heute zutreffen.',
+  'Greife Muster aus `history` auf, wenn sie heute zutreffen. `lastDays` zeigt, was die Tage davor in den Notizen steht; nutz es für Zusammenhänge, nicht als Aufgabenliste.',
 ];
 
 const REVIEW = [
@@ -45,6 +45,8 @@ const REVIEW = [
 const FREE = [
   'Heute ist ein freier Tag. Es geht um nichts. `situation`: höchstens ein Satz zu den Terminen, ohne Aufgaben und Ziele zu erwähnen.',
   'Höchstens 2 Bausteine mit `use` note (text, choice oder scale), leicht und freiwillig. Keine Planung, keine Leistung, keine Auswertung. `reason` leer lassen.',
+  'Knüpfe an die letzten Tage an, statt allgemein zu fragen: `lastDays` (Notizen und Reviews der Tage davor), `notesOfTheDay` (was heute schon notiert ist) und `restNote` (die Notiz zur Aschezeit: was Ruben loslassen, bewusst nicht tun oder sich gönnen wollte). Frag nach etwas Konkretem daraus, etwa wie es mit dem war, was er sich für diese Woche vorgenommen hat.',
+  '`earlier` sind die Fragen der letzten freien Tage mit Antworten. Stell keine davon noch einmal gleich; greif eine Antwort auf, wenn es natürlich ist. Gibt es kein Material, frag leicht nach dem Tag, aber anders als in `earlier`.',
 ];
 
 const WEEK_PLAN = [
@@ -89,6 +91,7 @@ const RITUAL = {
     'Du begleitest den Beginn einer Ruhewoche nach zwölf Wochen Arbeit. Ruhig, ohne Leistungssprache, ohne Zahlen, Scores oder Zielerreichung. `situation`: zwei bis drei Sätze, was getragen hat und was schwer war, nicht, was geschafft wurde.',
     'Alle Antworten sind freiwillig. `reason` leer lassen. Keine Aufgaben, keine Pläne.',
     '- energy (scale), moment, learned, keep, letGo, recovery, avoid, outlook (je einmal, meist text): Energie, wichtigster Moment, über sich gelernt, mitnehmen, loslassen, Erholung, bewusst nicht, leiser Ausblick. Knüpfe die Fragen an den Rückblick an, wo es natürlich ist.',
+    'Nutze `weeks` (wie die Wochen liefen) und `lastDays` (die Tage seit dem Ende) für konkrete Fragen und für Auswahl: Wiederkehrendes aus den Wochen als checks bei keep oder letGo, Erlebtes der letzten Tage beim moment. Frag nicht allgemein, wenn die Notizen etwas Bestimmtes zeigen.',
   ],
   eraReview: [
     'Du bereitest den Ära-Blick zum Jahreswechsel vor: Das Jahr eines Zyklus oder Flugs ist zu Ende, die Ära (`era`) ist der Kompass für fünf Jahre. Höchstens 90 Minuten. `situation`: drei bis fünf Sätze, was das Jahr laut Notizen gebracht hat, mit Belegen aus den Rückblicken. Keine Scores, keine Bilanz als Note.',
@@ -128,8 +131,10 @@ const RITUAL = {
 };
 
 /** Großes Ritual; `material` sind Auszüge aus den Notizen, die nicht im Bogen bleiben. */
+const LAST_DAYS = '`lastDays` ist, was in den Tagesnotizen der letzten Tage steht (Review und Notizen). Greif Konkretes daraus in `situation`, Fragen und Optionen auf, wo es zum Ritual passt, ohne es zu bewerten.';
+
 export const ritualRequest = (kind, { sheet, material, today }) => ({
-  system: [...COMMON, '', ...RITUAL[kind], '', ...KIND_HELP].join('\n'),
+  system: [...COMMON, '', ...RITUAL[kind], LAST_DAYS, '', ...KIND_HELP].join('\n'),
   prompt: 'Erstelle aus den Daten auf stdin den Bogen im verlangten Format.',
   input: JSON.stringify({ today, name: sheet.ritual.title, goals: sheet.top.map(({ id, title }) => ({ id, title })), ...sheet.ritual.facts, ...material }),
 });
@@ -146,12 +151,13 @@ export function createRequest(mode, { sheet, recent, notes, now = null }) {
   const base = { date: sheet.date, weekday: weekday(sheet.date), now, events: day.events, sources: day.sources };
   const input =
     mode === 'free'
-      ? base
+      ? { ...base, lastDays: notes.lastDays ?? [], notesOfTheDay: notes.today ?? '', restNote: notes.rest ?? '', earlier: notes.earlier ?? [] }
       : {
           ...base,
           goalOfTheWeek: day.goal,
           upcomingEvents: day.upcoming,
           ...(mode === 'plan' ? { tasks: day.tasks.map(task), yesterday: notes.previous } : { top: sheet.top, leftover: day.tasks.map(task), log: sheet.log, notesOfTheDay: notes.today }),
+          lastDays: notes.lastDays ?? [],
           history: historyOf(recent),
         };
   return {

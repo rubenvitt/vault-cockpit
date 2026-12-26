@@ -97,6 +97,9 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       const notes = {
         previous: { review: sectionText(previous, H.review).slice(0, 4000) },
         today: sectionText(collector.noteOf(date), H.notes).slice(0, 6000),
+        // Mehr Basis: Was die letzten Tage geschehen ist, damit nicht jeder Bogen gleich beginnt.
+        lastDays: collector.lastDays(date, free ? 5 : 3),
+        ...(free ? { rest: collector.restText(date).slice(0, 4000), earlier: earlierFree(date) } : {}),
       };
       try {
         made = cleanSheet(await claude.write({ ...createRequest(mode, { sheet, recent, notes, now: sheet.date === today() ? clock(now(), settings.get().tz) : null }), schema: sheetSchema(mode), timeoutMs: TIMEOUT_MS }), mode, ctx);
@@ -107,6 +110,13 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     const blocks = made ?? fallbackSheet(mode, ctx);
     return { ...sheet, source: made ? 'claude' : 'short', ...(mode === 'plan' && askFocus(day) ? withFocus(blocks, day.goal) : blocks) };
   }
+
+  /** Fragen und Antworten der letzten freien Tage: Daran knüpft der nächste an, statt sich zu wiederholen. */
+  const earlierFree = (date) => store.recent(date, 12).filter((s) => s.free).slice(0, 4).map((s) => ({
+    date: s.date,
+    kind: s.kind,
+    asked: s.blocks.map((b) => ({ question: b.question, answer: answerText(b, s.answers[b.id]) || null })),
+  }));
 
   /** Mittwochs fragt der Morgenbogen, ob der Fokus noch stimmt; nur, wenn die Woche einen hat. Das Datum ist schon in `tz`. */
   const askFocus = (day) => new Date(`${day.date}T00:00:00Z`).getUTCDay() === 3 && Boolean(day.goal && day.feuer);
@@ -143,6 +153,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     const { ritual, top, material } = rituals.collect(target, today());
     const sources = {};
     if (PLAN_KINDS.includes(kind)) material.events = await planEvents(kind, ritual, sources);
+    // Die Tage seit dem Ende dessen, worum es geht (höchstens zwei Wochen), sonst die letzte Woche.
+    material.lastDays = collector.lastDays(today(), ritual.end && ritual.end < today() ? 14 : 7, { after: ritual.end && ritual.end < today() ? addDays(ritual.end, -1) : null });
     // `free`: Aschezeit und Planungen werden nicht ausgewertet.
     const sheet = { id, date, kind, revision, free: kind === 'ashes' || PLAN_KINDS.includes(kind), state: 'open', createdAt: stamp(), day: { date, goal: null, events: [], tasks: [], sources }, ritual, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
     const ctx = { top, updrafts: ritual.updrafts ?? [], starts: ritual.starts ?? [] };

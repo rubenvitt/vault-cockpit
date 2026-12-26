@@ -226,7 +226,11 @@ export function createRitualCollector({ index }) {
         // Nur der Zyklus führt die Aschezeit als eigene Zeile.
         ritual: { ...base, table: holder?.type === CYCLE ? holder.path : null, cycle: holder?.type === CYCLE ? baseName(holder.path) : null, facts: {}, folder: last ? folderOf(last.path) : STORMS.test(baseName(own)) ? `${folderOf(own)}/aschezeiten` : own },
         top: [],
-        material: { review: bodyOf(review?.path).slice(0, 12_000) },
+        material: {
+          review: bodyOf(review?.path).slice(0, 12_000),
+          // Wie sich die Wochen angefühlt haben, nicht was geschafft wurde.
+          weeks: weeksOf(parent).map((w) => ({ week: `W${w.week}`, text: ['Was lief gut?', 'Was hat gebremst?', 'Fazit'].map((h) => sectionText(bodyOf(w.path), h)).filter(Boolean).join('\n').slice(0, 800) })).filter((w) => w.text),
+        },
       };
     }
     // Ära-Blick: das Jahr des Zyklus oder Flugs, der gerade zu Ende ging.
