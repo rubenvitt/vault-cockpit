@@ -385,6 +385,36 @@ test('rest week: no Zunder, no evaluation, empty answers leave no trace', async 
   assert.equal((await s.sheets.today(null, '2')).free, false);
 });
 
+test('rest day: the sheet knows the last days, the rest note and what earlier free days asked', async () => {
+  const rest = "---\ntype: aschezeit\nstatus: aktiv\nzeitraum: '07.02.2026 – 15.02.2026'\n---\n## Was lässt du los?\n\nAbends Mails\n";
+  const notes = {
+    'pausen/Pause.md': rest,
+    'daily-notes/2026-02-08.md': '## 📝 Notizen\n- 10:00 Lange am See\n',
+    'daily-notes/2026-02-09.md': '## 🔥 Tages-Review\nRuhig, viel gelesen\n',
+    [NOTE]: '## 📝 Notizen\n- 07:30 Gut geschlafen\n',
+  };
+  const s = setup({ notes, claude: [{ situation: '', blocks: [] }] });
+  s.store.save({ id: '2026-02-09-review', date: '2026-02-09', kind: 'review', free: true, submittedAt: '2026-02-09T20:00:00Z', blocks: [{ id: 'q', kind: 'text', use: 'note', question: 'Was war schön?' }], answers: { q: { text: 'Der See' } } });
+  await s.sheets.create({ date: DAY, kind: 'plan' });
+  const input = JSON.parse(s.asked[0].input);
+  assert.deepEqual(input.lastDays.map((d) => d.date), ['2026-02-08', '2026-02-09']);
+  assert.match(input.lastDays[0].notes, /See/);
+  assert.match(input.restNote, /Abends Mails/);
+  assert.match(input.notesOfTheDay, /Gut geschlafen/);
+  assert.deepEqual(input.earlier, [{ date: '2026-02-09', kind: 'review', asked: [{ question: 'Was war schön?', answer: 'Der See' }] }]);
+  assert.equal(input.tasks, undefined, 'am freien Tag keine Aufgaben');
+});
+
+test('rituals: ashes see how the weeks went and the days since the storm ended', async () => {
+  const notes = { ...RITUAL_NOTES, '20-phoenix/reviews/R.md': '---\ntype: feuersturm-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\n---\n', 'daily-notes/2026-02-09.md': '## 📝 Notizen\n- Ausgeschlafen\n', 'daily-notes/2026-02-05.md': '## 📝 Notizen\n- noch im Sturm\n' };
+  const s = setup({ notes, claude: [] });
+  await s.sheets.create({ date: DAY, kind: 'ashes' });
+  const input = JSON.parse(s.asked[0].input);
+  assert.deepEqual(input.weeks, [{ week: 'W1', text: 'Holz gekauft' }]);
+  assert.deepEqual(input.lastDays.map((d) => d.date), ['2026-02-09']);
+  assert.match(s.asked[0].system, /lastDays/);
+});
+
 test('tick prepares what is due once, and nothing while switched off', async () => {
   const s = setup({ claude: [PLAN, REVIEW] });
   await s.sheets.tick();

@@ -65,6 +65,11 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
     return row && !row.sensitivity ? (row.content ?? '') : null;
   };
 
+  const restOf = (date) => index.notesOfType('aschezeit').find((n) => {
+    const [from, to] = [...String(n.frontmatter?.zeitraum ?? '').matchAll(/(\d{2})\.(\d{2})\.(\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
+    return from && to ? from <= date && date <= to : String(n.status ?? '').toLowerCase() === 'aktiv';
+  }) ?? null;
+
   async function read(sources, name, fn, empty) {
     try {
       const data = await fn();
@@ -159,11 +164,27 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
     },
 
     /** Liegt der Tag laut Vault in einer Aschezeit? Ohne lesbaren Zeitraum zählt der Status. */
-    isRest(date) {
-      return index.notesOfType('aschezeit').some((n) => {
-        const [from, to] = [...String(n.frontmatter?.zeitraum ?? '').matchAll(/(\d{2})\.(\d{2})\.(\d{4})/g)].map((m) => `${m[3]}-${m[2]}-${m[1]}`);
-        return from && to ? from <= date && date <= to : String(n.status ?? '').toLowerCase() === 'aktiv';
-      });
+    isRest: (date) => Boolean(restOf(date)),
+
+    /** Text der Aschezeit-Notiz, in der der Tag liegt; '' ohne oder wenn vertraulich. */
+    restText(date) {
+      const n = restOf(date);
+      const row = n ? index.getNote(n.path) : null;
+      return row && !row.sensitivity ? String(row.content ?? '').replace(/^---\n[\s\S]*?\n---\n/, '') : '';
+    },
+
+    /**
+     * Was die Tage vor `date` in den Tagesnotizen steht (Review und Notizen), ältester zuerst,
+     * ohne leere Tage. `after`: nur Tage danach, etwa seit dem Ende eines Feuersturms.
+     */
+    lastDays(date, count, { after = null } = {}) {
+      return Array.from({ length: count }, (_, i) => addDays(date, i - count))
+        .filter((d) => !after || d > after)
+        .map((d) => {
+          const note = noteOf(d);
+          return { date: d, review: sectionText(note, '🔥 Tages-Review').slice(0, 1500), notes: sectionText(note, '📝 Notizen').slice(0, 1500) };
+        })
+        .filter((d) => d.review || d.notes);
     },
   };
 }
