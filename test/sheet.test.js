@@ -1207,6 +1207,73 @@ test('rituals: an empty rest week still gets its note; failures stay visible; re
   assert.equal(s.store.get(sheet.id).state, 'done');
 });
 
+test('interview: ashes run section by section; Claude sharpens the next one with the answers so far', async () => {
+  const notes = { ...RITUAL_NOTES, '20-phoenix/reviews/R.md': '---\ntype: feuersturm-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\n---\n' };
+  const s = setup({ notes, claude: [
+    { situation: 'Zwölf Wochen Werkstatt.', blocks: [
+      { id: 'e', kind: 'scale', use: 'energy', question: 'Energie?', reason: '' },
+      { id: 'm', kind: 'text', use: 'moment', question: 'Welcher Moment?', reason: '' },
+      { id: 'k', kind: 'text', use: 'keep', question: 'Was nimmst du mit?', reason: '' },
+    ] },
+    { bridge: 'Du nennst die Abende in der Werkstatt.', blocks: [
+      { id: 'k', kind: 'checks', use: 'keep', question: 'Was davon nimmst du mit?', reason: '', options: [{ id: 'a', text: 'Abende in der Werkstatt' }, { id: 'b', text: 'Holz selbst holen' }] },
+      { id: 'zz', kind: 'text', use: 'moment', question: 'Schon beantwortet', reason: '' },
+      { id: 'n', kind: 'text', use: 'note', question: 'Eine Nachfrage, die ashes nicht kennt', reason: '' },
+    ] },
+    new Error('Claude ist weg'),
+  ] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'ashes' });
+  const { steps } = sheet.interview;
+  const at = (n) => steps[n].map((id) => sheet.blocks.find((b) => b.id === id).use);
+  assert.deepEqual([at(0), at(1), at(2)], [['energy', 'moment'], ['learned', 'keep', 'letGo'], ['recovery', 'avoid', 'outlook']]);
+  assert.equal(sheet.blocks.length, 8, 'ältere Apps sehen alles auf einer Seite');
+  assert.equal(sheet.prep, undefined, 'der Auftrag bleibt auf dem Server');
+
+  const first = await s.sheets.step({ id: sheet.id, revision: sheet.revision, step: 0, answers: { e: { confirmed: true, value: { number: 4 } }, m: said('Abends allein in der Werkstatt') } });
+  assert.equal(first.interview.at, 1);
+  assert.equal(first.interview.refining, 1);
+  await s.sheets.idle();
+  const refineReq = JSON.parse(s.asked[1].input);
+  assert.deepEqual(refineReq.answered, [{ question: 'Energie?', answer: '4 von 10' }, { question: 'Welcher Moment?', answer: 'Abends allein in der Werkstatt' }]);
+  assert.deepEqual(refineReq.next.map((b) => b.use), ['learned', 'keep', 'letGo']);
+  assert.match(s.asked[1].system, /Interview/);
+
+  const view = s.sheets.get(sheet.id);
+  assert.equal(view.interview.refining, null);
+  assert.equal(view.interview.bridges[1], 'Du nennst die Abende in der Werkstatt.');
+  const keep = view.blocks.find((b) => b.use === 'keep');
+  assert.deepEqual([keep.id, keep.kind, keep.options.length], ['k', 'checks', 2]);
+  assert.deepEqual(view.interview.steps[1].map((id) => view.blocks.find((b) => b.id === id).use), ['learned', 'keep', 'letGo'], 'nur Zwecke des Abschnitts, nichts Fremdes');
+  assert.equal(view.blocks.filter((b) => b.use === 'moment').length, 1);
+  assert.deepEqual(view.draft.e, { number: 4 });
+
+  // Fällt Claude aus, bleibt der vorbereitete Abschnitt.
+  const before = view.blocks.find((b) => b.use === 'recovery');
+  await s.sheets.step({ id: sheet.id, revision: sheet.revision, step: 1, answers: { k: { confirmed: true, value: { options: ['a'] } } } });
+  await s.sheets.idle();
+  const later = s.sheets.get(sheet.id);
+  assert.deepEqual(later.blocks.find((b) => b.use === 'recovery'), before);
+  assert.equal(later.interview.refining, null);
+
+  // Zurückblättern ändert die Antworten, überarbeitet aber nichts mehr.
+  await s.sheets.step({ id: sheet.id, revision: sheet.revision, step: 0, answers: { e: { confirmed: true, value: { number: 5 } } } });
+  assert.equal(s.asked.length, 3);
+  assert.deepEqual(s.sheets.get(sheet.id).draft, { e: { number: 5 }, k: { options: ['a'] } });
+
+  await send(s, later, { [before.id]: said('Lange Spaziergänge') });
+  await s.sheets.idle();
+  const done = s.sheets.get(sheet.id);
+  assert.deepEqual(Object.keys(done.answers).sort(), [before.id, 'e', 'k'].sort(), 'frühere Abschnitte zählen beim Absenden mit');
+  await assert.rejects(s.sheets.step({ id: sheet.id, revision: sheet.revision, step: 2, answers: {} }), /schon abgeschickt/);
+});
+
+test('interview: only the bigger sheets; a day sheet stays one page', async () => {
+  const s = setup();
+  const plan = await s.sheets.create({ date: DAY, kind: 'plan' });
+  assert.equal(plan.interview, null);
+  await assert.rejects(s.sheets.step({ id: plan.id, revision: plan.revision, step: 0, answers: {} }), /kein Interview/);
+});
+
 // --- Planung von Feuersturm und Flug (Übergang 2026/27) ---
 
 const ERA = '20-phoenix/Ära 1.md';

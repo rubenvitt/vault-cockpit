@@ -27,6 +27,10 @@ export function sheetRoutes({ sheets, inbox = null }) {
         message: 'Angekommen',
         sheet: await sheets.submit({ id: form.get('id'), revision: form.get('fassung'), answers: json(form.get('antworten')), sendId: form.get('sendung') }),
       }),
+      '/aktion/blatt/abschnitt': async (form) => ({
+        message: 'Gesichert',
+        sheet: await sheets.step({ id: form.get('id'), revision: form.get('fassung'), step: Number(form.get('abschnitt')), answers: json(form.get('antworten')) }),
+      }),
       '/aktion/blatt/erlebtes': async (form) => {
         const cid = form.get('cid');
         const { path } = await sheets.jot({ text: form.get('text'), cid, at: form.get('zeit') });

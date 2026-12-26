@@ -199,7 +199,7 @@ const compareBlock = (top, { id = 'results', question, reason, suggestion = [], 
 };
 
 /** Ein Baustein von Claude → sicherer Baustein oder null. Titel von Aufgaben kommen immer aus Zunder. */
-function cleanBlock(raw, mode, ctx) {
+export function cleanBlock(raw, mode, ctx) {
   const use = String(raw?.use ?? '');
   const kind = String(raw?.kind ?? '');
   if (!USES[mode][use]?.includes(kind)) return null;

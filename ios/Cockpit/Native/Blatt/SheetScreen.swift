@@ -97,6 +97,8 @@ struct SheetScreen: View {
         if draft?.isSubmitted == true, sheet.state == .open {
             note("Abgeschickt. Der Bogen wartet auf dem Gerät und geht mit Netz von selbst raus.")
             Button("Jetzt senden") { Task { await store.refresh() } }.buttonStyle(InkButton()).padding(.top, 12)
+        } else if sheet.state == .open, sheet.interview?.steps.isEmpty == false {
+            interview(sheet)
         } else if sheet.state == .open {
             form(sheet, draft: draft)
         } else {
@@ -159,6 +161,121 @@ struct SheetScreen: View {
             }
             .buttonStyle(InkButton(filled: true, wide: true))
             .disabled(confirmed == 0 || missesGoal || session.dictation.recording != nil || session.dictation.transcribing != nil)
+        }
+        .padding(.top, 20)
+    }
+}
+
+// MARK: Interview
+
+extension SheetScreen {
+    /// Größere Bögen Abschnitt für Abschnitt: oben, wo man steht und wie Claude anknüpft, darunter
+    /// die Bausteine des Abschnitts. Weiter sichert ihn auf dem Server, dann schärft Claude den nächsten.
+    @ViewBuilder func interview(_ sheet: DaySheet) -> some View {
+        let count = sheet.interview?.steps.count ?? 1
+        let n = store.step(of: sheet)
+        let last = n == count - 1
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Abschnitt \(n + 1) von \(count)").font(.footnote.weight(.medium)).foregroundStyle(Ink.muted)
+            if n == 0 {
+                Text(verbatim: sheet.situation).font(.body)
+                if sheet.source == "short" {
+                    Text("Kurzer Bogen: Claude war beim Vorbereiten nicht erreichbar.").font(.footnote).foregroundStyle(Ink.muted)
+                }
+            } else if let bridge = sheet.interview?.bridge(n) {
+                Text(verbatim: bridge).font(.body)
+            }
+        }
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) { InkLine() }
+        if n > 0 { earlier(sheet, upTo: n) }
+        if store.waitsForRefinement(sheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                ProgressView()
+                Text("Claude liest deine Antworten und schärft die nächsten Fragen.")
+                Button("Nicht warten") { store.skipRefinement(sheet) }.buttonStyle(InkButton())
+            }
+            .padding(.top, 24)
+            .task(id: "\(sheet.id)/\(n)") {
+                // Länger als eine halbe Minute soll niemand warten; dann gilt der vorbereitete Abschnitt.
+                guard (try? await Task.sleep(for: .seconds(30))) != nil else { return }
+                store.skipRefinement(sheet)
+            }
+        } else {
+            ForEach(sheet.blocks(ofStep: n)) { block in
+                SheetBlockView(block: block, sheet: sheet, store: store, dictation: session.dictation)
+                    // Hat Claude den Baustein überarbeitet, beginnt seine Ansicht neu.
+                    .id("\(block.id)|\(block.kind.rawValue)|\(block.question)|\(block.options.count)")
+            }
+            interviewButtons(sheet, step: n, last: last)
+        }
+    }
+
+    /// Was in den Abschnitten davor beantwortet ist, kurz; Zurück führt hin.
+    @ViewBuilder private func earlier(_ sheet: DaySheet, upTo n: Int) -> some View {
+        let answered = (0..<n).flatMap { sheet.blocks(ofStep: $0) }.compactMap { block -> (String, String)? in
+            let answer = store.answer(block, in: sheet)
+            return answer.confirmed ? (block.question, Self.summary(block, answer.value)) : nil
+        }
+        if !answered.isEmpty {
+            DisclosureGroup("Bisher \(answered.count) beantwortet") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(answered.indices, id: \.self) { i in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: answered[i].0).font(.footnote).foregroundStyle(Ink.muted)
+                            Text(verbatim: answered[i].1).lineLimit(3)
+                        }
+                    }
+                }
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 12)
+        }
+    }
+
+    static func summary(_ block: SheetBlock, _ value: SheetValue) -> String {
+        if let text = value.text, !text.isEmpty { return text }
+        if let number = value.number { return "\(number) von \(block.max)" }
+        if let option = value.option { return block.option(option)?.text ?? option }
+        if let options = value.options { return options.isEmpty ? "nichts davon" : options.compactMap { block.option($0)?.text }.joined(separator: ", ") }
+        return "beantwortet"
+    }
+
+    @ViewBuilder private func interviewButtons(_ sheet: DaySheet, step n: Int, last: Bool) -> some View {
+        let confirmed = sheet.blocks.filter { store.answer($0, in: sheet).confirmed }.count
+        let missesGoal = kind == .weekPlan && !sheet.blocks.contains { $0.use == "goal" && store.answer($0, in: sheet).confirmed }
+        let speaking = session.dictation.recording != nil || session.dictation.transcribing != nil
+        let open = sheet.blocks(ofStep: n).filter { $0.suggestion != nil && !store.answer($0, in: sheet).confirmed }
+        VStack(alignment: .leading, spacing: 12) {
+            if let error = store.storageError { Text(error).font(.footnote).foregroundStyle(Ink.signal) }
+            if !open.isEmpty {
+                Text("Nicht bestätigte Vorschläge zählen nicht.").font(.subheadline).foregroundStyle(Ink.muted)
+                Button(open.count == 1 ? "Vorschlag übernehmen" : "Alle \(open.count) Vorschläge übernehmen") {
+                    for block in open { store.set(store.answer(block, in: sheet).value, for: block, in: sheet) }
+                }
+                .buttonStyle(InkButton(wide: true))
+            }
+            if last, missesGoal { Text("Es fehlt noch, worum es diese Woche geht.").font(.subheadline) }
+            HStack(spacing: 12) {
+                if n > 0 {
+                    Button("Zurück") { store.back(sheet) }.buttonStyle(InkButton())
+                }
+                if last {
+                    Button(submitTitle) {
+                        if kind == .weekPlan { UsageDays().note(.planned) }
+                        Task { await store.submit(sheet) }
+                    }
+                    .buttonStyle(InkButton(filled: true, wide: true))
+                    .disabled(confirmed == 0 || missesGoal || speaking)
+                } else {
+                    Button("Weiter") { Task { await store.next(sheet) } }
+                        .buttonStyle(InkButton(filled: true, wide: true))
+                        .disabled(speaking)
+                }
+            }
         }
         .padding(.top, 20)
     }
