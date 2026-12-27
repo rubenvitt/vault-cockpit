@@ -1076,7 +1076,7 @@ werden weiter gelesen. Mittwochs fragt der Morgenbogen „Stimmt der Fokus noch?
 
 Auch Feuersturm-Rückblick, Aschezeit und Ära-Blick gehen diesen Weg (`src/sheet/ritual.js`). Der Feuersturm-Rückblick
 erscheint, wenn ein Feuersturm (`type: feuersturm`) laut `ende` zu Ende geht; er fragt nach der Richtung (`## Richtung`)
-und den Aufwinden (`## Aufwinde`), ohne Score. Der Ära-Blick mit seinen vier Fragen erscheint nach dem Ende eines
+und den Aufwinden (`## Aufwinde`), ohne Score. Der Ära-Blick mit seinen vier Fragen erscheint zum Ende eines
 Zyklus (`type: phönix-zyklus`, der letzte endet am 27.12.2026) oder Flugs (`type: flug`) und legt `Ära-Blick JJJJ`
 (`type: ära-blick`) im Ordner `flüge/` neben der Ära an. Der Server legt die Notiz an, verlinkt sie, trägt den Stand
 in die Tabelle des Zyklus, Flugs oder der Ära ein und setzt Feuersturm, Zyklus oder Flug auf `abgeschlossen`. Ältere
@@ -1084,8 +1084,12 @@ Feuerstürme mit drei Zielen bleiben lesbar; die Zyklus-Retro gibt es nicht mehr
 Für Feuersturm und Flug gibt es Planungsbögen auf demselben Weg. Geplant wird von oben nach unten: Ära-Blick, Flug,
 Feuersturm, Woche; jede Ebene braucht die darüber. Die Sturmplanung erscheint, wenn für den nächsten
 Montag kein Feuersturm läuft oder geplant ist, frühestens am Tag nach dem Rückblick des letzten, und nur, wenn es für
-das Jahr des neuen Feuersturms einen Flug gibt. Der Beginn folgt aus dem Rhythmus (Montag nach der Aschezeit, also
-eine Woche nach dem Ende des letzten) und wird nicht gefragt. Wurde eine Sturmplanung vorbereitet, bevor es den Flug
+das Jahr des neuen Feuersturms einen Flug gibt. Der Beginn folgt aus dem Rhythmus und wird nicht gefragt: Montag nach
+der Aschezeit, also eine Woche nach dem Ende des letzten; der erste Feuersturm eines Flugs beginnt mit dem Flug, am
+ersten Montag ab dessen `start` (2027: 04.01.). Der Ära-Blick kommt schon zwei Wochen vor dem Ende von Zyklus oder
+Flug, sobald kein Feuersturm mehr läuft und der letzte seinen Rückblick hat; so liegen Ära-Blick, Flug- und
+Sturmplanung vor dem neuen Feuersturm. Steht ein Ritual nicht mehr an, nimmt die App es vom Blatt; angefangene
+Antworten bleiben auf dem Gerät. Wurde eine Sturmplanung vorbereitet, bevor es den Flug
 gab, bereitet der Server sie neu vor, sobald er da ist; die App bietet an, die Antworten der alten Fassung zu
 übernehmen. Sie legt
 `Feuersturm JJJJ-Qn` in `feuerstürme/` neben der Ära an (`type: feuersturm`, `start`, `ende` nach zwölf Wochen,

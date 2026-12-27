@@ -72,14 +72,16 @@ export function createRitualCollector({ index }) {
   function due(today) {
     const out = [];
     const storm = ended('feuersturm').find((s) => addDays(s.end, -2) <= today);
+    const reviewed = storm ? about(NOTE_TYPE.stormReview, 'feuersturm', storm.title).length > 0 : true;
     if (storm) {
-      const reviewed = about(NOTE_TYPE.stormReview, 'feuersturm', storm.title).length > 0;
       if (inside('stormReview', storm.end, today, addDays(storm.end, -2))) out.push({ kind: 'stormReview', date: storm.end, title: storm.title, parent: storm, ok: !reviewed });
       if (reviewed && inside('ashes', storm.end, today, addDays(storm.end, 1))) out.push({ kind: 'ashes', date: storm.end, title: storm.title, parent: storm, ok: !about(NOTE_TYPE.ashes, 'feuersturm', storm.title).length });
     }
-    // Der Zyklus 2026-H2 ist der letzte, erst nach seinem letzten Tag. Danach endet jedes Jahr ein Flug;
-    // dessen Ära-Blick geht schon zwei Wochen vor Silvester, wenn der letzte Feuersturm vorbei ist.
-    const from = (c) => (c.type === FLIGHT ? addDays(c.end, -14) : addDays(c.end, 1));
+    // Der Ära-Blick geht schon zwei Wochen vor dem Ende des Zyklus oder Flugs, sobald kein Feuersturm
+    // mehr läuft und der letzte seinen Rückblick hat: Er ist die größte Ebene und kommt vor Flug- und
+    // Sturmplanung.
+    const early = reviewed && !storms().some((s) => s.start <= today && today <= s.end);
+    const from = (c) => (early ? addDays(c.end, -14) : addDays(c.end, 1));
     const span = [...ended(CYCLE), ...ended(FLIGHT)].sort((a, b) => b.end.localeCompare(a.end)).find((c) => from(c) <= today);
     if (span && inside('eraReview', span.end, today, from(span))) {
       const key = span.type === FLIGHT ? 'flug' : 'zyklus';
@@ -117,10 +119,15 @@ export function createRitualCollector({ index }) {
     // Rückblick und Planung an getrennten Tagen: frühestens am Tag nach dem Rückblick.
     const reviews = prev ? about(NOTE_TYPE.stormReview, 'feuersturm', prev.title) : [];
     if (prev && today <= addDays(prev.end, DAYS.stormReview) && !reviews.some((n) => (day(n.frontmatter.date) ?? '') < today)) return null;
-    const first = mondayFrom([prev ? addDays(prev.end, 8) : nextMonday, nextMonday].sort().at(-1));
+    const rhythm = mondayFrom([prev ? addDays(prev.end, 8) : nextMonday, nextMonday].sort().at(-1));
+    // Der erste Feuersturm eines Flugs beginnt mit dem Flug (erster Montag ab dessen Start), sonst am
+    // Montag nach der Aschezeit.
+    const flight = flightOf(quarterOf(rhythm).slice(0, 4));
+    const begins = flight ? day(flight.frontmatter.start) : null;
+    const first = begins && begins > rhythm ? mondayFrom(begins) : rhythm;
     // Große Ebenen zuerst: Ohne Flug für das Jahr des Feuersturms (Ära-Blick und Flugplanung stehen
     // noch aus) gibt es keine Sturmplanung, wie es ohne Feuersturm keine Wochenplanung gibt.
-    if (!flightOf(quarterOf(first).slice(0, 4))) return null;
+    if (!flight) return null;
     return { kind: 'stormPlan', date, title: `Feuersturm ${quarterOf(first)}`, parent: prev, ok: true, first };
   }
 
