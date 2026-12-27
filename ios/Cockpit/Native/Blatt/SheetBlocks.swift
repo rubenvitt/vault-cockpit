@@ -15,7 +15,12 @@ struct SheetBlockView: View {
     private var answer: SheetAnswer { store.answer(block, in: sheet) }
     private var isSuggested: Bool { !answer.confirmed }
 
-    private func set(_ value: SheetValue) { store.set(value, for: block, in: sheet) }
+    /// Eine Wahl lässt die eigenen Worte daneben stehen.
+    private func set(_ value: SheetValue) {
+        var next = value
+        next.remark = answer.value.remark
+        store.set(next, for: block, in: sheet)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -24,6 +29,7 @@ struct SheetBlockView: View {
                 if !block.reason.isEmpty { Text(verbatim: block.reason).font(.subheadline).foregroundStyle(Ink.muted) }
             }
             control
+            if block.takesRemark { remark }
             if block.suggestion != nil, isSuggested {
                 Button("Vorschlag übernehmen") { set(answer.value) }
                     .buttonStyle(InkButton())
@@ -223,6 +229,23 @@ struct SheetBlockView: View {
                 InkChip(text: "\(number)", isOn: answer.value.number == number, isSuggested: isSuggested) { set(SheetValue(number: number)) }
             }
         }
+    }
+
+    /// Freitext zu jeder Frage: ändert nichts an der Wahl und bestätigt keinen Vorschlag.
+    private var remark: some View {
+        TextField("Eigene Worte (optional)", text: Binding(
+            get: { answer.value.remark ?? "" },
+            set: { new in
+                guard new != (answer.value.remark ?? "") else { return }
+                var next = answer.value
+                next.remark = new
+                store.set(next, confirmed: answer.confirmed, for: block, in: sheet)
+            }
+        ), axis: .vertical)
+        .lineLimit(1...6)
+        .padding(12)
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Ink.line) }
+        .accessibilityLabel("Eigene Worte zu: \(block.question)")
     }
 
     private func text(prompt: String) -> some View {

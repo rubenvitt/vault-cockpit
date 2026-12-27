@@ -185,7 +185,8 @@ public final class SheetStore {
         let n = step(of: sheet)
         guard let interview = sheet.interview, n + 1 < interview.steps.count else { return }
         let ids = Set(interview.steps[n])
-        let answers = (draft(for: sheet)?.answers ?? [:]).filter { ids.contains($0.key) && $0.value.confirmed }
+        // Eigene Worte gehen auch mit, wenn die Wahl daneben noch ein Vorschlag ist.
+        let answers = (draft(for: sheet)?.answers ?? [:]).filter { ids.contains($0.key) && ($0.value.confirmed || $0.value.value.hasRemark) }
         steps[sheet.id] = n + 1
         let json = (try? JSONEncoder().encode(answers)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         do {

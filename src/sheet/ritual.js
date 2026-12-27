@@ -1,6 +1,6 @@
 import { addDays } from '../cockpit/week.js';
 import { baseName, cell, dayLabel, zeitraumStart } from '../cockpit/feuer.js';
-import { answerText, line, plain } from './blocks.js';
+import { answerText, line, plain, remarkLines } from './blocks.js';
 import { sectionText } from './collect.js';
 
 /**
@@ -408,7 +408,7 @@ export function ritualNote(sheet) {
     return b ? answerText(b, answers[b.id], plain).trim().replace(/^(#{1,6}\s)/gm, '\\$1') : '';
   };
   const section = (heading, body, level = '##') => (body ? ['', `${level} ${heading}`, '', body] : []);
-  const notes = blocks.filter((b) => b.use === 'note' && answers[b.id]).map((b) => `- ${plain(b.question)} ${answerText(b, answers[b.id], plain).replace(/\s*\n\s*/g, ' ')}`).join('\n');
+  const notes = [...blocks.filter((b) => b.use === 'note' && answers[b.id]).map((b) => `- ${plain(b.question)} ${answerText(b, answers[b.id], plain).replace(/\s*\n\s*/g, ' ')}`), ...remarkLines(sheet)].join('\n');
   const type = NOTE_TYPE[kind];
   const name = nameOf(sheet);
   const link = (t) => `[[${t}]]`;
@@ -478,6 +478,7 @@ export function ritualNote(sheet) {
       ...section('Wichtigster Moment', text('moment'), '###'), ...section('Über mich gelernt', text('learned'), '###'),
       ...section('Mitnehmen in die nächste Phase', text('keep')), ...section('Loslassen mit dem Feuersturm', text('letGo')),
       ...section('Erholung diese Woche', text('recovery')), ...section('Bewusst nicht', text('avoid')), ...section('Ausblick (leise)', text('outlook')),
+      ...section('Notizen', notes),
       '', '## Notizen während der Woche',
     ];
   } else {

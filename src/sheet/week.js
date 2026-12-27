@@ -1,6 +1,6 @@
 import { addDays, describeWeek, localDate, weekId, weekOf } from '../cockpit/week.js';
 import { baseName, cell, dayLabel, findFeuer, findFeuersturm } from '../cockpit/feuer.js';
-import { answerText, line, plain, RESULTS } from './blocks.js';
+import { answerText, line, plain, remarkLines, RESULTS } from './blocks.js';
 import { dayStart, sectionText, slim } from './collect.js';
 
 /**
@@ -138,7 +138,7 @@ const textOf = (sheet, use) => {
   const [a] = answered(sheet, use);
   return a ? answerText(a.block, a.value, plain) : '';
 };
-const notesOf = (sheet) => answered(sheet, 'note').map(({ block, value }) => `- ${plain(block.question)} ${answerText(block, value, plain).replace(/\s*\n\s*/g, ' ')}`).join('\n');
+const notesOf = (sheet) => [...answered(sheet, 'note').map(({ block, value }) => `- ${plain(block.question)} ${answerText(block, value, plain).replace(/\s*\n\s*/g, ' ')}`), ...remarkLines(sheet)].join('\n');
 
 /** Einträge eines Wochenbogens, in der Reihenfolge, in der sie wirken. */
 export function weekEntries(sheet, add) {

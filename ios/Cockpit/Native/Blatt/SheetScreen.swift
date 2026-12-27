@@ -176,7 +176,8 @@ extension SheetScreen {
         let n = store.step(of: sheet)
         let last = n == count - 1
         VStack(alignment: .leading, spacing: 8) {
-            Text("Abschnitt \(n + 1) von \(count)").font(.footnote.weight(.medium)).foregroundStyle(Ink.muted)
+            // Wie viele Abschnitte es werden, entscheidet Claude unterwegs; sicher ist nur der letzte.
+            Text(last && n > 0 ? "Abschnitt \(n + 1), der letzte" : "Abschnitt \(n + 1)").font(.footnote.weight(.medium)).foregroundStyle(Ink.muted)
             if n == 0 {
                 Text(verbatim: sheet.situation).font(.body)
                 if sheet.source == "short" {
@@ -216,7 +217,9 @@ extension SheetScreen {
     @ViewBuilder private func earlier(_ sheet: DaySheet, upTo n: Int) -> some View {
         let answered = (0..<n).flatMap { sheet.blocks(ofStep: $0) }.compactMap { block -> (String, String)? in
             let answer = store.answer(block, in: sheet)
-            return answer.confirmed ? (block.question, Self.summary(block, answer.value)) : nil
+            guard answer.confirmed || answer.value.hasRemark else { return nil }
+            let own = answer.value.hasRemark ? answer.value.remark : nil
+            return (block.question, [answer.confirmed ? Self.summary(block, answer.value) : nil, own].compactMap { $0 }.joined(separator: " – "))
         }
         if !answered.isEmpty {
             DisclosureGroup("Bisher \(answered.count) beantwortet") {

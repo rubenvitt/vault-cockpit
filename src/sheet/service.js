@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { ActionError } from '../cockpit/actions.js';
 import { addDays, localDate, zonedParts } from '../cockpit/week.js';
 import { CAPTURE_ID } from '../capture/router.js';
-import { answerText, cleanAnswers, cleanSheet, fallbackSheet, freeGap, line, plain, sheetSchema, withFocus } from './blocks.js';
+import { cleanAnswers, cleanRemarks, cleanSheet, fullAnswer, fallbackSheet, freeGap, line, plain, sheetSchema, withFocus } from './blocks.js';
 import { createApplier, H, planEntries } from './apply.js';
 import { clock, sectionText } from './collect.js';
 import { createRequest, evaluateRequest, evaluationSchema, ritualRequest, weekRequest } from './prompts.js';
 import { createRitualCollector, PLAN_KINDS, RITUAL_KINDS } from './ritual.js';
 import { sheetId } from './store.js';
 import { createWeekCollector, mondayOf, WEEK_KINDS, weekTargets } from './week.js';
-import { bridgeOf, cleanStep, INTERVIEW_KINDS, refineRequest, startInterview } from './interview.js';
+import { applyRefinement, INTERVIEW_KINDS, refineRequest, startInterview } from './interview.js';
 
 /**
  * Bögen: erstellen (Server sammelt, Claude wählt Bausteine), ausfüllen (App), eintragen (Server)
@@ -121,7 +121,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
   const earlierFree = (date) => store.recent(date, 12).filter((s) => s.free).slice(0, 4).map((s) => ({
     date: s.date,
     kind: s.kind,
-    asked: s.blocks.map((b) => ({ question: b.question, answer: answerText(b, s.answers[b.id]) || null })),
+    asked: s.blocks.map((b) => ({ question: b.question, answer: fullAnswer(b, s.answers[b.id], s.remarks?.[b.id]) || null })),
   }));
 
   /** Mittwochs fragt der Morgenbogen, ob der Fokus noch stimmt; nur, wenn die Woche einen hat. Das Datum ist schon in `tz`. */
@@ -182,6 +182,13 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
    * Größere Bögen laufen als Interview. `prep` behält den Auftrag und den Rahmen fürs Prüfen, damit
    * Claude spätere Abschnitte mit denselben Daten überarbeiten kann; die App sieht ihn nie.
    */
+  /** Freitexte: Was die App für diese Bausteine schickt, ersetzt den Stand auf dem Server. */
+  function remarksOf(sheet, raw, blocks) {
+    const sent = new Set(blocks.filter((b) => raw && Object.hasOwn(raw, b.id)).map((b) => b.id));
+    const kept = Object.fromEntries(Object.entries(sheet.remarks ?? {}).filter(([b]) => !sent.has(b)));
+    return { ...kept, ...cleanRemarks(raw, blocks) };
+  }
+
   function withInterview(sheet, req, ctx) {
     if (!INTERVIEW_KINDS.includes(sheet.kind)) return sheet;
     return { ...sheet, interview: startInterview(sheet.kind, sheet.blocks), draft: {}, prep: { system: req.system, input: req.input, ctx } };
@@ -203,17 +210,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       const sheet = store.get(id);
       if (!sheet?.interview || sheet.revision !== revision || sheet.interview.refining !== n) return;
       sheet.interview.refining = null;
-      const ids = sheet.interview.steps[n] ?? [];
-      if (raw && !sheet.submittedAt && !ids.some((b) => sheet.draft?.[b])) {
-        const old = ids.map((b) => sheet.blocks.find((x) => x.id === b)).filter(Boolean);
-        const fresh = cleanStep(raw, sheet.kind, sheet.prep.ctx, old, sheet.blocks.map((b) => b.id));
-        const at = sheet.blocks.findIndex((b) => b.id === ids[0]);
-        sheet.blocks = [...sheet.blocks.slice(0, at).filter((b) => !ids.includes(b.id)), ...fresh, ...sheet.blocks.slice(at).filter((b) => !ids.includes(b.id))];
-        sheet.interview.steps[n] = fresh.map((b) => b.id);
-        const bridge = bridgeOf(raw);
-        if (bridge) sheet.interview.bridges[n] = bridge;
-        sheet.interview.refined.push(n);
-      }
+      if (raw && !sheet.submittedAt) applyRefinement(sheet, n, raw);
       store.save(sheet);
     });
   }
@@ -308,7 +305,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       sheet.evaluationError = 'Ohne Claude-Zugang keine Auswertung';
       return;
     }
-    const answers = sheet.blocks.filter((b) => sheet.answers[b.id]).map((b) => ({ question: b.question, answer: answerText(b, sheet.answers[b.id]) }));
+    const answers = sheet.blocks.filter((b) => sheet.answers[b.id] || sheet.remarks?.[b.id]).map((b) => ({ question: b.question, answer: fullAnswer(b, sheet.answers[b.id], sheet.remarks?.[b.id]) }));
     let raw;
     try {
       raw = await claude.write({ ...evaluateRequest(sheet, { recent: store.recent(sheet.date, HISTORY, { week: !KINDS.includes(sheet.kind) }), answers }), schema: evaluationSchema, timeoutMs: TIMEOUT_MS });
@@ -431,11 +428,12 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         if (sheet.kind === 'stormPlan' && !sheet.blocks.some((b) => b.use === 'direction' && clean[b.id])) throw new ActionError('Es fehlt noch die Richtung des Feuersturms');
         if (sheet.kind === 'flightPlan' && !sheet.blocks.some((b) => b.use === 'course' && clean[b.id])) throw new ActionError('Es fehlt noch der Kurs des Flugs');
         sheet.answers = clean;
+        sheet.remarks = remarksOf(sheet, answers, sheet.blocks);
         sheet.sendId = sendId;
         sheet.submittedAt = stamp();
         sheet.state = 'working';
         if (isRitual(sheet.kind)) refreshRitual(sheet);
-        sheet.entries = sheet.free && !isRitual(sheet.kind) && !Object.keys(sheet.answers).length ? [] : planEntries(sheet);
+        sheet.entries = sheet.free && !isRitual(sheet.kind) && !Object.keys(sheet.answers).length && !Object.keys(sheet.remarks).length ? [] : planEntries(sheet);
         return store.save(sheet);
       });
       if (saved.state !== 'done') inBackground(id);
@@ -459,6 +457,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
         const mine = sheet.blocks.filter((b) => ids.includes(b.id));
         const draft = Object.fromEntries(Object.entries(sheet.draft ?? {}).filter(([b]) => !ids.includes(b)));
         sheet.draft = { ...draft, ...cleanAnswers(answers, mine) };
+        sheet.remarks = remarksOf(sheet, answers, mine);
         const first = sheet.interview.at <= n;
         sheet.interview.at = Math.max(sheet.interview.at, Math.min(n + 1, sheet.interview.steps.length));
         const following = sheet.interview.steps[n + 1];
