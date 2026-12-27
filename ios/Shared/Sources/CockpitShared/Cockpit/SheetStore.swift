@@ -98,10 +98,12 @@ public final class SheetStore {
         return days.contains(date) ? date : days[1]
     }
 
-    /// Rituale auf dem Blatt: was ansteht, dazu eigene Antworten, auch wenn der Server es nicht mehr anbietet.
+    /// Rituale auf dem Blatt: was ansteht, dazu Abgeschicktes, das noch auf Netz wartet oder abgelehnt
+    /// wurde. Steht ein Ritual nicht mehr an, verschwindet es; angefangene Antworten bleiben auf dem
+    /// Gerät und lassen sich übernehmen, wenn es wiederkommt.
     public var rituals: [SheetKind] {
         SheetKind.allCases.filter { kind in
-            kind.isRitual && (day?.ritual(kind) != nil || (isToday && drafts.values.contains { $0.sheet.kind == kind && ($0.confirmedCount > 0 || $0.isSubmitted) }))
+            kind.isRitual && (day?.ritual(kind) != nil || (isToday && drafts.values.contains { $0.sheet.kind == kind && ($0.isSubmitted || $0.error != nil) }))
         }
     }
 

@@ -220,7 +220,7 @@ final class SheetStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testRitualStandsOnTodayAndItsDraftSurvivesWhenTheServerDropsIt() async throws {
+    func testRitualLeavesTheSheetWhenNotDueButItsDraftSurvives() async throws {
         var object = try JSONSerialization.jsonObject(with: dayJSON()) as! [String: Any]
         var sheet = object["plan"] as! [String: Any]
         sheet["id"] = "2026-02-08-cycleRetro"
@@ -242,8 +242,12 @@ final class SheetStoreTests: XCTestCase {
         XCTAssertTrue(store.unfinished.isEmpty)
         transport.respond { _ in (200, dropped) }
         await store.refresh()
-        XCTAssertEqual(store.rituals, [.cycleRetro], "eigene Antworten bleiben erreichbar")
-        XCTAssertNotNil(store.sheet(.cycleRetro))
+        XCTAssertEqual(store.rituals, [], "steht nicht mehr an, also nicht auf dem Blatt")
+        XCTAssertEqual(store.draft(for: shown)?.answers[block.id]?.value.text, "Beispiel", "die Antworten bleiben auf dem Gerät")
+        transport.respond { _ in (200, offered) }
+        await store.refresh()
+        XCTAssertEqual(store.rituals, [.cycleRetro])
+        XCTAssertEqual(store.answer(block, in: try XCTUnwrap(store.sheet(.cycleRetro))).value.text, "Beispiel", "kommt es wieder, sind sie da")
         store.stop()
     }
 

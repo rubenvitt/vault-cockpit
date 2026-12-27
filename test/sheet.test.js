@@ -1055,8 +1055,9 @@ test('rituals: storm review asks for the direction without a score, then ashes, 
   assert.match(s.note(OLD_STORM), /## 12-Wochen-Review\n+- \[\[Feuersturm-Review Feuersturm 2026-Q1\]\]/);
   assert.doesNotMatch(s.asked[1].system, /`score` \(0–10\)/);
 
-  // Abgeschickt bleibt es noch zum Nachlesen stehen; die Ruhewoche kommt dazu.
-  assert.deepEqual(await kinds(), ['stormReview', 'ashes']);
+  // Abgeschickt bleibt es noch zum Nachlesen stehen; die Ruhewoche kommt dazu, und weil der Zyklus
+  // in zwei Wochen endet und kein Sturm mehr läuft, schon der Ära-Blick.
+  assert.deepEqual(await kinds(), ['stormReview', 'ashes', 'eraReview']);
   const ashes = await s.sheets.create({ date: DAY, kind: 'ashes' });
   assert.equal(ashes.source, 'short');
   const energy = ashes.blocks.find((b) => b.use === 'energy');
@@ -1150,7 +1151,7 @@ test('rituals: done elsewhere, the prepared sheet disappears; a broken one does 
   const path = '20-phoenix/reviews/Feuersturm-Review Feuersturm 2026-Q1.md';
   writeFileSync(join(s.root, path), '---\ntype: feuersturm-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\n---\n');
   s.index.refresh(path);
-  assert.deepEqual((await s.sheets.today(null, '2')).rituals.map((r) => r.kind), ['ashes']);
+  assert.deepEqual((await s.sheets.today(null, '2')).rituals.map((r) => r.kind), ['ashes', 'eraReview']);
   const { getNote } = s.index;
   s.index.getNote = (p) => { if (p === OLD_STORM || p === path) throw new Error('kaputt'); return getNote(p); };
   await s.sheets.tick();
@@ -1310,7 +1311,7 @@ test('storm plan: own sentence first, the note in the format the week reads, the
   assert.equal(byUse.start, undefined, 'der Beginn folgt aus dem Rhythmus');
   assert.equal(byUse.updrafts.kind, 'text', 'Aufwinde schreibt Ruben selbst');
   const input = JSON.parse(s.asked[0].input);
-  assert.deepEqual([input.start, input.end, input.starts], ['2026-12-28', '2027-03-21', undefined]);
+  assert.deepEqual([input.start, input.end, input.starts], ['2027-01-04', '2027-03-28', undefined], 'der erste Sturm beginnt mit dem Flug');
   assert.equal(input.flight.course, '2027 geht es um Beratung, weil sie trägt.');
   assert.match(input.lastReview, /Sport klein halten/);
   assert.equal(input.events[0].title, 'Zahnarzt');
@@ -1331,12 +1332,12 @@ test('storm plan: own sentence first, the note in the format the week reads, the
   assert.equal(s.asked.length, 1, 'keine Auswertung');
   const path = '20-phoenix/feuerstürme/Feuersturm 2027-Q1.md';
   const note = s.note(path);
-  assert.match(note, /^---\ntype: feuersturm\nstatus: aktiv\nzeitraum: "28\.12\.2026 – 21\.03\.2027"\nstart: 2026-12-28\nende: 2027-03-21\nflug: "\[\[Flug 2027\]\]"\nära: "\[\[Ära 1\]\]"\ntags:\n  - phönix-progression\n  - feuersturm\n---\n/);
+  assert.match(note, /^---\ntype: feuersturm\nstatus: aktiv\nzeitraum: "04\.01\.2027 – 28\.03\.2027"\nstart: 2027-01-04\nende: 2027-03-28\nflug: "\[\[Flug 2027\]\]"\nära: "\[\[Ära 1\]\]"\ntags:\n  - phönix-progression\n  - feuersturm\n---\n/);
   assert.match(note, /## Richtung\n\nBis Ende März will ich als Berater einen Vortrag halten, weil er mich sichtbar macht\.\n\n## Woran man es sieht\n\n## Aufwinde\n\n- Vortrag gliedern\n- Probe mit Alisa\n- Einreichen\n\n## Reisewochen\n\n- 11\.–17\.1\.: Bruchsal\n\n## Außerdem\n\n## Bewusst später\n\n- Lifeline Hub\n\n## Erster Zug\n\nMichael fragen\n/);
   assert.match(s.note(FLIGHT_2027), /\| 2027-Q1 \| Beratung sichtbar \| 🔥 geplant → \[\[Feuersturm 2027-Q1\]\] \|/);
-  const storm = findFeuersturm(s.index, '2026-12-28');
+  const storm = findFeuersturm(s.index, '2027-01-04');
   assert.deepEqual([storm.title, storm.number, storm.feuerFolder, storm.reviewFolder], ['Feuersturm 2027-Q1', 1, '20-phoenix/feuer', '20-phoenix/reviews']);
-  assert.equal(findFeuersturm(s.index, '2027-03-15').number, 12);
+  assert.equal(findFeuersturm(s.index, '2027-03-22').number, 12);
 
   // Steht noch zum Nachlesen da, wird aber nicht noch einmal angeboten.
   assert.deepEqual((await s.sheets.today(null, '2')).rituals.filter((r) => r.kind === 'stormPlan').map((r) => r.ok), [false]);
