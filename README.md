@@ -1081,8 +1081,13 @@ Zyklus (`type: phönix-zyklus`, der letzte endet am 27.12.2026) oder Flugs (`typ
 (`type: ära-blick`) im Ordner `flüge/` neben der Ära an. Der Server legt die Notiz an, verlinkt sie, trägt den Stand
 in die Tabelle des Zyklus, Flugs oder der Ära ein und setzt Feuersturm, Zyklus oder Flug auf `abgeschlossen`. Ältere
 Feuerstürme mit drei Zielen bleiben lesbar; die Zyklus-Retro gibt es nicht mehr.
-Für Feuersturm und Flug gibt es Planungsbögen auf demselben Weg. Die Sturmplanung erscheint, wenn für den nächsten
-Montag kein Feuersturm läuft oder geplant ist, frühestens am Tag nach dem Rückblick des letzten. Sie legt
+Für Feuersturm und Flug gibt es Planungsbögen auf demselben Weg. Geplant wird von oben nach unten: Ära-Blick, Flug,
+Feuersturm, Woche; jede Ebene braucht die darüber. Die Sturmplanung erscheint, wenn für den nächsten
+Montag kein Feuersturm läuft oder geplant ist, frühestens am Tag nach dem Rückblick des letzten, und nur, wenn es für
+das Jahr des neuen Feuersturms einen Flug gibt. Der Beginn folgt aus dem Rhythmus (Montag nach der Aschezeit, also
+eine Woche nach dem Ende des letzten) und wird nicht gefragt. Wurde eine Sturmplanung vorbereitet, bevor es den Flug
+gab, bereitet der Server sie neu vor, sobald er da ist; die App bietet an, die Antworten der alten Fassung zu
+übernehmen. Sie legt
 `Feuersturm JJJJ-Qn` in `feuerstürme/` neben der Ära an (`type: feuersturm`, `start`, `ende` nach zwölf Wochen,
 `flug`; Abschnitte Richtung, Woran man es sieht, Aufwinde, Reisewochen, Außerdem, Bewusst später, Erster Zug) und
 trägt ihn in „Themen je Sturm“ des Flugs ein. Die Flugplanung erscheint von Dezember bis Januar, wenn das Jahr noch

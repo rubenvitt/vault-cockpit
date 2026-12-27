@@ -248,6 +248,36 @@ public final class SheetStore {
         return drafts.values.filter { $0.sheet.id == current.id && $0.sheet.revision != current.revision && $0.confirmedCount > 0 && !$0.isSubmitted }.sorted { $0.id < $1.id }
     }
 
+    /// Übernimmt bestätigte Antworten einer alten Fassung in die neue: dort, wo ein Baustein mit
+    /// demselben Zweck und derselben Art steht und noch nichts beantwortet ist. Optionen, die es nicht
+    /// mehr gibt, fallen weg. Danach ist der alte Entwurf weg. Gibt zurück, wie viele übernommen wurden.
+    @discardableResult
+    public func adopt(_ old: SheetDrafts.Draft) -> Int {
+        guard let current = day?.sheet(old.sheet.kind), current.id == old.sheet.id, current.revision != old.sheet.revision, current.state == .open else { return 0 }
+        var taken = 0
+        var used: Set<String> = []
+        for block in old.sheet.blocks {
+            guard let answer = old.answers[block.id], answer.confirmed,
+                  let target = current.blocks.first(where: { $0.use == block.use && $0.kind == block.kind && !used.contains($0.id) && (block.use != "note" || $0.question == block.question) }),
+                  !self.answer(target, in: current).confirmed
+            else { continue }
+            var value = answer.value
+            if let option = value.option, target.option(option) == nil {
+                guard value.text != nil else { continue }
+                value.option = nil
+            }
+            if let options = value.options { value.options = options.filter { target.option($0) != nil } }
+            used.insert(target.id)
+            set(value, for: target, in: current)
+            taken += 1
+        }
+        drop(old)
+        return taken
+    }
+
+    /// Kurze Meldung unten, etwa nach dem Übernehmen.
+    public func notify(_ text: String) { context.toasts.show(text) }
+
     /// Angefangene Bögen anderer Tage, etwa der Abschluss von gestern.
     public var unfinished: [SheetDrafts.Draft] {
         drafts.values.filter { !$0.isSubmitted && $0.error == nil && $0.confirmedCount > 0 && openingDay($0.sheet) != date }.sorted { $0.id < $1.id }

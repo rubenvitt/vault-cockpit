@@ -17,7 +17,7 @@ struct SheetScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(store.outdated(kind)) { draft in
-                    SheetRejected(draft: draft, error: draft.error ?? "Der Bogen wurde neu vorbereitet. Deine Antworten auf die alte Fassung stehen hier, bis du sie verwirfst.", store: store, canResend: false)
+                    SheetRejected(draft: draft, error: draft.error ?? "Der Bogen wurde neu vorbereitet. Deine Antworten auf die alte Fassung kannst du in die neue übernehmen.", store: store, canResend: false, canAdopt: true)
                 }
                 if let sheet = store.sheet(kind), store.creating != kind {
                     content(sheet)
@@ -288,6 +288,8 @@ private struct SheetRejected: View {
     let error: String
     let store: SheetStore
     let canResend: Bool
+    /// Antworten einer alten Fassung lassen sich in die neue übernehmen.
+    var canAdopt = false
 
     @State private var drops = false
 
@@ -303,6 +305,13 @@ private struct SheetRejected: View {
             }
             HStack {
                 if canResend { Button("Noch einmal senden") { Task { await store.submit(draft.sheet) } }.buttonStyle(InkButton()) }
+                if canAdopt {
+                    Button("Übernehmen") {
+                        let taken = store.adopt(draft)
+                        store.notify(taken == 0 ? "Nichts davon passt in die neue Fassung." : taken == 1 ? "Eine Antwort übernommen." : "\(taken) Antworten übernommen.")
+                    }
+                    .buttonStyle(InkButton(filled: true))
+                }
                 Button("Verwerfen") { drops = true }.buttonStyle(InkButton())
             }
         }

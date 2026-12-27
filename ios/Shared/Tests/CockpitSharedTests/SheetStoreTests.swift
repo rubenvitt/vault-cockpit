@@ -179,6 +179,14 @@ final class SheetStoreTests: XCTestCase {
         transport.respond { _ in (200, renewed) }
         await store.refresh()
         XCTAssertEqual(store.outdated(.plan).first?.answers[block.id]?.value.text, "Wichtig")
+
+        // Übernehmen: dieselbe Antwort in der neuen Fassung, die alte ist weg.
+        let outdated = try XCTUnwrap(store.outdated(.plan).first)
+        XCTAssertEqual(store.adopt(outdated), 1)
+        let current = try XCTUnwrap(store.sheet(.plan))
+        XCTAssertEqual(current.revision, plan.revision + 1)
+        XCTAssertEqual(store.answer(block, in: current), SheetAnswer(value: SheetValue(text: "Wichtig"), confirmed: true))
+        XCTAssertTrue(store.outdated(.plan).isEmpty)
         store.stop()
     }
 
