@@ -156,6 +156,15 @@ export const line = (v, max = 300) => {
   return s.length > max ? `${s.slice(0, max - 1).trim()}…` : s;
 };
 
+/** Wie `line`, kürzt aber am Ende eines Satzes statt mitten im Wort. */
+export const sentences = (v, max) => {
+  const s = line(v, Number.MAX_SAFE_INTEGER);
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+  return end > max / 3 ? cut.slice(0, end + 1) : line(s, max);
+};
+
 const taskOption = (t, hint = '') => ({ id: t.id, text: t.title, hint: line(hint || taskHint(t), 80) });
 export function taskHint(t) {
   return [t.deferrals >= 2 ? `${t.deferrals}-mal verschoben` : '', t.forWhom === 'andere' ? 'jemand wartet' : '', t.goal ?? ''].filter(Boolean).join(', ');
@@ -361,7 +370,7 @@ export function cleanSheet(raw, mode, ctx) {
     blocks.splice(i, 1);
   }
   must.forEach(add);
-  return { situation: line(raw?.situation, 500), blocks: blocks.length ? blocks : required(mode, ctx) };
+  return { situation: sentences(raw?.situation, 700), blocks: blocks.length ? blocks : required(mode, ctx) };
 }
 
 export const fallbackSheet = (mode, ctx) => ({ situation: '', blocks: required(mode, ctx) });

@@ -164,7 +164,8 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     material.lastDays = collector.lastDays(today(), ritual.end && ritual.end < today() ? 14 : 7, { after: ritual.end && ritual.end < today() ? addDays(ritual.end, -1) : null });
     // `free`: Aschezeit und Planungen werden nicht ausgewertet.
     const sheet = { id, date, kind, revision, free: kind === 'ashes' || PLAN_KINDS.includes(kind), state: 'open', createdAt: stamp(), day: { date, goal: null, events: [], tasks: [], sources }, ritual, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
-    const ctx = { top, updrafts: ritual.updrafts ?? [], starts: ritual.starts ?? [] };
+    // Der Beginn eines Feuersturms steht fest, deshalb keine Auswahl (`starts` leer).
+    const ctx = { top, updrafts: ritual.updrafts ?? [], starts: [] };
     const req = ritualRequest(kind, { sheet, material, today: today() });
     let made = null;
     if (claude.available()) {
@@ -582,7 +583,13 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       // Zuletzt und abgeschirmt: Eine unlesbare Notiz darf den Tag nicht aufhalten.
       if (hour < sheet.planHour) return;
       try {
-        for (const { kind, date, ok } of rituals.due(today())) if (ok && !store.get(sheetId(date, kind))) await create({ date: today(), kind });
+        for (const target of rituals.due(today())) {
+          const { kind, date, ok } = target;
+          const old = ok ? store.get(sheetId(date, kind)) : null;
+          if (ok && !old) await create({ date: today(), kind });
+          // Eine Sturmplanung, die vor dem Flug entstand, kennt Kurs und Quartalsthema nicht: neu vorbereiten.
+          else if (ok && kind === 'stormPlan' && !old.submittedAt && !old.ritual?.flight && rituals.collect(target, today()).ritual.flight) await create({ date: today(), kind, renew: true });
+        }
       } catch (err) {
         logger.warn?.(`Großes Ritual: ${err.message}`);
       }

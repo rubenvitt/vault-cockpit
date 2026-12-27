@@ -118,6 +118,9 @@ export function createRitualCollector({ index }) {
     const reviews = prev ? about(NOTE_TYPE.stormReview, 'feuersturm', prev.title) : [];
     if (prev && today <= addDays(prev.end, DAYS.stormReview) && !reviews.some((n) => (day(n.frontmatter.date) ?? '') < today)) return null;
     const first = mondayFrom([prev ? addDays(prev.end, 8) : nextMonday, nextMonday].sort().at(-1));
+    // Große Ebenen zuerst: Ohne Flug für das Jahr des Feuersturms (Ära-Blick und Flugplanung stehen
+    // noch aus) gibt es keine Sturmplanung, wie es ohne Feuersturm keine Wochenplanung gibt.
+    if (!flightOf(quarterOf(first).slice(0, 4))) return null;
     return { kind: 'stormPlan', date, title: `Feuersturm ${quarterOf(first)}`, parent: prev, ok: true, first };
   }
 
@@ -150,7 +153,8 @@ export function createRitualCollector({ index }) {
 
   function collectStormPlan({ title, parent, first }, today) {
     const start = first ?? mondayFrom(addDays(today, 1));
-    const starts = [0, 7, 14].map((n) => addDays(start, n)).map((d) => ({ id: d, text: `ab ${dayLabel(d)}${d.slice(0, 4)}`, hint: `bis ${dayLabel(addDays(d, STORM_DAYS - 1))}${addDays(d, STORM_DAYS - 1).slice(0, 4)}` }));
+    // Der Beginn folgt aus dem Rhythmus (Montag nach der Aschezeit); gefragt wird danach nicht.
+    const starts = [{ id: start, text: `ab ${dayLabel(start)}${start.slice(0, 4)}`, hint: `bis ${dayLabel(addDays(start, STORM_DAYS - 1))}${addDays(start, STORM_DAYS - 1).slice(0, 4)}` }];
     const flight = flightOf(quarterOf(start).slice(0, 4));
     const eraNote = (flight && eraOf(flight.frontmatter)) || activeEra();
     const flightText = bodyOf(flight?.path);
@@ -161,7 +165,7 @@ export function createRitualCollector({ index }) {
     return {
       ritual: {
         title, today, end: parent?.end ?? null, folder, starts, table: flight?.path ?? null,
-        flight: flight ? baseName(flight.path) : null, era: eraNote ? baseName(eraNote.path) : null, facts: { starts: starts.map((o) => o.id) },
+        flight: flight ? baseName(flight.path) : null, era: eraNote ? baseName(eraNote.path) : null, facts: { start, end: addDays(start, STORM_DAYS - 1) },
       },
       top: [],
       material: {
