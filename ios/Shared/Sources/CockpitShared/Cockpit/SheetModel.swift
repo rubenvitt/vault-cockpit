@@ -279,6 +279,10 @@ public struct SheetBlock: Codable, Equatable, Identifiable, Sendable {
     }
 
     public func option(_ id: String?) -> SheetOption? { options.first { $0.id == id } }
+
+    /// Textbausteine sind schon Freitext, eine Auswahl hat ihren eigenen Satz; alle anderen bekommen
+    /// ein Feld für eigene Worte (`hasRemark` in src/sheet/blocks.js).
+    public var takesRemark: Bool { kind != .text && kind != .choice }
 }
 
 /// Antwort eines Bausteins; je Art sind andere Felder gesetzt (`cleanAnswers` in src/sheet/blocks.js).
@@ -293,8 +297,11 @@ public struct SheetValue: Codable, Equatable, Sendable {
     public var none: Bool?
     public var buckets: [String: [String]]?
     public var items: [String: String]?
+    /// Eigene Worte zu einer Frage mit Optionen, Skala oder Zeitfenster (`cleanRemarks`); zählen auch,
+    /// solange die Wahl selbst nur ein Vorschlag ist.
+    public var remark: String?
 
-    public init(text: String? = nil, number: Int? = nil, option: String? = nil, options: [String]? = nil, from: String? = nil, to: String? = nil, task: String? = nil, none: Bool? = nil, buckets: [String: [String]]? = nil, items: [String: String]? = nil) {
+    public init(text: String? = nil, number: Int? = nil, option: String? = nil, options: [String]? = nil, from: String? = nil, to: String? = nil, task: String? = nil, none: Bool? = nil, buckets: [String: [String]]? = nil, items: [String: String]? = nil, remark: String? = nil) {
         self.text = text
         self.number = number
         self.option = option
@@ -305,7 +312,10 @@ public struct SheetValue: Codable, Equatable, Sendable {
         self.none = none
         self.buckets = buckets
         self.items = items
+        self.remark = remark
     }
+
+    public var hasRemark: Bool { remark.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false }
 }
 
 /// Antwort im Entwurf: Vorbelegtes zählt erst, wenn jemand es bestätigt hat.

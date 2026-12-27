@@ -1233,12 +1233,12 @@ test('interview: ashes run section by section; Claude sharpens the next one with
   assert.equal(sheet.blocks.length, 8, 'ältere Apps sehen alles auf einer Seite');
   assert.equal(sheet.prep, undefined, 'der Auftrag bleibt auf dem Server');
 
-  const first = await s.sheets.step({ id: sheet.id, revision: sheet.revision, step: 0, answers: { e: { confirmed: true, value: { number: 4 } }, m: said('Abends allein in der Werkstatt') } });
+  const first = await s.sheets.step({ id: sheet.id, revision: sheet.revision, step: 0, answers: { e: { confirmed: true, value: { number: 4, remark: 'aber müde' } }, m: said('Abends allein in der Werkstatt') } });
   assert.equal(first.interview.at, 1);
   assert.equal(first.interview.refining, 1);
   await s.sheets.idle();
   const refineReq = JSON.parse(s.asked[1].input);
-  assert.deepEqual(refineReq.answered, [{ question: 'Energie?', answer: '4 von 10' }, { question: 'Welcher Moment?', answer: 'Abends allein in der Werkstatt' }]);
+  assert.deepEqual(refineReq.answered, [{ question: 'Energie?', answer: '4 von 10 – Dazu: aber müde' }, { question: 'Welcher Moment?', answer: 'Abends allein in der Werkstatt' }]);
   assert.deepEqual(refineReq.next.map((b) => b.use), ['learned', 'keep', 'letGo']);
   assert.match(s.asked[1].system, /Interview/);
 
@@ -1253,7 +1253,7 @@ test('interview: ashes run section by section; Claude sharpens the next one with
 
   // Fällt Claude aus, bleibt der vorbereitete Abschnitt.
   const before = view.blocks.find((b) => b.use === 'recovery');
-  await s.sheets.step({ id: sheet.id, revision: sheet.revision, step: 1, answers: { k: { confirmed: true, value: { options: ['a'] } } } });
+  await s.sheets.step({ id: sheet.id, revision: sheet.revision, step: 1, answers: { k: { confirmed: true, value: { options: ['a'], remark: 'und die Morgen' } } } });
   await s.sheets.idle();
   const later = s.sheets.get(sheet.id);
   assert.deepEqual(later.blocks.find((b) => b.use === 'recovery'), before);
@@ -1268,6 +1268,9 @@ test('interview: ashes run section by section; Claude sharpens the next one with
   await s.sheets.idle();
   const done = s.sheets.get(sheet.id);
   assert.deepEqual(Object.keys(done.answers).sort(), [before.id, 'e', 'k'].sort(), 'frühere Abschnitte zählen beim Absenden mit');
+  const ashesNote = s.note('20-phoenix/aschezeiten/Aschezeit 2026-02.md');
+  assert.match(ashesNote, /- Was davon nimmst du mit\? und die Morgen/, 'Freitext landet in den Notizen');
+  assert.equal(ashesNote.includes('aber müde'), false, 'beim Zurückblättern ohne Freitext geschickt: weg');
   await assert.rejects(s.sheets.step({ id: sheet.id, revision: sheet.revision, step: 2, answers: {} }), /schon abgeschickt/);
 });
 

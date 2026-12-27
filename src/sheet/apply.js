@@ -1,5 +1,5 @@
 import { addDays, localDate, weekId, weekOf, zonedToUtc } from '../cockpit/week.js';
-import { answerText, line, plain, RESULTS } from './blocks.js';
+import { answerText, line, plain, remarkLines, RESULTS } from './blocks.js';
 import { dayStart, dayTasks } from './collect.js';
 import { baseName, FEUER_TYPE, planFeuer } from '../cockpit/feuer.js';
 import { linkLine, markRow, parentOf, RITUAL_KINDS, ritualEntries, ritualNote } from './ritual.js';
@@ -61,7 +61,7 @@ export function planEntries(sheet) {
   }
   const [tasks] = by('tasks');
   if (tasks) add('day', 'Reihenfolge in Zunder', { tasks: orderOf(tasks.value, flame?.value.task), placed: Object.values(tasks.value.buckets).flat() });
-  if (sheet.blocks.some((b) => b.use !== 'focus' && sheet.answers[b.id])) add('note', sheet.kind === 'review' && !sheet.free ? 'Tages-Review in der Tagesnotiz' : 'Tagesnotiz');
+  if (sheet.blocks.some((b) => b.use !== 'focus' && (sheet.answers[b.id] || sheet.remarks?.[b.id]))) add('note', sheet.kind === 'review' && !sheet.free ? 'Tages-Review in der Tagesnotiz' : 'Tagesnotiz');
   return entries;
 }
 
@@ -110,7 +110,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
     const out = [];
     const { answers } = sheet;
     const answered = sheet.blocks.filter((b) => answers[b.id]);
-    const notes = answered.filter((b) => b.use === 'note').map((b) => `- ${plain(b.question)} ${quote(answerText(b, answers[b.id], plain)).replace(/\n+/g, ' ')}`);
+    const notes = [...answered.filter((b) => b.use === 'note').map((b) => `- ${plain(b.question)} ${quote(answerText(b, answers[b.id], plain)).replace(/\n+/g, ' ')}`), ...remarkLines(sheet)];
     const append = (add) => (before) => [before ?? '', add].filter(Boolean).join('\n');
     if (sheet.kind === 'plan' && !sheet.free) {
       const tasks = answered.find((b) => b.use === 'tasks');

@@ -88,6 +88,27 @@ final class SheetStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testInterviewSendsOwnWordsEvenBesideASuggestion() async throws {
+        let (first, ids) = try interviewJSON()
+        let transport = FakeTransport { _ in (200, first) }
+        let directory = try temporaryDirectory()
+        let store = SheetStore(context: makeContext(transport, directory: directory), drafts: SheetDrafts(directory: directory.appending(path: "Boegen")), pollInterval: .milliseconds(10))
+        await store.load()
+        let plan = try XCTUnwrap(store.sheet(.plan))
+        let block = plan.blocks(ofStep: 0)[0]
+        var value = store.answer(block, in: plan).value
+        value.remark = "Nur vormittags"
+        store.set(value, confirmed: false, for: block, in: plan)
+        XCTAssertFalse(store.answer(block, in: plan).confirmed, "eigene Worte bestätigen keinen Vorschlag")
+        await store.next(plan)
+        let post = try XCTUnwrap(transport.requests.last { $0.httpMethod == "POST" })
+        let sent = try XCTUnwrap(formFields(post)["antworten"])
+        XCTAssertTrue(sent.contains(ids[0]) && sent.contains("Nur vormittags"))
+        XCTAssertTrue(sent.contains("\"confirmed\":false"))
+        store.stop()
+    }
+
+    @MainActor
     func testInterviewAnswersFromTheServerCountAsConfirmed() async throws {
         let (data, ids) = try interviewJSON(at: 1, draft: [:])
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])

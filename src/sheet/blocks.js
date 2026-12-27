@@ -427,6 +427,33 @@ export function cleanAnswers(raw, blocks) {
 }
 
 /**
+ * Freitext zu jeder Frage (Ruben, 2026-12-27): Neben Optionen, Skala oder Zeitfenster darf immer ein
+ * eigener Satz stehen. Er gilt auch, wenn der Baustein selbst nicht bestätigt ist, und ändert nichts
+ * an dem, was die Antwort bewirkt; er landet in den Notizen und bei Claude. Textbausteine sind schon
+ * Freitext, eine Auswahl hat ihren eigenen Satz.
+ */
+export const hasRemark = (b) => b.kind !== 'text' && b.kind !== 'choice';
+
+export function cleanRemarks(raw, blocks) {
+  const out = {};
+  for (const b of blocks) {
+    const text = hasRemark(b) ? String(raw?.[b.id]?.value?.remark ?? '').trim().slice(0, 2000) : '';
+    if (text) out[b.id] = text;
+  }
+  return out;
+}
+
+/** Antwort samt Freitext, für Claude. */
+export function fullAnswer(b, v, remark) {
+  const text = answerText(b, v);
+  return remark ? [text, `Dazu: ${remark}`].filter(Boolean).join(' – ') : text;
+}
+
+/** Freitexte als Notizzeilen; `skip` nennt Zwecke, deren Antwort schon samt Freitext dasteht. */
+export const remarkLines = (sheet, skip = []) => sheet.blocks.filter((b) => sheet.remarks?.[b.id] && !skip.includes(b.use))
+  .map((b) => `- ${plain(b.question)} ${plain(sheet.remarks[b.id]).replace(/\s*\n\s*/g, ' ')}`);
+
+/**
  * Fremder oder von Claude geschriebener Text für eine Notiz: Termintitel kommen auch aus
  * Einladungen. Ohne Links, Einbettungen, HTML und Code, damit die Notiz beim Öffnen nichts lädt.
  * Die Zeichen werden ersetzt statt maskiert, weil nicht jeder Leser Backslashes beachtet.
