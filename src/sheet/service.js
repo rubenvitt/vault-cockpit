@@ -254,12 +254,12 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
   }
 
   /**
-   * Am ersten Arbeitstag der Woche den Rückblick vorbereiten; die Planung erst, wenn seine Notiz steht.
-   * Der Sonntag zeigt schon auf die nächste Woche und bleibt außen vor.
+   * Am Wochenende vor der Woche (ab `AHEAD_FROM`, sonst am ersten Arbeitstag) den Rückblick
+   * vorbereiten; die Planung erst, wenn seine Notiz steht. Freie Tage bleiben außen vor.
    */
   async function prepareWeek() {
     const at = today();
-    if (collector.isRest(at) || at === addDays(mondayOf(at), 6)) return;
+    if (collector.isRest(at)) return;
     const { plan, review } = weekly(at);
     if (review.ok && !review.sheet) return void (await create({ date: at, kind: 'weekReview' }));
     const note = review.sheet?.entries.find((e) => e.kind === 'weekNote');

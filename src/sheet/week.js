@@ -17,9 +17,16 @@ const WEIGHT = { brand: 0, glut: 1 };
 const dow = (date) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
 export const mondayOf = (date) => addDays(date, -dow(date));
 
-/** Welche Woche an diesem Tag geplant und welche abgeschlossen wird; sonntags schon die nächste. */
+/**
+ * Ab diesem Wochentag (0 = Montag … 6 = Sonntag) zählt schon die nächste Woche: Rückblick und Planung
+ * kommen am Wochenende vor dem Start und werden dann auch von selbst vorbereitet. 5 wäre ab Samstag;
+ * dann auch `openingDay` in der App (SheetStore.swift) einen Tag früher beginnen lassen.
+ */
+export const AHEAD_FROM = 6;
+
+/** Welche Woche an diesem Tag geplant und welche abgeschlossen wird; ab `AHEAD_FROM` schon die nächste. */
 export function weekTargets(date) {
-  const plan = dow(date) === 6 ? addDays(date, 1) : mondayOf(date);
+  const plan = dow(date) >= AHEAD_FROM ? mondayOf(addDays(date, 7)) : mondayOf(date);
   return { weekPlan: plan, weekReview: addDays(plan, -7) };
 }
 
