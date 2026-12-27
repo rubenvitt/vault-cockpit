@@ -759,13 +759,16 @@ test('week plan: follows a review finished on Tuesday, never one still being wri
   assert.ok(s.store.get('2026-02-16-weekPlan'));
 });
 
-test('week: after a free Monday the first working day prepares the week, a Sunday never', async () => {
+test('week: the Sunday before prepares the coming week; missed, the first working day does', async () => {
   const s = setup({ notes: WEEK, now: new Date('2026-02-15T07:00:00Z') });
   await s.sheets.tick();
-  assert.equal(s.store.get('2026-02-16-weekPlan'), null);
-  s.clock.now = new Date('2026-02-17T07:00:00Z');
-  await s.sheets.tick();
-  assert.ok(s.store.get('2026-02-16-weekPlan'));
+  assert.ok(s.store.get('2026-02-16-weekPlan'), 'Sonntag vor der Woche');
+  const late = setup({ notes: WEEK, now: new Date('2026-02-17T07:00:00Z') });
+  await late.sheets.tick();
+  assert.ok(late.store.get('2026-02-16-weekPlan'));
+  const saturday = setup({ notes: WEEK, now: new Date('2026-02-14T07:00:00Z') });
+  await saturday.sheets.tick();
+  assert.equal(saturday.store.get('2026-02-16-weekPlan'), null, 'samstags noch nicht');
 });
 
 test('week plan: no flame in the past', async () => {
