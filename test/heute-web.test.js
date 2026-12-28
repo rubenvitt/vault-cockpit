@@ -33,6 +33,10 @@ test('Heute: Fokus, Bogen als Kasten, Eingang, Aufgaben, Termine, Schnelleingabe
   const html = renderToday(day(), ctx(), { canToggle: true, now: morning });
   assert.match(html, /<h1>Montag<\/h1><span class="meta">28\. Dezember<\/span>/);
   assert.match(html, /Fokus &lt;script&gt;/);
+  assert.doesNotMatch(html, /blatt-focus-list/);
+  const lists = renderToday(day({ also: ['Steuer <b>', 'Oma'], later: [] }), ctx(), { now: morning });
+  assert.match(lists, /<div class="blatt-focus-list"><span class="meta">Außerdem<\/span><ul><li>Steuer &lt;b&gt;<\/li><li>Oma<\/li><\/ul><\/div><\/div>/);
+  assert.doesNotMatch(lists, /Bewusst später/);
   assert.match(html, /Gerade nicht erreichbar: Kalender\./);
   assert.match(html, /<article class="blatt-card is-open">[^]*Tagesplanung[^]*bereit[^]*href="\/heute\/bogen\?art=plan&amp;datum=2026-12-28" class="btn wide primary">Tag planen<\/a>/);
   // Eingang ohne Zurückgenommenes, mit den Zielen der App.
@@ -83,6 +87,13 @@ test('Bogen: alle Bausteine als Formular, mit Claudes Vorschlag vorbelegt', () =
   assert.match(html, /<textarea id="b:free:text" name="b:free:text"/);
   assert.match(html, /Tag festlegen/);
   assert.match(html, /name="neu" value="1"[^]*Neu vorbereiten/);
+});
+
+test('Bogen: checks für Außerdem bieten ein Feld für weitere Punkte, andere für eigene Worte', () => {
+  const blocks = [...BLOCKS, { id: 'a', kind: 'checks', use: 'also', question: 'Was noch?', reason: '', options: [{ id: 'a1', text: 'Steuer' }], suggestion: [] }];
+  const html = renderSheet(day({ plan: sheet({ blocks }) }), 'plan', ctx());
+  assert.match(html, /Weitere Punkte zu: Was noch\?<\/span><textarea name="b:a:remark" rows="2"[^>]*placeholder="Weitere Punkte, je Zeile einer \(optional\)"/);
+  assert.match(html, /<textarea name="b:list:remark" rows="1"[^>]*placeholder="Eigene Worte \(optional\)"/);
 });
 
 test('Bogen: Formularfelder werden zu Antworten, die der Server annimmt', () => {

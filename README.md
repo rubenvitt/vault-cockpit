@@ -1135,7 +1135,8 @@ höchstens einmal nach, und nur bei Konflikten mit Terminen oder Überfüllung. 
 unter `## Aufwinde` des Feuersturms (ab 2027, mit `## Richtung`), bei älteren aus den Überschriften `### Ziel …`.
 „Außerdem“ (was sonst ansteht) und „Bewusst später“ (was diese Woche liegen bleibt) sind Pflicht im Bogen und
 landen als eigene Abschnitte zwischen `## Erster Zug` und `## Tägliche Schritte`; ältere Feuer-Notizen ohne sie
-werden weiter gelesen. Mittwochs fragt der Morgenbogen „Stimmt der Fokus noch?“, sofern die Woche einen hat
+werden weiter gelesen. Was dort steht, zeigen die Wochenansicht im Web unter Fokus und Erstem Zug und „Heute“ (Web
+und App) unter „Diese Woche“, je Punkt eine Zeile; leere Abschnitte bleiben unsichtbar. Mittwochs fragt der Morgenbogen „Stimmt der Fokus noch?“, sofern die Woche einen hat
 (Tag in der Zeitzone der Einstellungen): „Ja, weiter“ ändert nichts, ein eigener Satz ersetzt den Abschnitt
 `## Feuer-Ziel` der Feuer-Notiz und lässt sich zurücknehmen.
 
@@ -1195,7 +1196,9 @@ Interview zeigt wie bisher alle Bausteine auf einer Seite.
 Feld „Eigene Worte“ (`remark` in der Antwort; Textbausteine sind schon Freitext, eine Auswahl hat ihren eigenen
 Satz). Es zählt auch neben einem unbestätigten Vorschlag, ändert nichts an dem, was die Wahl bewirkt, und landet im
 Bogen unter `remarks`: in den Notizen der Tages-, Wochen- oder Ritualnotiz und bei Claude („Dazu: …“), für die
-Überarbeitung im Interview wie für die Auswertung.
+Überarbeitung im Interview wie für die Auswertung. Bei checks für Außerdem, Bewusst später und Reisewochen heißt das Feld
+„Weitere Punkte“: je Zeile ein Punkt, der hinter den angehakten in die Liste der Notiz kommt (auch ohne Haken),
+statt in die Notizen.
 
 Der Eingang (`src/sheet/inbox.js`) nimmt Gesprochenes und Getipptes aus der App an, sichert es und ordnet es danach
 ein: Aufgabe (Zunder), Notiz (Inbox-Ordner), Erlebtes (Tagesnotiz) oder Antwort auf eine Frage im offenen Bogen.

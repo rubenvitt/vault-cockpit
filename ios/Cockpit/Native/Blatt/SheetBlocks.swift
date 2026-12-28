@@ -233,7 +233,7 @@ struct SheetBlockView: View {
 
     /// Freitext zu jeder Frage: ändert nichts an der Wahl und bestätigt keinen Vorschlag.
     private var remark: some View {
-        TextField("Eigene Worte (optional)", text: Binding(
+        TextField(block.takesItems ? "Weitere Punkte, je Zeile einer (optional)" : "Eigene Worte (optional)", text: Binding(
             get: { answer.value.remark ?? "" },
             set: { new in
                 guard new != (answer.value.remark ?? "") else { return }
@@ -245,7 +245,7 @@ struct SheetBlockView: View {
         .lineLimit(1...6)
         .padding(12)
         .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Ink.line) }
-        .accessibilityLabel("Eigene Worte zu: \(block.question)")
+        .accessibilityLabel(block.takesItems ? "Weitere Punkte zu: \(block.question)" : "Eigene Worte zu: \(block.question)")
     }
 
     private func text(prompt: String) -> some View {

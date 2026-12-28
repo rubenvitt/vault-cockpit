@@ -1,6 +1,6 @@
 import { addDays } from '../cockpit/week.js';
 import { baseName, cell, dayLabel, zeitraumStart } from '../cockpit/feuer.js';
-import { answerText, line, plain, remarkLines } from './blocks.js';
+import { answerText, extraItems, line, LIST_USES, plain, remarkLines, takesItems } from './blocks.js';
 import { sectionText } from './collect.js';
 
 /**
@@ -445,7 +445,7 @@ export function ritualNote(sheet) {
     return b ? answerText(b, answers[b.id], plain).trim().replace(/^(#{1,6}\s)/gm, '\\$1') : '';
   };
   const section = (heading, body, level = '##') => (body ? ['', `${level} ${heading}`, '', body] : []);
-  const notes = [...blocks.filter((b) => b.use === 'note' && answers[b.id]).map((b) => `- ${plain(b.question)} ${answerText(b, answers[b.id], plain).replace(/\s*\n\s*/g, ' ')}`), ...remarkLines(sheet)].join('\n');
+  const notes = [...blocks.filter((b) => b.use === 'note' && answers[b.id]).map((b) => `- ${plain(b.question)} ${answerText(b, answers[b.id], plain).replace(/\s*\n\s*/g, ' ')}`), ...remarkLines(sheet, LIST_USES)].join('\n');
   const type = NOTE_TYPE[kind];
   const name = nameOf(sheet);
   const link = (t) => `[[${t}]]`;
@@ -454,11 +454,13 @@ export function ritualNote(sheet) {
   const sentence = (use) => text(use).replace(/\s*\n\s*/g, ' ');
   /** Eine Zeile je Punkt; eigene Aufzählungszeichen fallen weg. */
   const items = (use) => {
-    const b = block(use);
+    // Weitere Punkte (checks) zählen auch, wenn keiner der Kandidaten angehakt ist.
+    const b = block(use) ?? blocks.find((x) => x.use === use && takesItems(x) && sheet.remarks?.[x.id]);
     if (!b) return '';
     const v = answers[b.id];
-    const list = v.options ? v.options.map((id) => plain(b.options.find((o) => o.id === id)?.text ?? '')) : text(use).split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim());
-    return list.filter(Boolean).map((l) => `- ${l}`).join('\n');
+    const list = !v ? [] : v.options ? v.options.map((id) => plain(b.options.find((o) => o.id === id)?.text ?? '')) : text(use).split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim());
+    const extra = takesItems(b) ? extraItems(sheet.remarks?.[b.id]).map((l) => l.replace(/^(#{1,6}\s)/, '\\$1')) : [];
+    return [...list, ...extra].filter(Boolean).map((l) => `- ${l}`).join('\n');
   };
   /** Planungen: jeder Abschnitt steht da, auch leer, damit Laterne und Obsidian ihn finden. */
   const always = (heading, body) => ['', `## ${heading}`, ...(body ? ['', body] : [])];

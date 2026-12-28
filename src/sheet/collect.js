@@ -1,6 +1,9 @@
 import { addDays, describeWeek, localDate, weekOf, zonedParts, zonedToUtc } from '../cockpit/week.js';
-import { findFeuer } from '../cockpit/feuer.js';
+import { findFeuer, sectionItems } from '../cockpit/feuer.js';
 import { line } from './blocks.js';
+
+/** Punkt einer Feuer-Liste als Text: ohne Fettdruck, Wikilinks werden ihr Name. */
+const plainItem = (t) => t.replace(/\*\*/g, '').replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]]+)\]\]/g, '$1');
 
 /**
  * Sammelt, was ein Bogen und die Tagesansicht brauchen: Zunder, Kalender, Fokus der Woche und
@@ -146,6 +149,9 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
         date,
         week: week.id,
         goal: feuer?.goal?.replace(/\*\*/g, '') ?? null,
+        // „Außerdem“ und „Bewusst später“ der Woche, als schlichte Zeilen wie das Ziel.
+        also: sectionItems(feuer?.also).map(plainItem),
+        later: sectionItems(feuer?.later).map(plainItem),
         feuer: feuer ? { path: feuer.path, title: feuer.title } : null,
         tasks: order.map(slim),
         done: raw.filter((t) => t.planned_on === date && t.status === 'done').sort(byRank).map(slim),

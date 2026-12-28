@@ -106,6 +106,8 @@ struct TodayScreen: View {
                     Text(verbatim: goal).font(.title3.weight(.semibold))
                 }
                 .accessibilityElement(children: .combine)
+                focusList("Außerdem", day.also)
+                focusList("Bewusst später", day.later)
             }
             if day.free { Text(day.date == day.today ? "Heute ist frei." : "Dieser Tag ist frei.").font(.title3.weight(.semibold)) }
             sheets(day)
@@ -113,6 +115,22 @@ struct TodayScreen: View {
         inbox(day)
         if !day.free { tasks(day) }
         events(day)
+    }
+
+    /// „Außerdem“ oder „Bewusst später“ unter dem Fokus, nur wenn die Feuer-Notiz dort etwas hat.
+    @ViewBuilder private func focusList(_ label: String, _ items: [String]?) -> some View {
+        if let items, !items.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: label).font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted)
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: "–").foregroundStyle(Ink.muted)
+                        Text(verbatim: item)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 
     /// Woher der Stand kommt, nur wenn es etwas zu sagen gibt.

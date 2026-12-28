@@ -383,6 +383,15 @@ test('renderWeek: escaped Inhalte, Feuer-Ziel mit Markdown, Navigation', async (
   assert.match(html, /90 min/);
 });
 
+test('renderWeek: Außerdem und Bewusst später stehen unter dem Fokus, nur wenn die Notiz sie hat', async () => {
+  const content = `${FEUER}\n## Außerdem\n\n- Steuer **abgeben**\n- [ ] <b>Oma</b> anrufen\n\n## Bewusst später\n\n- Keller\n\n## Tägliche Schritte\n`;
+  const cockpit = createCockpit({ index: fakeIndex([feuerNote({ content })]), settings: settingsWith({}), zunderFor: () => fakeZunder(TASKS), now: fixedNow, logger: quiet });
+  const html = renderWeek(await cockpit.week());
+  assert.match(html, /<div class="feuer-list"><span class="label">Außerdem<\/span><ul><li>Steuer <strong>abgeben<\/strong><\/li><li>&lt;b&gt;Oma&lt;\/b&gt; anrufen<\/li><\/ul><\/div><div class="feuer-list"><span class="label">Bewusst später<\/span><ul><li>Keller<\/li><\/ul><\/div>/);
+  const old = createCockpit({ index: fakeIndex([feuerNote()]), settings: settingsWith({}), zunderFor: () => fakeZunder(TASKS), now: fixedNow, logger: quiet });
+  assert.doesNotMatch(renderWeek(await old.week()), /feuer-list/);
+});
+
 test('renderWeek: vergangene Tage eingeklappt in einer Zeile, heute steht im Kopf der Termine', async () => {
   const cockpit = createCockpit({ index: fakeIndex([feuerNote()]), settings: settingsWith(), zunderFor: () => fakeZunder(TASKS), now: fixedNow, logger: quiet });
   const m = await cockpit.week();
