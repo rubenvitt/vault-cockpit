@@ -131,7 +131,7 @@ async function reloginHref(res) {
   return (await res.text()).match(/href="(\/login\?next=[^"]*)" class="btn primary"/)[1].replace(/&amp;/g, '&');
 }
 
-async function withServer(run, idpOptions = {}, { clientSecret = null, allowedSubjects = ['ruben'], calendars = null, actions = null, notes = null, shortcuts = [], clock = null, search: searchFn = search, zunder = true, wholeGraph = null, areas = undefined } = {}) {
+async function withServer(run, idpOptions = {}, { clientSecret = null, allowedSubjects = ['ruben'], calendars = null, actions = null, notes = null, shortcuts = [], clock = null, search: searchFn = search, zunder = true, wholeGraph = null, areas = undefined, sheets = null } = {}) {
   const idp = fakeIdp(idpOptions);
   const settings = createSettingsStore({ defaults: { tz: 'Europe/Berlin', inboxFolder: 'inbox', ...(zunder ? { zunderUrl: 'https://zunder.env', zunderToken: 'zt_env' } : {}) }, logger: quiet });
   const tokens = createTokenStore({ logger: quiet });
@@ -147,6 +147,7 @@ async function withServer(run, idpOptions = {}, { clientSecret = null, allowedSu
     graph,
     wholeGraph,
     search: searchFn,
+    sheets,
     oidc: createOidcLogin({ issuer: ISSUER, clientId: CLIENT, clientSecret, redirectUri: 'https://vault.test/auth/callback', allowedSubjects, fetch: idp.fetch }),
     sessionSecret: SECRET,
     publicUrl: 'https://vault.test',
@@ -311,6 +312,20 @@ test('Login: falscher state, falsche nonce, fremde Audience und fremdes Subject 
   }
 });
 
+test('Start wie in der App: ohne Ziel nach dem Login „Heute“, ohne Tagesbogen die Woche', async () => {
+  const sheets = { path: '/api/blatt', pages: { '/heute': async () => ({ html: 'Heute' }) }, actions: {} };
+  await withServer(async ({ call, idp }) => {
+    const start = await call('/login');
+    const { code, state } = idp.authorize(start.headers.get('location'));
+    assert.equal((await call(`/auth/callback?code=${code}&state=${state}`)).headers.get('location'), '/heute');
+  }, {}, { sheets });
+  await withServer(async ({ call, login }) => {
+    assert.equal((await login()).headers.get('location'), '/');
+    // Ohne Tagesbogen führt der Start der Web-App (`start_url`) zur Woche.
+    assert.equal((await call('/heute')).headers.get('location'), '/');
+  });
+});
+
 test('Login: kein offener Redirect über next', async () => {
   for (const next of ['//evil.test/x', 'https://evil.test', '/\\evil.test']) {
     await withServer(async ({ login }) => {
@@ -379,7 +394,7 @@ test('PWA: Manifest und Icons ohne Sitzung, Stylesheet mit Versions-Parameter', 
     assert.match(manifest.headers.get('content-type'), /application\/manifest\+json/);
     const m = await manifest.json();
     assert.equal(m.display, 'standalone');
-    assert.equal(m.start_url, '/');
+    assert.equal(m.start_url, '/heute');
     for (const icon of m.icons) {
       const res = await call(icon.src, { cookies: false });
       assert.equal(res.status, 200, icon.src);
