@@ -15,6 +15,7 @@ import { createStateStore } from '../src/capture/state.js';
 import { fillTracker, weekTargets } from '../src/sheet/week.js';
 import { evaluateRequest } from '../src/sheet/prompts.js';
 import { written } from '../src/sheet/apply.js';
+import { yearBalance } from '../src/sheet/ritual.js';
 import { findFeuer, findFeuersturm } from '../src/cockpit/feuer.js';
 import { createEditor } from '../src/vault/edit.js';
 import { buildIndex, openIndex } from '../src/vault/index.js';
@@ -1015,7 +1016,7 @@ const RITUAL_NOTES = {
   '20-phoenix/reviews/Feuer-Review W1 - 2026-Q1.md': '---\ntype: feuer-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\nwoche: W1\nscore: 60\n---\n## Was lief gut?\n\nHolz gekauft\n',
   '20-phoenix/reviews/Feuer-Review W12 - 2026-Q1.md': '---\ntype: feuer-review\nfeuersturm: "[[Feuersturm 2026-Q1]]"\nwoche: W12\nscore: 80\n---\n',
   [CYCLE]: '---\ntype: phönix-zyklus\nstatus: aktiv\nende: "2026-02-15"\nära: "[[Ära 1]]"\n---\n# Zyklus\n\n## Zyklus-Ziele\n\n### Werkstatt\n\n## Phasen\n\n| Phase | Start | Ende | Status |\n|---|---|---|---|\n| Sturm 1 | 17.11.2025 | 08.02.2026 | 🔥 läuft |\n| Asche 1 | 09.02.2026 | 15.02.2026 | – |\n\n## Reviews & Bilanzen\n\n- alt\n- [[Zyklus-Retro Zyklus 2026-H1]] — *wird am Ende erstellt*\n',
-  '20-phoenix/Ära 1.md': '---\ntype: phönix-ära\n---\n# Ära\nVision: Ruhe.\n\n## Flüge\n\n| # | Flug | Kurs | Status | Link |\n|---|---|---|---|---|\n| 1 | 2026 | | 🔥 Aktiv | [[Zyklus 2026-H1]] |\n| 2 | 2027 | | 🔲 Geplant | |\n',
+  '20-phoenix/Ära 1.md': '---\ntype: phönix-ära\n---\n# Ära\nVision: Ruhe.\n\n## Flüge\n\n| # | Flug | Kurs | Status | Link |\n|---|---|---|---|---|\n| 1 | 2026 | | 🔥 Aktiv | [[Zyklus 2026-H1]] |\n| 2 | 2027 | | 🔲 Geplant | |\n\n## Jährliche Zwischenbilanz\n\n### Jahr 1 (2026)\n\n> Wird beim Ära-Blick ausgefüllt.\n\n### Jahr 2 (2027)\n',
 };
 const said = (text) => ({ confirmed: true, value: { text } });
 const STORM_REVIEW = '20-phoenix/reviews/Feuersturm-Review Feuersturm 2026-Q1.md';
@@ -1081,7 +1082,7 @@ test('rituals: storm review asks for the direction without a score, then ashes, 
   await send(s, era, { real: said('Die Werkstatt steht'), course: said('2027 geht es um Möbel, weil ich bauen will.') });
   await s.sheets.idle();
   const done = s.sheets.get(era.id);
-  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualLink', 'applied'], ['ritualTable', 'applied'], ['ritualClose', 'applied']]);
+  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualLink', 'applied'], ['ritualTable', 'applied'], ['ritualYear', 'applied'], ['ritualClose', 'applied']]);
   const file = '20-phoenix/flüge/Ära-Blick 2026.md';
   assert.match(s.note(file), /type: ära-blick\n[\s\S]*jahr: 2026\nzyklus: "\[\[Zyklus 2026-H1\]\]"\nära: "\[\[Ära 1\]\]"/);
   assert.match(s.note(file), /## Feuerstürme\n\n- \[\[Feuersturm 2026-Q1\]\]/);
@@ -1091,10 +1092,13 @@ test('rituals: storm review asks for the direction without a score, then ashes, 
   assert.match(s.note(CYCLE), /\| 15\.02\.2026 \| 🌑 läuft → \[\[Aschezeit 2026-02\]\] \|/);
   const eraNote = '20-phoenix/Ära 1.md';
   assert.match(s.note(eraNote), /\| 2026 \| \| ✅ Abgeschlossen \| \[\[Zyklus 2026-H1\]\] · \[\[Ära-Blick 2026\\\|Ära-Blick\]\] \|/);
+  assert.match(s.note(eraNote), /### Jahr 1 \(2026\)\n\n> Aus dem \[\[Ära-Blick 2026\|Ära-Blick\]\] vom 16\.02\.2026\.\n\n- \*\*Wahr geworden:\*\* Die Werkstatt steht\n- \*\*Kurs:\*\* 2027 geht es um Möbel, weil ich bauen will\.\n\n### Jahr 2 \(2027\)\n?$/);
+  assert.doesNotMatch(s.note(eraNote), /ausgefüllt/);
   assert.match(s.note(CYCLE), /status: abgeschlossen/);
   for (const e of [...done.entries].reverse()) await s.sheets.undo(era.id, e.id);
   assert.equal(s.hasNote(file), false);
   assert.match(s.note(eraNote), /🔥 Aktiv \| \[\[Zyklus 2026-H1\]\] \|/);
+  assert.match(s.note(eraNote), /### Jahr 1 \(2026\)\n\n> Wird beim Ära-Blick ausgefüllt\./);
   assert.match(s.note(CYCLE), /status: aktiv/);
 });
 
@@ -1118,6 +1122,15 @@ test('rituals: an old storm with goals and scores still gets a review without sc
   await assert.rejects(again.submit({ id: retro.id, revision: retro.revision, answers: {}, sendId: 'send-0002' }), /gibt es nicht mehr/);
   s.clock.now = new Date('2026-02-16T08:00:00Z');
   assert.deepEqual((await again.today(null, '2')).rituals.map((r) => r.kind), ['ashes', 'eraReview']);
+});
+
+test('rituals: the year balance keeps own lines, adds a missing year and runs only once', () => {
+  const sheet = { ritual: { year: '2027', today: '2027-12-28' }, blocks: [{ id: 'a', use: 'reachable' }, { id: 'b', use: 'notMore' }], answers: { a: { text: 'Sport\nund Ruhe' }, b: { text: 'Hetze' } } };
+  const own = '### Jahr 3 (2027)\n\nSchon notiert.\n\n### Jahr 4 (2028)';
+  const filled = yearBalance(own, sheet, 'Ära-Blick 2027');
+  assert.equal(filled, '### Jahr 3 (2027)\n\nSchon notiert.\n\n> Aus dem [[Ära-Blick 2027|Ära-Blick]] vom 28.12.2027.\n\n- **Nicht mehr:** Hetze\n- **Erreichbar:** Sport und Ruhe\n\n### Jahr 4 (2028)');
+  assert.equal(yearBalance(filled, sheet, 'Ära-Blick 2027'), filled);
+  assert.match(yearBalance('### Jahr 1 (2026)\n\nfertig', sheet, 'Ära-Blick 2027'), /fertig\n\n### 2027\n\n> Aus dem \[\[Ära-Blick 2027\|Ära-Blick\]\]/);
 });
 
 test('rituals: the Ära-Blick also follows a flight', async () => {

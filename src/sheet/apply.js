@@ -2,7 +2,7 @@ import { addDays, localDate, weekId, weekOf, zonedToUtc } from '../cockpit/week.
 import { answerText, line, plain, remarkLines, RESULTS } from './blocks.js';
 import { dayStart, dayTasks } from './collect.js';
 import { baseName, FEUER_TYPE, planFeuer } from '../cockpit/feuer.js';
-import { linkLine, markRow, parentOf, RITUAL_KINDS, ritualEntries, ritualNote } from './ritual.js';
+import { linkLine, markRow, parentOf, RITUAL_KINDS, ritualEntries, ritualNote, YEAR_HEADING, yearBalance } from './ritual.js';
 import { feuerInput, fillTracker, trackerValues, weekEntries, weekReviewText } from './week.js';
 
 /**
@@ -368,6 +368,18 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       run: async (e) => ({ ...(await KIND.note.run(e)), hint: e.before.sections.length ? null : 'In der Tabelle war keine passende Zeile.' }),
       undo: (e) => KIND.note.undo(e),
     },
+    /** Kurzfassung des Ära-Blicks unter „Jährliche Zwischenbilanz → Jahr N“ der Ära-Notiz. */
+    ritualYear: {
+      async prepare(e, sheet) {
+        needsNote(sheet);
+        const path = sheet.ritual.table;
+        const note = baseName(sheet.entries.find((x) => x.kind === 'ritualNote').before.path);
+        const before = editor.sectionOf({ path, heading: YEAR_HEADING });
+        return { path, sections: before === null ? [] : [{ heading: YEAR_HEADING, before, after: yearBalance(before, sheet, note) }] };
+      },
+      run: async (e) => ({ ...(await KIND.note.run(e)), hint: e.before.sections.length ? null : `In der Ära-Notiz fehlt der Abschnitt „${YEAR_HEADING}“.` }),
+      undo: (e) => KIND.note.undo(e),
+    },
     ritualClose: {
       async prepare(e, sheet) {
         needsNote(sheet);
@@ -491,7 +503,7 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
           e.state = 'failed';
           e.error = line(err.message, 300);
           // Beim nächsten Versuch die Notiz neu lesen, außer es steht schon etwas darin.
-          if (['note', 'focus', 'evaluation', 'weekNote', 'tracker', 'ritualNote', 'ritualLink', 'ritualTable'].includes(e.kind) && !e.started) delete e.before;
+          if (['note', 'focus', 'evaluation', 'weekNote', 'tracker', 'ritualNote', 'ritualLink', 'ritualTable', 'ritualYear'].includes(e.kind) && !e.started) delete e.before;
         }
         save();
       }
