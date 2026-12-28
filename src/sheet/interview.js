@@ -106,6 +106,7 @@ export function cleanStep(raw, kind, ctx, old, taken, room = 1) {
 const REFINE = [
   'Der Bogen läuft als Interview, Abschnitt für Abschnitt. Ruben hat die bisherigen Abschnitte beantwortet (`answered`, nur was er beantwortet hat). Überarbeite jetzt den nächsten Abschnitt (`next`), damit er an seine Antworten anknüpft. Die Regeln oben gelten weiter, auch: eigener Satz zuerst, nichts vorformulieren, wo Ruben selbst schreibt.',
   '- Liefere für jeden Baustein aus `next` einen mit demselben `id` und `use`. Die Art darf wechseln, wenn der Zweck sie erlaubt, etwa checks mit Punkten aus seinen Antworten statt text.',
+  '- Knüpf an, aber verenge nicht: Nur was wirklich von seinen Antworten abhängt, richtet sich nach ihnen. Fragen nach dem Rahmen (was außerdem läuft, was später kommt, Termine) gelten weiter dem ganzen Leben, nicht nur dem Thema, das er zuletzt genannt hat.',
   '- Schärfe die Fragen mit seinen Worten. Bilde Optionen aus dem, was er geschrieben hat, und lass weg, was seine Antworten schon erledigt haben. Wiederhole keine Frage, die er schon beantwortet hat.',
   '- Du entscheidest, wie viele Abschnitte es noch braucht. Der Leitfaden bleibt: Jeder Zweck aus `next`, `after` und `later` kommt dran, in dieser Reihenfolge.',
   '- `more`: Lässt eine Antwort etwas offen, das für den Rest des Bogens wirklich zählt, stell bis zu zwei Nachfragen mit `use` note; sie kommen als eigener Abschnitt vor `next`. Frag nach, statt zu raten, aber nicht aus Gewohnheit: Meist bleibt `more` leer. Leer auch, wenn `canAsk` false ist.',
