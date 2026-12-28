@@ -105,3 +105,15 @@ test('interview: storm planning asks for the direction before what shows it', ()
   const steps = startInterview('stormPlan', blocks).steps;
   assert.deepEqual(steps, [['d'], ['e', 'u']]);
 });
+
+test('texts: what Claude writes for Ruben to read is not cut', async () => {
+  const { cleanBlock } = await import('../src/sheet/blocks.js');
+  const { bridgeOf } = await import('../src/sheet/interview.js');
+  const reason = 'Am 27.12. schreibst du, dass du dich bewegen willst und es heute versuchst. Der Ära-Blick nennt Sport als wiederholbare Routine und ein überall zugängliches System als erreichbar. Im Quartal liegen monatliche INNOQ-Präsenztage und der Open Space im Februar, dazu zwei Reisen.';
+  const question = 'Thema des ersten Feuersturms, etwa Januar bis März? Nur dieses ist festgelegt, die drei folgenden sind Vermutungen, die du später anpasst.';
+  const b = cleanBlock({ id: 'q1', kind: 'text', use: 'q1', question, reason }, 'flightPlan', {});
+  assert.equal(b.reason, reason);
+  assert.equal(b.question, question);
+  const bridge = 'Du nennst Sport als Routine und ein System, das auch am Wochenende und im Urlaub erreichbar ist. Das ordnet die vier Feuerstürme, und es erklärt, warum der erste Sturm mit dem Alltag beginnt statt mit einem Projekt.';
+  assert.equal(bridgeOf({ bridge }), bridge);
+});

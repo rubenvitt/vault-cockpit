@@ -94,7 +94,7 @@ export function createInbox({ state, sheets, claude, capture, editor, zunder, se
       return save({ ...bare(item), state: 'open', error: 'Claude war nicht erreichbar' });
     }
     const question = r?.target === 'answer' ? questions.find((q) => q.id === r.question) : null;
-    if (r?.sure && question) return save({ ...bare(item), state: 'answer', where: line(question.question, 200), answer: { sheet: question.sheet, block: question.block } });
+    if (r?.sure && question) return save({ ...bare(item), state: 'answer', where: line(question.question, 600), answer: { sheet: question.sheet, block: question.block } });
     if (r?.sure && TARGETS.includes(r.target)) return place(item, r.target, r);
     return save({ ...bare(item), state: 'open' });
   }

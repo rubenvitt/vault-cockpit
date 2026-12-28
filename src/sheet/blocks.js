@@ -156,6 +156,12 @@ export const line = (v, max = 300) => {
   return s.length > max ? `${s.slice(0, max - 1).trim()}…` : s;
 };
 
+/**
+ * Obergrenzen für Texte, die Ruben im Bogen liest (Ruben, 2026-12-28: „Die Texte dürfen nicht
+ * gekürzt sein“). Sie schützen nur vor Ausreißern; was Claude normal schreibt, passt ganz hinein.
+ */
+export const LIMIT = { question: 600, reason: 1500, option: 500, hint: 500, situation: 3000, bridge: 1000 };
+
 /** Wie `line`, kürzt aber am Ende eines Satzes statt mitten im Wort. */
 export const sentences = (v, max) => {
   const s = line(v, Number.MAX_SAFE_INTEGER);
@@ -165,7 +171,7 @@ export const sentences = (v, max) => {
   return end > max / 3 ? cut.slice(0, end + 1) : line(s, max);
 };
 
-const taskOption = (t, hint = '') => ({ id: t.id, text: t.title, hint: line(hint || taskHint(t), 80) });
+const taskOption = (t, hint = '') => ({ id: t.id, text: t.title, hint: sentences(hint || taskHint(t), LIMIT.hint) });
 export function taskHint(t) {
   return [t.deferrals >= 2 ? `${t.deferrals}-mal verschoben` : '', t.forWhom === 'andere' ? 'jemand wartet' : '', t.goal ?? ''].filter(Boolean).join(', ');
 }
@@ -191,7 +197,7 @@ function sortSuggestion(raw, tasks, buckets) {
 }
 
 function sortBlock(use, tasks, { id = use, question, reason, suggestion = [], options = [] }) {
-  const hints = new Map((options ?? []).map((o) => [String(o?.id), line(o?.hint, 80)]));
+  const hints = new Map((options ?? []).map((o) => [String(o?.id), sentences(o?.hint, LIMIT.hint)]));
   return {
     id, kind: 'sort', use, question, reason,
     options: tasks.map((t) => ({ ...taskOption(t, hints.get(t.id)), barred: barred(t) })),
@@ -202,7 +208,7 @@ function sortBlock(use, tasks, { id = use, question, reason, suggestion = [], op
 
 const compareBlock = (top, { id = 'results', question, reason, suggestion = [], options = [] }, ritual = false) => {
   // Bei den großen Ritualen sagt der Hinweis, woran sich das Ergebnis messen lässt.
-  const hints = new Map(ritual ? (options ?? []).map((o) => [String(o?.id), line(o?.hint, 160)]) : []);
+  const hints = new Map(ritual ? (options ?? []).map((o) => [String(o?.id), sentences(o?.hint, LIMIT.hint)]) : []);
   const items = Object.fromEntries((suggestion ?? []).map((s) => String(s).split(':')).filter(([t, r]) => top.some((x) => x.id === t) && RESULTS.some((x) => x.id === r)));
   return { id, kind: 'compare', use: 'results', question, reason, options: top.map((t) => ({ id: t.id, text: t.title, hint: hints.get(t.id) ?? (t.done ? 'in Zunder erledigt' : '') })), buckets: RESULTS, suggestion: items };
 };
@@ -212,7 +218,7 @@ export function cleanBlock(raw, mode, ctx) {
   const use = String(raw?.use ?? '');
   const kind = String(raw?.kind ?? '');
   if (!USES[mode][use]?.includes(kind)) return null;
-  const base = { id: ID.test(raw.id) ? raw.id : use, question: line(raw.question, 160), reason: line(raw.reason, 240) };
+  const base = { id: ID.test(raw.id) ? raw.id : use, question: sentences(raw.question, LIMIT.question), reason: sentences(raw.reason, LIMIT.reason) };
   if (!base.question) return null;
   if (kind === 'sort') {
     const tasks = ctx[use];
@@ -244,7 +250,7 @@ export function cleanBlock(raw, mode, ctx) {
   const seen = new Set();
   const steps = use === 'steps';
   const options = (raw.options ?? [])
-    .map((o) => ({ id: String(o?.id ?? ''), text: line(o?.text, 120), hint: line(o?.hint, 80), ...(steps ? { date: o?.date } : {}) }))
+    .map((o) => ({ id: String(o?.id ?? ''), text: sentences(o?.text, LIMIT.option), hint: sentences(o?.hint, LIMIT.hint), ...(steps ? { date: o?.date } : {}) }))
     .filter((o) => ID.test(o.id) && o.text && (!steps || ctx.days.includes(o.date)) && !seen.has(o.id) && seen.add(o.id))
     .slice(0, steps ? 10 : 6)
     .sort((a, b) => (steps ? a.date.localeCompare(b.date) : 0))
@@ -370,7 +376,7 @@ export function cleanSheet(raw, mode, ctx) {
     blocks.splice(i, 1);
   }
   must.forEach(add);
-  return { situation: sentences(raw?.situation, 700), blocks: blocks.length ? blocks : required(mode, ctx) };
+  return { situation: sentences(raw?.situation, LIMIT.situation), blocks: blocks.length ? blocks : required(mode, ctx) };
 }
 
 export const fallbackSheet = (mode, ctx) => ({ situation: '', blocks: required(mode, ctx) });
@@ -381,7 +387,7 @@ export const fallbackSheet = (mode, ctx) => ({ situation: '', blocks: required(m
  */
 export const FOCUS_KEEP = [{ id: 'keep', text: 'Ja, weiter' }];
 export function withFocus({ situation, blocks }, goal) {
-  const focus = { id: 'focus', kind: 'choice', use: 'focus', question: 'Stimmt der Fokus noch?', reason: line(goal, 240), options: FOCUS_KEEP, suggestion: [], placeholder: 'Neuer Fokus' };
+  const focus = { id: 'focus', kind: 'choice', use: 'focus', question: 'Stimmt der Fokus noch?', reason: sentences(goal, LIMIT.reason), options: FOCUS_KEEP, suggestion: [], placeholder: 'Neuer Fokus' };
   return { situation, blocks: [focus, ...blocks.map((b) => (b.id === focus.id ? { ...b, id: `${b.id}-2` } : b))] };
 }
 

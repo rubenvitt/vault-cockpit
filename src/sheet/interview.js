@@ -1,4 +1,4 @@
-import { cleanBlock, fullAnswer, line, sheetSchema, USES } from './blocks.js';
+import { cleanBlock, fullAnswer, LIMIT, sentences, sheetSchema, USES } from './blocks.js';
 
 /**
  * Interview: Die größeren Bögen (Woche, Rituale) laufen Abschnitt für Abschnitt. Der Leitfaden je
@@ -145,7 +145,7 @@ export function refineRequest(sheet, n) {
   };
 }
 
-export const bridgeOf = (raw) => line(raw?.bridge, 300);
+export const bridgeOf = (raw) => sentences(raw?.bridge, LIMIT.bridge);
 
 /**
  * Claudes Überarbeitung von Abschnitt `n` einsetzen: Bausteine und Abschnitte neu, Überleitung
