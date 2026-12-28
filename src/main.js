@@ -8,6 +8,7 @@ import { createCapture } from './vault/capture.js';
 import { createEditor } from './vault/edit.js';
 import { createSyncSwitch } from './sync/index.js';
 import { createSyncHttp } from './sync/server/http.js';
+import { verlaufRoutes } from './sync/verlauf-web.js';
 import { createVaultMcpHandler } from './mcp/server.js';
 import { createJournal } from './journal/journal.js';
 import { createJournalHttp } from './journal/http.js';
@@ -431,6 +432,22 @@ const sweepReading = () => {
 sweepReading();
 setInterval(sweepReading, 60 * 60_000).unref();
 
+// Verlauf des eigenen Syncs aufräumen (VCP-124): Fassungen älter als `sync.historyDays` vergessen
+// (0 = nie), danach Blobs löschen, auf die nichts mehr zeigt. Einmal am Tag reicht.
+const sweepSyncHistory = () => {
+  const j = sync.journal;
+  if (!j) return;
+  try {
+    const days = cockpitSettings.get().sync.historyDays;
+    const r = j.prune({ before: days > 0 ? Date.now() - days * 24 * 60 * 60_000 : undefined });
+    if (r.versions || r.blobs) console.log(`Sync-Verlauf: ${r.versions} Fassungen vergessen, ${r.blobs} Blobs gelöscht (${Math.round(r.bytes / 1024)} KB)`);
+  } catch (err) {
+    console.error(`Sync-Verlauf: Aufräumen fehlgeschlagen: ${err.message}`);
+  }
+};
+setTimeout(sweepSyncHistory, 10 * 60_000).unref();
+setInterval(sweepSyncHistory, 24 * 60 * 60_000).unref();
+
 const graph = createGraph({ index, semantic: currentSemantic, zunder, calendar: calendarForGraph(calendars), tz: () => cockpitSettings.get().tz });
 // Ganzer Vault als Graph (VCP-40): Layout im Worker, Positionen neben dem Index gespeichert.
 const wholeGraph = createWholeGraph({ index, file: join(dirname(INDEX_DB), 'graph-layout.json') });
@@ -662,6 +679,8 @@ const webHttp = process.env.WEB_CLIENT_ID
       // Träume (VCP-156): Berichte, Lauf starten, Rückgängig, Sperre lösen.
       sheets: sheetRoutes({ sheets, inbox }),
       traum: traum ? traumRoutes({ traum, index, editor, vaultPath: VAULT_PATH, policy: POLICY }) : null,
+      // Verlauf und Papierkorb des eigenen Syncs (VCP-124): Seiten /verlauf und /papierkorb.
+      verlauf: verlaufRoutes({ journal: () => sync.journal, policy: POLICY, onRestore: (path) => sync.notifyWrite(path), retentionDays: () => cockpitSettings.get().sync.historyDays }),
       oidc: createOidcLogin({
         issuer: ISSUER,
         clientId: process.env.WEB_CLIENT_ID,

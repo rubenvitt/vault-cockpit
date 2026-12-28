@@ -110,6 +110,7 @@ Die übrigen lassen sich nicht neu bauen, ohne sie ist alles neu einzurichten:
 | `credentials-key` | Schlüssel für die Zugangsdaten privater Feeds in `lesestapel.db` und für den Eingang der [Dokumente](#dokumente) (beim ersten Start erzeugt; fehlt er, müssen die Zugangsdaten neu eingegeben werden, offene Uploads sind dann unlesbar) |
 | `dokumente-schluessel.json` | Schlüsselbund der [Dokumente](#dokumente): öffentlicher Schlüssel, privater nur verpackt (je Passkey und einmal mit dem Wiederherstellungsschlüssel); fehlt er, lassen sich die Originale nicht mehr öffnen |
 | `dokumente/` | `eingang/` (offene Uploads, höchstens 14 Tage) und `ablage/` (die verschlüsselten Originale, `<id>.vcdok`); **nur im Host-Backup**, die Sicherung im Cockpit enthält nur den Schlüsselbund |
+| `sync.db`, `sync-blobs/` | Journal des [eigenen Syncs](#sync) mit Verlauf und Papierkorb (frühere Fassungen bis 5 MB); **nur im Host-Backup**. Ohne baut das Cockpit das Journal aus dem Vault neu auf, der Verlauf ist dann weg |
 
 Die Obsidian-Anmeldung des Sync-Sidecars liegt nicht hier, sondern in
 `./sync-config`; fehlt sie, einmal neu anmelden (siehe [Sync](#sync)).
@@ -120,7 +121,9 @@ Dateien zurückkopieren, `chown 1000:1000`, Container starten. `lesestapel.db`
 ist eine SQLite-Datei, die der Dienst offen hält: Eine Dateikopie mitten in einem
 Schreibvorgang kann unbrauchbar sein. Für das Host-Backup (VCP-64) deshalb einen
 Snapshot des Volumes nehmen, vorher `sqlite3 data/lesestapel.db ".backup data/lesestapel.bak"`
-laufen lassen oder zusätzlich die Sicherung im Cockpit ziehen. `dokumente/ablage`
+laufen lassen oder zusätzlich die Sicherung im Cockpit ziehen; für den Verlauf des
+eigenen Syncs ebenso `sqlite3 data/sync.db ".backup data/sync.bak"` (die Blobs in
+`sync-blobs/` ändern sich nie und lassen sich einfach kopieren). `dokumente/ablage`
 muss ins Host-Backup: Die Originale der [Dokumente](#dokumente) sind zu groß für die
 Sicherung im Cockpit (32 MB) und stehen nirgends sonst.
 
@@ -205,7 +208,7 @@ Sync-Server, die Geräte gleichen sich über `/sync/v1` mit dem Vault-Ordner auf
 Server ab, ohne Sidecar. Fertig sind der Server (VCP-120), der Merge bei
 Konflikten (VCP-122) und der Client als Obsidian-Plugin „Cockpit Sync“
 (VCP-121, [`obsidian-plugin/`](obsidian-plugin/README.md)); Geräte im
-Web-Cockpit, Verlauf und der Umstieg folgen (VCP-123, VCP-124, VCP-126). Bis dahin bleibt
+Web-Cockpit und der Umstieg folgen (VCP-123, VCP-126); Verlauf und Papierkorb gibt es (VCP-124, siehe unten). Bis dahin bleibt
 Obsidian Headless der Standard.
 
 - Einschalten im Web-Cockpit unter **Einstellungen → Sync** („Eigener Sync“),
@@ -223,13 +226,39 @@ Obsidian Headless der Standard.
   sie regeln nur den Index.
 - Das Journal (`sync.db`) und frühere Fassungen bis 5 MB (`sync-blobs/`) liegen
   neben dem Index unter `/data`. Das Journal lässt sich aus dem Vault neu
-  aufbauen, Geräte gleichen dann einmal komplett ab.
+  aufbauen, Geräte gleichen dann einmal komplett ab; der Verlauf ist dann weg.
 - **Verschlüsselung** (VCP-125, entschieden 28.12.2026): Unterwegs nur per TLS,
   Plugin und `desktop-sync` lehnen Cockpit-Adressen ohne `https://` ab (`http` nur
   für `localhost`). Im Ruhezustand schützt die verschlüsselte Platte des Servers;
   Vault, Journal und Blobs liegen dort bewusst im Klartext, weil Index, Suche und
   Merge sie lesen müssen. Keine Ende-zu-Ende-Verschlüsselung einzelner Ordner;
   wirklich Geheimes gehört in die Dokumente-Ablage (Passkey).
+
+**Verlauf und Papierkorb** (VCP-124) ersetzen die Versionshistorie von Obsidian
+Sync. Das Journal hält jede Fassung jeder Datei fest, die der Server sieht
+(von Geräten, vom Cockpit selbst und von Änderungen auf der Platte), samt
+Zeitpunkt und Gerät, und auch das Löschen. Das gilt mit dem eigenen Sync und im
+Schattenbetrieb.
+
+- **Verlauf einer Notiz:** auf der Notizseite „Verlauf“ (`/verlauf?pfad=…`).
+  Jede Fassung mit Unterschied zum Stand jetzt; „Wiederherstellen“ schreibt sie
+  zurück, der Stand davor bleibt im Verlauf. Geräte holen das wie jede Änderung.
+- **Papierkorb:** unter „Mehr“ oder in der Befehlspalette (`/papierkorb`). Gelöschte
+  Dateien, zuletzt gelöschte zuerst; „Wiederherstellen“ legt die letzte Fassung
+  wieder an ihren Ort. Liegt dort inzwischen etwas anderes, kommt sie als
+  „Name (wiederhergestellt).md“ daneben, überschrieben wird nichts.
+- Vertrauliche und ausgeschlossene Pfade der Policy zeigen beide Seiten nicht und
+  holen sie nicht zurück, wie die Notizseite. Dateien über 5 MB stehen im Verlauf,
+  lassen sich aber nicht zurückholen (sie kommen nicht in den Blob-Speicher).
+- **Aufbewahrung:** Einstellungen → Sync, „Verlauf aufheben (Tage)“, Standard 365,
+  0 = immer. Einmal am Tag vergisst das Cockpit ältere Fassungen (die aktuelle jeder
+  Datei bleibt) und löscht Blobs, auf die nichts mehr zeigt. Gelöschte Dateien
+  fallen nach derselben Frist aus dem Papierkorb.
+- **Sicherung:** Verlauf und Papierkorb gehören ins Host-Backup (`sync.db` und
+  `sync-blobs/`, siehe [Sicherung von `/data`](#sicherung-von-data)). Die
+  Sicherung im Cockpit nimmt sie nicht auf: Die Blobs sind für die
+  Sicherungsdatei zu groß, und ein zurückgespieltes altes Journal brächte die
+  Geräte durcheinander.
 
 **Ohne Obsidian im Hintergrund** (VCP-152): Auf dem Desktop gleicht
 [`desktop-sync/`](desktop-sync/README.md) den Ordner als launchd-Dienst ab,
@@ -1896,7 +1925,8 @@ npm ci && npm test
   bestehende Notiz verändern“ gilt damit nicht mehr. Wer sie zurück will, mountet
   den Vault wieder `:ro` (siehe `docker-compose.example.yml`) — die
   Bearbeitungswerkzeuge melden dann den Schreibschutz, Capture funktioniert weiter.
-  Als Netz bleibt die Versionshistorie von Obsidian Sync.
+  Als Netz bleibt die Versionshistorie von Obsidian Sync, mit dem eigenen Sync
+  der Verlauf im Cockpit (siehe [Sync](#sync)).
 - **Vertrauliche Ordner** werden indexiert, aber nur auf ausdrückliche Anforderung
   ausgeliefert. Welche das sind, steht in der Policy-Datei auf dem Server, nicht
   im Code.

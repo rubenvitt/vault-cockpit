@@ -141,6 +141,7 @@
     { href: '/fragen', label: 'Fragen', hint: 'Gespräch mit Claude', words: 'Gespräch Claude Chat', optional: true },
     { href: '/dokumente', label: 'Dokumente', hint: 'Verträge, Nachweise, Fristen', words: 'Verträge Versicherung Gehalt Nachweise Fristen Ablage Upload Passkey verschlüsselt', optional: true },
     { href: '/traeume', label: 'Träume', hint: 'Nächtliche Konsolidierung, Berichte', words: 'Traum Träume Mycel Bericht Nacht Konsolidierung', optional: true },
+    { href: '/papierkorb', label: 'Papierkorb', hint: 'Gelöschte Dateien zurückholen', words: 'Gelöscht Löschen Verlauf Versionen Fassungen Trash', optional: true },
     { href: '/einstellungen', label: 'Einstellungen', hint: 'Kalender, Zugänge, Sicherung', words: 'Kalender Zugänge Sicherung Token Backup Zunder Mail Sync Anzeige' },
     { href: '/zustand', label: 'Zustand', area: 'Einstellungen', hint: 'Dienste im Hintergrund', words: 'Dienste Hintergrunddienste Störung Status Fehler', optional: true },
   ];

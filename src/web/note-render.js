@@ -7,6 +7,7 @@ import { fmText, fmPlain, visibleFrontmatter } from './note-json.js';
 
 const noteHref = (path) => `/notiz?pfad=${encodeURIComponent(path)}`;
 const graphHref = (path) => `/graph?pfad=${encodeURIComponent(path)}`;
+const historyHref = (path) => `/verlauf?pfad=${encodeURIComponent(path)}`;
 
 /** Beschriftung des Zurück-Links je nach Herkunftsseite. */
 const ORIGIN_LABELS = { '/': 'Zur Inbox', '/graph': 'Zum Graphen', '/graph/alles': 'Zum Graphen', '/wissen': 'Zu Wissen', '/planen': 'Zur Planung', '/rueckblick': 'Zum Rückblick' };
@@ -119,9 +120,10 @@ function suggestSection(s, note, ctx) {
  * `notes.suggest`. Eine Synthese (`type: synthesis`) bekommt oben ihren Kopf
  * (siehe `synthesisHead`); `zunder` sagt, ob ein Zunder-Zugang eingerichtet ist,
  * `evidence` sind passende neue Markierungen (src/lesen/synthesis-evidence.js),
- * `origin` ist das Ziel von „← Zurück“ (`noteOrigin`).
+ * `origin` ist das Ziel von „← Zurück“ (`noteOrigin`), `history` verlinkt den
+ * Verlauf der Notiz (VCP-124).
  */
-export function renderNote(note, { user = null, write = null, back = '/', flash = null, draft = null, targets = [], archive = null, vaultName = null, related = null, graph = false, suggestions = null, zunder = false, evidence = null, origin = null } = {}) {
+export function renderNote(note, { user = null, write = null, back = '/', flash = null, draft = null, targets = [], archive = null, vaultName = null, related = null, graph = false, suggestions = null, zunder = false, evidence = null, origin = null, history = false } = {}) {
   const ctx = { write, back };
   const obsidian = obsidianLink(note.path, vaultName);
   const checkbox = write
@@ -166,7 +168,7 @@ ${head(note.title, { script: Boolean(write) })}
 <body class="page-note">
 ${appHeader({ user })}
 <div class="page-head">
-  <div><h1>${esc(note.title)}</h1><p class="meta">${esc(note.path)}${graph ? ` · <a href="${esc(graphHref(note.path))}">Graph</a>` : ''}${obsidian ? ` · <a href="${esc(obsidian)}">In Obsidian öffnen</a>` : ''}</p></div>
+  <div><h1>${esc(note.title)}</h1><p class="meta">${esc(note.path)}${graph ? ` · <a href="${esc(graphHref(note.path))}">Graph</a>` : ''}${history ? ` · <a href="${esc(historyHref(note.path))}">Verlauf</a>` : ''}${obsidian ? ` · <a href="${esc(obsidian)}">In Obsidian öffnen</a>` : ''}</p></div>
   <a href="${esc(origin?.href ?? '/')}" class="btn quiet"${origin ? ` data-zurueck="${esc(origin.path)}"` : ''}>← ${esc(origin?.label ?? 'Zur Woche')}</a>
 </div>
 <main class="note-page">
