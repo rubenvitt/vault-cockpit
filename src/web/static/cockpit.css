@@ -1898,7 +1898,16 @@ form.inline { display: inline; margin: 0; }
 .bogen-block { display: grid; gap: var(--s-2); margin: 0; padding: 0; border: 0; min-width: 0; }
 .bogen-block legend, .bogen-q { padding: 0; margin-bottom: var(--s-1); font-weight: 600; font-size: var(--t-md); line-height: 1.35; }
 .bogen-block > .meta { margin-top: -4px; }
-.bogen-block textarea, .bogen-own input { width: 100%; font-size: 16px; }
+.bogen-block textarea, .bogen-own input, .bogen-own textarea { width: 100%; font-size: 16px; }
+/* Interview: Abschnitt für Abschnitt */
+.bogen-step { margin: 0; font-weight: 500; }
+.bogen-earlier summary { cursor: pointer; color: var(--text-2); }
+.bogen-earlier li { padding: 6px 0; }
+.bogen-earlier li p { margin: 2px 0 0; }
+.bogen-wait { display: grid; gap: var(--s-3); justify-items: start; }
+.bogen-wait p { margin: 0; }
+.bogen-steps { display: flex; gap: var(--s-3); justify-content: space-between; }
+.bogen-steps .primary { margin-left: auto; }
 .bogen-options { display: grid; gap: 0; border-top: 1px solid var(--line); }
 .bogen-option { display: flex; align-items: flex-start; gap: var(--s-3); min-height: 44px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .bogen-option input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }

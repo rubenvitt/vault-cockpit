@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ActionError } from '../cockpit/actions.js';
 import { esc, head, appHeader, icon } from '../web/layout.js';
 import { hidden, flashToast } from '../web/render.js';
+import { fullAnswer, hasRemark } from './blocks.js';
 
 /**
  * Reiter „Heute“ im Web, gebaut wie der Reiter der App (ios/Cockpit/Native/Blatt/TodayScreen.swift
@@ -9,8 +10,10 @@ import { hidden, flashToast } from '../web/render.js';
  * Aufgaben in der Reihenfolge aus Zunder und Terminen; `/heute/bogen` ein Bogen zum Ausfüllen
  * oder mit seiner Auswertung. Ohne JavaScript ist alles ein Formular; die Aktionen sind die der
  * App (src/sheet/http.js), dazu `/aktion/blatt/formular`, das die Felder eines Bogens in die
- * Antworten der App übersetzt. Interviews zeigt das Web wie eine App ohne Interview: alle
- * Bausteine auf einer Seite.
+ * Antworten der App übersetzt. Interviews (Wochenbögen, große Rituale) laufen wie in der App
+ * Abschnitt für Abschnitt (`?abschnitt=n`): Weiter sichert den Abschnitt über
+ * `/aktion/blatt/formular-abschnitt`, Claude passt danach die nächsten an und entscheidet, wie viele
+ * es noch werden; der letzte schickt ab. Jede Frage mit Optionen hat ein Feld für eigene Worte.
  */
 
 export const PAGE = '/heute';
@@ -274,7 +277,17 @@ function preset(b, sheet) {
   }
 }
 
+/** Freitext zu jeder Frage, wie in der App (`remark`, siehe cleanRemarks in blocks.js). */
+const remarkField = (b, sheet) => (hasRemark(b)
+  ? `<label class="bogen-own"><span class="sr-only">Eigene Worte zu: ${esc(b.question)}</span><textarea name="${esc(name(b, 'remark'))}" rows="1" maxlength="2000" placeholder="Eigene Worte (optional)">${esc(sheet.remarks?.[b.id] ?? '')}</textarea></label>`
+  : '');
+
 function blockField(b, sheet) {
+  const html = choiceField(b, sheet);
+  return html && hasRemark(b) ? html.replace(/<\/fieldset>$/, `${remarkField(b, sheet)}</fieldset>`) : html;
+}
+
+function choiceField(b, sheet) {
   const v = preset(b, sheet);
   const opts = b.options ?? [];
   const hint = (o) => (o.hint ? `<span class="meta">${esc(o.hint)}</span>` : '');
@@ -323,6 +336,7 @@ export function answersFromForm(form) {
     const value = String(raw).trim();
     if (!value) continue;
     if (part === 'text') at(id).text = value;
+    else if (part === 'remark') at(id).remark = value;
     else if (part === 'option') at(id).option = value;
     else if (part === 'number') at(id).number = Number.parseInt(value, 10);
     else if (part === 'options') (at(id).options ??= []).push(value);
@@ -334,13 +348,50 @@ export function answersFromForm(form) {
   // Nur „Von“ und „Bis“ ohne Häkchen oder nur die vorgewählte Aufgabe zählt nicht als Antwort.
   for (const [id, a] of Object.entries(out)) {
     const v = a.value;
-    if (v.none) out[id].value = { none: true };
+    // Nur eigene Worte: Sie zählen, die Wahl daneben bleibt unbeantwortet.
+    if (Object.keys(v).every((k) => k === 'remark')) out[id].confirmed = false;
+    else if (v.none) out[id].value = { none: true, ...(v.remark ? { remark: v.remark } : {}) };
     else if ('task' in v && !(v.from && v.to) && Object.keys(v).every((k) => ['task', 'from', 'to'].includes(k))) delete out[id];
   }
   return out;
 }
 
+/** Welcher Abschnitt eines Interviews zu sehen ist: gewählt, sonst der erste offene; nie über ihn hinaus. */
+export function stepOf(sheet, url) {
+  const { steps, at } = sheet.interview;
+  const asked = Number.parseInt(url?.searchParams.get('abschnitt') ?? '', 10);
+  const open = Math.min(at, steps.length - 1);
+  return Number.isInteger(asked) ? Math.max(0, Math.min(asked, open)) : open;
+}
+
+const stepHref = (sheet, n, extra = '') => `${sheetHref(sheet.kind, sheet.date)}&abschnitt=${n}${extra}`;
+
+/** Interview wie in der App (SheetScreen.interview): ein Abschnitt, Claudes Überleitung, was schon beantwortet ist. */
+function interviewForm(sheet, ctx) {
+  const { steps, bridges, refining } = sheet.interview;
+  const n = stepOf(sheet, ctx.url);
+  const last = n === steps.length - 1;
+  const blockOf = (id) => sheet.blocks.find((b) => b.id === id);
+  const lead = n === 0 ? sheet.situation : bridges?.[n] ?? '';
+  const answered = steps.slice(0, n).flat().map(blockOf).filter((b) => b && (sheet.draft?.[b.id] || sheet.remarks?.[b.id]));
+  const earlier = answered.length
+    ? `<details class="bogen-earlier"><summary>Bisher ${answered.length} beantwortet</summary><ul class="blatt-list">${answered.map((b) => `<li><span class="meta">${esc(b.question)}</span><p>${esc(fullAnswer(b, sheet.draft?.[b.id], sheet.remarks?.[b.id]))}</p></li>`).join('')}</ul></details>`
+    : '';
+  const head = `<p class="meta bogen-step">${last && n > 0 ? `Abschnitt ${n + 1}, der letzte` : `Abschnitt ${n + 1}`}</p>${lead ? `<p class="blatt-situation">${esc(lead)}</p>` : ''}${earlier}`;
+  if (refining === n && ctx.url?.searchParams.get('warten') !== '0') {
+    return `${head}<div class="bogen-wait"><p>Claude liest deine Antworten und stellt die nächsten Fragen.</p><p class="meta">Die Seite lädt von selbst neu.</p><a href="${esc(stepHref(sheet, n, '&warten=0'))}" class="btn">Nicht warten</a></div>`;
+  }
+  const back = n > 0 ? `<a href="${esc(stepHref(sheet, n - 1))}" class="btn">Zurück</a>` : '';
+  const action = last ? '/aktion/blatt/formular' : '/aktion/blatt/formular-abschnitt';
+  return `${head}<form method="post" action="${action}" class="bogen">
+    ${hidden({ csrf: ctx.write.csrf, back: stepHref(sheet, n), id: sheet.id, fassung: sheet.revision, sendung: randomUUID(), abschnitt: n, art: sheet.kind, datum: sheet.date })}
+    ${steps[n].map(blockOf).filter(Boolean).map((b) => blockField(b, sheet)).join('\n')}
+    <div class="bogen-steps">${back}<button type="submit" class="btn primary">${esc(last ? SUBMIT_TITLES[sheet.kind] ?? 'Abschicken' : 'Weiter')}</button></div>
+  </form>`;
+}
+
 function sheetForm(sheet, ctx) {
+  if (sheet.interview?.steps?.length) return interviewForm(sheet, ctx);
   return `<form method="post" action="/aktion/blatt/formular" class="bogen">
     ${hidden({ csrf: ctx.write.csrf, back: ctx.write.back, id: sheet.id, fassung: sheet.revision, sendung: randomUUID() })}
     ${sheet.situation ? `<p class="blatt-situation">${esc(sheet.situation)}</p>` : ''}
@@ -408,6 +459,8 @@ export function renderSheet(day, kind, ctx) {
       slot.ok === false && slot.hint ? `<p class="meta">${esc(slot.hint)}</p>` : form(ctx, '/aktion/blatt/erstellen', { datum: day.date, art: kind }, '<button type="submit" class="btn primary wide">Jetzt vorbereiten</button>')
     }`;
   } else if (slot.sheet.state === 'open') {
+    // Claude passt den nächsten Abschnitt an: Die Seite lädt neu, bis er da ist.
+    refresh = slot.sheet.interview?.steps?.length > 0 && slot.sheet.interview.refining === stepOf(slot.sheet, ctx.url) && ctx.url?.searchParams.get('warten') !== '0';
     body = `${sheetForm(slot.sheet, ctx)}${form(ctx, '/aktion/blatt/erstellen', { datum: day.date, art: kind, neu: '1' }, '<button type="submit" class="btn quiet" title="Der bisherige Bogen wird aufgehoben. Schon Eingetragenes bleibt, wie es ist.">Neu vorbereiten</button>', 'act bogen-renew')}`;
   } else {
     refresh = slot.sheet.state === 'working';
@@ -449,6 +502,15 @@ export function sheetPages({ sheets }) {
       },
     },
     actions: {
+      // Interview: einen Abschnitt sichern und zum nächsten; Claude passt ihn im Hintergrund an.
+      '/aktion/blatt/formular-abschnitt': async (form) => {
+        const n = Number.parseInt(form.get('abschnitt') ?? '', 10);
+        const kind = form.get('art');
+        const date = form.get('datum');
+        const sheet = await sheets.step({ id: form.get('id'), revision: form.get('fassung'), step: n, answers: answersFromForm(form) });
+        const next = Math.min(n + 1, (sheet.interview?.steps.length ?? 1) - 1);
+        return { message: 'Gesichert', redirect: TITLES[kind] && DATE.test(date ?? '') ? `${sheetHref(kind, date)}&abschnitt=${next}` : PAGE };
+      },
       '/aktion/blatt/formular': async (form) => ({
         message: 'Angekommen',
         sheet: await sheets.submit({ id: form.get('id'), revision: form.get('fassung'), answers: answersFromForm(form), sendId: form.get('sendung') }),
