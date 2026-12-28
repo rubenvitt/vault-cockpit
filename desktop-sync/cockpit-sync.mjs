@@ -21,7 +21,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { createSyncEngine, createApi, isHidden } = require('../obsidian-plugin/main.js');
+const { createSyncEngine, createApi, isHidden, syncBase } = require('../obsidian-plugin/main.js');
 
 const CLIENT = 'desktop-sync/0.1.0';
 const KEYCHAIN_SERVICE = 'dev.rubeen.cockpit-sync';
@@ -80,7 +80,7 @@ export function createNodeFs(root) {
 
 /** HTTP wie `request` im Plugin, mit Zeitlimit (Long-Polling braucht mehr als WAIT_S). */
 export function createRequest(url, token) {
-  const base = url.replace(/\/+$/, '');
+  const base = syncBase(url); // nur https (VCP-125)
   return async (method, path, params = {}, body) => {
     const r = await fetch(`${base}${path}?${new URLSearchParams(params)}`, {
       method,

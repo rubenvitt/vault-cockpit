@@ -205,7 +205,7 @@ Sync-Server, die Geräte gleichen sich über `/sync/v1` mit dem Vault-Ordner auf
 Server ab, ohne Sidecar. Fertig sind der Server (VCP-120), der Merge bei
 Konflikten (VCP-122) und der Client als Obsidian-Plugin „Cockpit Sync“
 (VCP-121, [`obsidian-plugin/`](obsidian-plugin/README.md)); Geräte im
-Web-Cockpit, Verlauf, Verschlüsselung und der Umstieg folgen (VCP-123 bis VCP-126). Bis dahin bleibt
+Web-Cockpit, Verlauf und der Umstieg folgen (VCP-123, VCP-124, VCP-126). Bis dahin bleibt
 Obsidian Headless der Standard.
 
 - Einschalten im Web-Cockpit unter **Einstellungen → Sync** („Eigener Sync“),
@@ -220,6 +220,12 @@ Obsidian Headless der Standard.
 - Das Journal (`sync.db`) und frühere Fassungen bis 5 MB (`sync-blobs/`) liegen
   neben dem Index unter `/data`. Das Journal lässt sich aus dem Vault neu
   aufbauen, Geräte gleichen dann einmal komplett ab.
+- **Verschlüsselung** (VCP-125, entschieden 28.12.2026): Unterwegs nur per TLS,
+  Plugin und `desktop-sync` lehnen Cockpit-Adressen ohne `https://` ab (`http` nur
+  für `localhost`). Im Ruhezustand schützt die verschlüsselte Platte des Servers;
+  Vault, Journal und Blobs liegen dort bewusst im Klartext, weil Index, Suche und
+  Merge sie lesen müssen. Keine Ende-zu-Ende-Verschlüsselung einzelner Ordner;
+  wirklich Geheimes gehört in die Dokumente-Ablage (Passkey).
 
 **Ohne Obsidian im Hintergrund** (VCP-152): Auf dem Desktop gleicht
 [`desktop-sync/`](desktop-sync/README.md) den Ordner als launchd-Dienst ab,

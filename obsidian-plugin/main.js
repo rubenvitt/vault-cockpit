@@ -315,7 +315,26 @@ function createCompare({ fs, api, state, save = async () => {}, now = () => Date
   };
 }
 
-module.exports = { createSyncEngine, createCompare, createApi, sha256, SyncHttpError, isHidden };
+/**
+ * Cockpit-Adresse prüfen (VCP-125): Der Vault geht nur per TLS über die Leitung.
+ * Erlaubt ist https, http nur für den eigenen Rechner (Tests, lokale Entwicklung).
+ * Gibt die Basis ohne Schrägstrich am Ende zurück, sonst wirft es mit deutscher Meldung.
+ */
+function syncBase(url) {
+  let parsed;
+  try {
+    parsed = new URL(String(url ?? '').trim());
+  } catch {
+    throw new Error('Cockpit-URL ist keine gültige Adresse');
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && local)) {
+    throw new Error('Cockpit-URL muss mit https:// beginnen, der Sync überträgt den Vault nur verschlüsselt');
+  }
+  return parsed.href.replace(/[?#].*$/, '').replace(/\/+$/, '');
+}
+
+module.exports = { createSyncEngine, createCompare, createApi, sha256, SyncHttpError, isHidden, syncBase };
 
 if (obsidian) {
   const { Plugin, PluginSettingTab, Setting, Notice, Platform, requestUrl, debounce, setIcon } = obsidian;
@@ -458,7 +477,7 @@ if (obsidian) {
     }
 
     request(method, path, params = {}, body) {
-      const base = this.settings.url.replace(/\/+$/, '');
+      const base = syncBase(this.settings.url);
       return requestUrl({
         url: `${base}${path}?${new URLSearchParams(params)}`,
         method,
@@ -478,6 +497,13 @@ if (obsidian) {
       if (!this.settings.url || !this.settings.token) {
         this.show('nicht eingerichtet', true);
         if (manual) new Notice('Cockpit Sync: Cockpit-URL und Token in den Einstellungen eintragen');
+        return;
+      }
+      try {
+        syncBase(this.settings.url);
+      } catch (err) {
+        this.show('nur https', true);
+        if (manual) new Notice(`Cockpit Sync: ${err.message}`);
         return;
       }
       if (this.running) {
@@ -536,7 +562,7 @@ if (obsidian) {
       containerEl.empty();
       new Setting(containerEl)
         .setName('Cockpit-URL')
-        .setDesc('Adresse des Vault-Cockpits, z. B. https://vault.example.org')
+        .setDesc('Adresse des Vault-Cockpits, z. B. https://vault.example.org. Nur https, der Vault geht nie unverschlüsselt über die Leitung.')
         .addText((t) =>
           t.setPlaceholder('https://…').setValue(s.url).onChange(async (v) => {
             const url = v.trim();

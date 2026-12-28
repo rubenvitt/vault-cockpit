@@ -301,3 +301,16 @@ test('Long-Polling: ein wartendes Gerät erfährt eine Änderung des anderen sof
   await phone.sync();
   assert.equal(phone.text('Live.md'), '# Live\nneu\n');
 });
+
+test('syncBase: nur https, http nur für den eigenen Rechner (VCP-125)', () => {
+  const { syncBase } = require('../obsidian-plugin/main.js');
+  assert.equal(syncBase('https://vault.example.org/'), 'https://vault.example.org');
+  assert.equal(syncBase(' https://vault.example.org/cockpit// '), 'https://vault.example.org/cockpit');
+  assert.equal(syncBase('http://127.0.0.1:8080'), 'http://127.0.0.1:8080');
+  assert.equal(syncBase('http://localhost:3000/'), 'http://localhost:3000');
+  assert.throws(() => syncBase('http://vault.example.org'), /https/);
+  assert.throws(() => syncBase('http://192.168.1.5'), /https/);
+  assert.throws(() => syncBase('ftp://vault.example.org'), /https/);
+  assert.throws(() => syncBase('vault.example.org'), /gültige Adresse/);
+  assert.throws(() => syncBase(''), /gültige Adresse/);
+});
