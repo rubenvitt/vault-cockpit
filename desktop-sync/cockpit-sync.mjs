@@ -21,7 +21,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { createSyncEngine, createApi, isHidden, syncBase } = require('../obsidian-plugin/main.js');
+const { createSyncEngine, createApi, isHidden, syncBase, compileExclude } = require('../obsidian-plugin/main.js');
 
 const CLIENT = 'desktop-sync/0.1.0';
 const KEYCHAIN_SERVICE = 'dev.rubeen.cockpit-sync';
@@ -191,8 +191,14 @@ async function main() {
   log.info(`Cockpit Sync: ${vault} ↔ ${url}`);
   await daemon.syncNow();
   let timer = null;
+  // Ausgeschlossenes (VCP-139, Liste vom Server im Zustand) löst keinen Abgleich aus.
+  let excluded = { list: null, test: () => false };
+  const isExcluded = (path) => {
+    if (excluded.list !== state.exclude) excluded = { list: state.exclude, test: compileExclude(state.exclude) };
+    return excluded.test(path);
+  };
   watch(vault, { recursive: true }, (_event, name) => {
-    if (!name || isHidden(toPosix(name))) return;
+    if (!name || isHidden(toPosix(name)) || isExcluded(toPosix(name))) return;
     clearTimeout(timer);
     timer = setTimeout(() => daemon.syncNow(), DEBOUNCE_MS);
   });

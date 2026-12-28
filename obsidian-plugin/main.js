@@ -21,6 +21,11 @@
  * Gemerkt wird je Datei die Fassung des Servers (Hash) und Größe und mtime
  * der lokalen Datei dazu; so muss nur neu gehasht werden, was sich geändert hat.
  *
+ * Ausschlussliste (VCP-139): Der Server schickt in `state` und `changes` die
+ * Muster aus Einstellungen → Sync mit (`exclude`). Was sie treffen, schickt
+ * das Plugin nicht, holt es nicht und vergleicht es nicht; vorhandene Kopien
+ * bleiben liegen. Ändert sich die Liste, gleicht es einmal komplett ab.
+ *
  * Modus „Nur vergleichen“ (Schattenbetrieb, VCP-133, Standard): Solange noch
  * Obsidian Sync abgleicht, schreibt das Plugin nichts, weder lokal noch im
  * Cockpit. Es vergleicht den lokalen Vault mit dem Stand im Cockpit und meldet
@@ -35,6 +40,61 @@ try {
 }
 
 const isHidden = (path) => path.split('/').some((part) => part.startsWith('.'));
+
+/*
+ * Ausschlussmuster wie `.gitignore`, vereinfacht. Kopie von
+ * src/sync/exclude.js (dort beschrieben); test/sync-exclude.test.js hält
+ * beide gleich.
+ */
+function globToRegex(glob) {
+  let out = '';
+  for (let i = 0; i < glob.length; i += 1) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      const before = i === 0 || glob[i - 1] === '/';
+      const after = glob[i + 2] === '/';
+      if (before && after) {
+        out += '(?:.*/)?';
+        i += 2;
+      } else {
+        out += '.*';
+        i += 1;
+      }
+    } else if (c === '*') out += '[^/]*';
+    else if (c === '?') out += '[^/]';
+    else out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${out}$`);
+}
+
+function compileOne(raw) {
+  let p = String(raw).trim().normalize('NFC');
+  const dirOnly = p.endsWith('/');
+  p = p.replace(/\/+$/, '').replace(/^\.\//, '');
+  const anchored = p.includes('/');
+  p = p.replace(/^\/+/, '');
+  if (!p) return null;
+  const re = globToRegex(p);
+  return (parts, isDir) => {
+    const last = isDir || !dirOnly ? parts.length : parts.length - 1;
+    for (let n = 1; n <= last; n += 1) {
+      if (anchored ? re.test(parts.slice(0, n).join('/')) : re.test(parts[n - 1])) return true;
+    }
+    return false;
+  };
+}
+
+/** `(path, isDir = false) → bool` für eine Musterliste. */
+function compileExclude(patterns) {
+  const tests = (patterns ?? []).map(compileOne).filter(Boolean);
+  if (!tests.length) return () => false;
+  return (path, isDir = false) => {
+    const parts = String(path).normalize('NFC').split('/');
+    return tests.some((t) => t(parts, isDir));
+  };
+}
+
+const sameList = (a, b) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
 async function sha256(data) {
   const digest = await crypto.subtle.digest('SHA-256', data);
@@ -134,6 +194,14 @@ function createSyncEngine({ fs: vault, api, state, save = async () => {}, log = 
   if (!state.files) state.files = {};
   if (!state.pending) state.pending = {};
   if (state.cursor === undefined) state.cursor = null;
+  if (!Array.isArray(state.exclude)) state.exclude = [];
+  let excluded = compileExclude(state.exclude);
+  // Versteckt oder ausgeschlossen: gehört nicht zum Abgleich.
+  const skip = (path) => isHidden(path) || excluded(path);
+  const useExclude = (list) => {
+    state.exclude = Array.isArray(list) ? list : [];
+    excluded = compileExclude(state.exclude);
+  };
   let stats;
 
   // Fehler einer einzelnen Datei als FileError kenntlich machen; Fehler des Servers bleiben, wie sie sind.
@@ -207,7 +275,7 @@ function createSyncEngine({ fs: vault, api, state, save = async () => {}, log = 
   }
 
   async function applyRemote({ path, hash }) {
-    if (isHidden(path)) return;
+    if (skip(path)) return;
     const known = state.files[path];
     if (known && known.hash === hash) return;
     const mine = await local(path);
@@ -234,6 +302,7 @@ function createSyncEngine({ fs: vault, api, state, save = async () => {}, log = 
       // Erster Abgleich (oder neuer Server): alles vergleichen, nichts vorausgesetzt.
       const snap = await api.state();
       guard(snap);
+      useExclude(snap.exclude);
       state.files = {};
       state.pending = {};
       for (const entry of snap.files) await apply(entry);
@@ -250,6 +319,12 @@ function createSyncEngine({ fs: vault, api, state, save = async () => {}, log = 
         state.cursor = null;
         return pull();
       }
+      if (!sameList(page.exclude, state.exclude)) {
+        // Neue Ausschlussliste: einmal komplett abgleichen, damit wieder Erlaubtes ankommt.
+        log('Sync: Ausschlussliste geändert, gleiche komplett ab');
+        state.cursor = null;
+        return pull();
+      }
       for (const entry of page.changes) await apply(entry);
       state.cursor = page.cursor;
       if (!page.more) return;
@@ -259,7 +334,7 @@ function createSyncEngine({ fs: vault, api, state, save = async () => {}, log = 
   async function push() {
     const seen = new Set();
     for (const f of await fs.list()) {
-      if (isHidden(f.path)) continue;
+      if (skip(f.path)) continue;
       seen.add(f.path);
       const known = state.files[f.path];
       if (known && known.size === f.size && known.mtime === f.mtime) continue;
@@ -271,7 +346,12 @@ function createSyncEngine({ fs: vault, api, state, save = async () => {}, log = 
       });
     }
     for (const path of Object.keys(state.files)) {
-      if (seen.has(path) || isHidden(path)) continue;
+      if (seen.has(path)) continue;
+      if (skip(path)) {
+        // Inzwischen ausgeschlossen: vergessen, nicht auf dem Server löschen.
+        delete state.files[path];
+        continue;
+      }
       await each(path, async () => {
         if (await fs.stat(path)) return;
         const res = await api.del(path, state.files[path].hash);
@@ -337,10 +417,12 @@ function createCompare({ fs, api, state, save = async () => {}, now = () => Date
   return {
     async compare() {
       const snap = await api.state();
-      const remote = new Map(snap.files.filter((f) => !isHidden(f.path)).map((f) => [f.path, f.hash]));
+      const excluded = compileExclude(snap.exclude);
+      const skip = (path) => isHidden(path) || excluded(path);
+      const remote = new Map(snap.files.filter((f) => !skip(f.path)).map((f) => [f.path, f.hash]));
       const local = new Map();
       for (const f of await fs.list()) {
-        if (isHidden(f.path)) continue;
+        if (skip(f.path)) continue;
         const known = state.hashes[f.path];
         if (known && known.size === f.size && known.mtime === f.mtime) {
           local.set(f.path, known.hash);
@@ -394,7 +476,7 @@ function syncBase(url) {
   return parsed.href.replace(/[?#].*$/, '').replace(/\/+$/, '');
 }
 
-module.exports = { createSyncEngine, createCompare, createApi, sha256, SyncHttpError, FileError, isHidden, syncBase };
+module.exports = { createSyncEngine, createCompare, createApi, sha256, SyncHttpError, FileError, isHidden, syncBase, compileExclude };
 
 if (obsidian) {
   const { Plugin, PluginSettingTab, Setting, Notice, Platform, requestUrl, debounce, setIcon } = obsidian;

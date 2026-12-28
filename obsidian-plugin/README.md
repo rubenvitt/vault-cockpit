@@ -70,4 +70,7 @@ die Geräte.
   und der Abgleich geht mit den übrigen weiter. Sie wird bei jedem Abgleich
   erneut versucht und auf dem Server nicht gelöscht. Namen mit
   `: * ? " < > | \` meldet schon das Gerät, das sie hochlädt.
+- Ebenso, was die Ausschlussliste im Cockpit trifft (Einstellungen → Sync →
+  „Nicht synchronisieren“, Vorgabe `__pycache__/`, `*.pyc`). Es wird weder
+  geschickt noch geholt noch verglichen; vorhandene Kopien bleiben liegen.
 - Status in der Statusleiste (Desktop) bzw. am Ribbon-Symbol (Mobil).

@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from '
 import { dirname } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { JEV_DEFAULT_MODEL, JEV_ALIASES } from '../lesen/jev.js';
+import { cleanExclude, ExcludeError, DEFAULT_SYNC_EXCLUDE } from '../sync/exclude.js';
 
 /**
  * Einstellungen des Web-Cockpits, gepflegt auf der Seite `/einstellungen` und
@@ -45,7 +46,7 @@ const EMPTY = {
   bridge: { enabled: null, tag: null },
   flameNote: { enabled: null },
   readingNotes: { folder: null, trashDays: null },
-  sync: { adapter: null, shadow: null },
+  sync: { adapter: null, shadow: null, exclude: null },
   mail: { token: null, senders: [], mailbox: null, doneMailbox: null, pollMinutes: null },
   embed: { url: null, model: null },
   episodes: { model: null },
@@ -200,6 +201,16 @@ export function validateSettings(input) {
   if (syncAdapter !== null && !SYNC_ADAPTERS.includes(syncAdapter)) throw new SettingsError(`Unbekannter Sync „${syncAdapter}“`, 'sync.adapter');
   // Schattenbetrieb (VCP-133): der eigene Sync vergleicht nur, neben Obsidian Sync.
   const syncShadow = typeof input.sync?.shadow === 'boolean' ? input.sync.shadow : null;
+  // Ausschlussliste des eigenen Syncs (VCP-139): `null` = Standard, leere Liste = nichts ausschließen.
+  let syncExclude = null;
+  if (Array.isArray(input.sync?.exclude)) {
+    try {
+      syncExclude = cleanExclude(input.sync.exclude);
+    } catch (err) {
+      if (err instanceof ExcludeError) throw new SettingsError(err.message, 'sync.exclude');
+      throw err;
+    }
+  }
 
   const senders = [...new Set((input.mail?.senders ?? []).map((s) => text(s, 200, 'Absender', 'mail.senders')?.toLowerCase()).filter(Boolean))].slice(0, 50);
   for (const s of senders) {
@@ -312,7 +323,7 @@ export function validateSettings(input) {
     .filter((name) => name && !seenAreas.has(areaKey(name)) && seenAreas.add(areaKey(name)))
     .slice(0, 100);
 
-  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow }, mail, embed, ...(input.tts ? { tts: input.tts } : {}), episodes, ingest, traum, sheet, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
+  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow, exclude: syncExclude }, mail, embed, ...(input.tts ? { tts: input.tts } : {}), episodes, ingest, traum, sheet, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
 }
 
 const days = (v, what, field) => {
@@ -419,7 +430,7 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
         bridge: { enabled: stored.bridge.enabled ?? d.bridgeEnabled, tag: stored.bridge.tag ?? d.bridgeTag },
         flameNote: { enabled: stored.flameNote.enabled ?? d.flameNoteEnabled },
         readingNotes: { folder: stored.readingNotes?.folder ?? d.readingNotesFolder, trashDays: stored.readingNotes?.trashDays ?? d.readingTrashDays },
-        sync: { adapter: stored.sync?.adapter ?? d.syncAdapter, shadow: stored.sync?.shadow ?? d.syncShadow ?? false },
+        sync: { adapter: stored.sync?.adapter ?? d.syncAdapter, shadow: stored.sync?.shadow ?? d.syncShadow ?? false, exclude: stored.sync?.exclude ?? DEFAULT_SYNC_EXCLUDE },
         // Mail-Abruf nur mit Token und freigegebenen Absendern, damit eine fremde Mail nichts anlegt.
         mail:
           mailToken && senders.length

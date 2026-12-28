@@ -41,6 +41,8 @@ export function createSyncAdapter({ kind = 'obsidian-headless', ...options }) {
  * selbst eingestellt, ist der Schatten überflüssig.
  */
 export function createSyncSwitch({ kind, shadow = false, logger = console, ...options }) {
+  // Die Ausschlussliste (VCP-139) gilt auch für Adapter, die später starten.
+  options.exclude = [...(options.exclude ?? [])];
   let current = createSyncAdapter({ kind, logger, ...options });
   let handlers = null;
   let wantShadow = shadow;
@@ -83,6 +85,12 @@ export function createSyncSwitch({ kind, shadow = false, logger = console, ...op
       return shade ? { ...s, shadow: shade.status().shadow } : s;
     },
     notifyWrite: (path) => current.notifyWrite?.(path),
+    /** Neue Ausschlussliste des eigenen Syncs (Einstellungen → Sync). */
+    setExclude(list) {
+      options.exclude = [...(list ?? [])];
+      current.setExclude?.(options.exclude);
+      shade?.setExclude?.(options.exclude);
+    },
     /** `true`, wenn gewechselt wurde. */
     switchTo(next, { shadow: nextShadow = wantShadow } = {}) {
       wantShadow = nextShadow;

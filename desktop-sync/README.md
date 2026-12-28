@@ -27,6 +27,8 @@ Aktualisieren heißt: das Skript erneut aufrufen. Entfernen geht mit
 - Abgleich beim Start, nach Dateiänderungen (3 s Ruhe), sofort bei Änderungen
   auf dem Server (Long-Polling) und alle 5 Minuten als Netz.
 - Versteckte Pfade (`.obsidian`, `.trash`, `.git` …) bleiben außen vor.
+- Ebenso, was die Ausschlussliste unter Einstellungen → Sync trifft (etwa
+  `__pycache__/`, `*.pyc`); die Liste kommt vom Cockpit.
 - Was ein anderes Gerät löscht, landet hier in `.trash` im Vault.
 - Der Zustand (Cursor und bekannte Fassungen) liegt in
   `~/Library/Application Support/cockpit-sync/state.json`. Löschen heißt:

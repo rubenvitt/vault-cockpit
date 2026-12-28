@@ -1,10 +1,11 @@
 import { localTime, zonedParts } from '../cockpit/week.js';
 import { DEFAULT_HIDDEN_EVENTS, areaOrderRows } from '../cockpit/settings.js';
+import { DEFAULT_SYNC_EXCLUDE } from '../sync/exclude.js';
 import { calendarChoice } from '../sheet/lichtung.js';
 import { esc, head, appHeader, weekSwitch, icon } from './layout.js';
 import { backupSection, backupHint } from './backup-render.js';
 import { sessionSection, revokeForm } from './session-render.js';
-import { sectionStates, sectionNav, maskUrl, hostOf, KIND_LABELS as KIND_LABEL, SCOPE_LABELS as SCOPE_LABEL, syncOptions, SYNC_INTRO, SHADOW_HINT, JEV_INTRO, FRAGEN_INTRO } from './settings-json.js';
+import { sectionStates, sectionNav, maskUrl, hostOf, KIND_LABELS as KIND_LABEL, SCOPE_LABELS as SCOPE_LABEL, syncOptions, SYNC_INTRO, SHADOW_HINT, EXCLUDE_HINT, JEV_INTRO, FRAGEN_INTRO } from './settings-json.js';
 
 export { esc };
 
@@ -915,6 +916,7 @@ ${backupHint(backup)}
       <option value="an"${stored.sync?.shadow === true ? ' selected' : ''}>an</option>
       <option value="aus"${stored.sync?.shadow === false ? ' selected' : ''}>aus</option>
     </select></label>
+    <label><span>Nicht synchronisieren <span class="hint">${esc(EXCLUDE_HINT)}</span></span><input name="sync.exclude" value="${esc((stored.sync?.exclude ?? DEFAULT_SYNC_EXCLUDE).join(', '))}"></label>
   </div>
 </section>
 <section id="anzeige">
