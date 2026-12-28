@@ -19,8 +19,14 @@ import { compileExclude } from '../exclude.js';
  *   Löschen mitbekommen. `changes(since)` ist deshalb einfach „alle Zeilen mit
  *   größerem seq“, ohne eigenes Änderungsprotokoll.
  * - Blobs: jede gesehene Fassung bis `maxBlobBytes` content-adressiert unter `blobDir`. Sie sind
- *   die gemeinsame Basis für den späteren 3-Wege-Merge (VCP-122) und den
+ *   die gemeinsame Basis für den 3-Wege-Merge (VCP-122) und den
  *   Versionsverlauf (VCP-124).
+ * - `versions` (VCP-124): jede Änderung einer Datei als eigene Zeile (Hash,
+ *   Größe, Zeitpunkt, Gerät), auch das Löschen (`hash` NULL). Daraus kommen
+ *   der Verlauf je Datei und der Papierkorb (gelöschte Dateien, deren letzte
+ *   Fassung noch als Blob da ist). `prune` vergisst Fassungen nach der
+ *   Aufbewahrung und räumt Blobs weg, auf die nichts mehr zeigt; die aktuelle
+ *   Fassung jeder Datei bleibt immer.
  *
  * Schreiben geht mit Basis-Hash: Das Gerät sagt, welche Fassung es zuletzt
  * kannte (`null` = gab es nicht). Weicht der Stand auf dem Server ab, wird
@@ -66,6 +72,7 @@ CREATE TABLE IF NOT EXISTS files (
   device   TEXT
 );
 CREATE INDEX IF NOT EXISTS files_seq ON files(seq);
+CREATE INDEX IF NOT EXISTS files_hash ON files(hash);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS devices (
   id         TEXT PRIMARY KEY,
@@ -87,6 +94,19 @@ CREATE TABLE IF NOT EXISTS shadow_diffs (
   resolved_at INTEGER,
   PRIMARY KEY (device, path, kind, since)
 );
+-- Verlauf (VCP-124): jede Fassung jeder Datei, Löschen als hash NULL.
+CREATE TABLE IF NOT EXISTS versions (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  path    TEXT NOT NULL,
+  hash    TEXT,
+  size    INTEGER NOT NULL DEFAULT 0,
+  at      INTEGER NOT NULL,
+  seq     INTEGER NOT NULL,
+  device  TEXT
+);
+CREATE INDEX IF NOT EXISTS versions_path ON versions(path, id);
+CREATE INDEX IF NOT EXISTS versions_hash ON versions(hash);
+CREATE INDEX IF NOT EXISTS versions_at ON versions(at);
 CREATE TABLE IF NOT EXISTS shadow_reports (
   device   TEXT PRIMARY KEY,
   at       INTEGER NOT NULL,
@@ -176,7 +196,35 @@ export function createSyncJournal({
     forgetDevice: db.prepare('DELETE FROM devices WHERE id = ?'),
     forgetDiffs: db.prepare('DELETE FROM shadow_diffs WHERE device = ?'),
     forgetReport: db.prepare('DELETE FROM shadow_reports WHERE device = ?'),
+    addVersion: db.prepare('INSERT INTO versions (path, hash, size, at, seq, device) VALUES (?, ?, ?, ?, ?, ?)'),
+    history: db.prepare(`SELECT v.id, v.hash, v.size, v.at, v.device, d.name FROM versions v LEFT JOIN devices d ON d.id = v.device
+      WHERE v.path = ? ORDER BY v.id DESC LIMIT ?`),
+    version: db.prepare('SELECT id, path, hash, size, at FROM versions WHERE path = ? AND hash = ? ORDER BY id DESC LIMIT 1'),
+    // Papierkorb: gelöschte Dateien mit Zeitpunkt und Gerät des Löschens und der letzten Fassung davor.
+    trash: db.prepare(`SELECT f.path, g.at AS deleted_at, g.device, d.name,
+        (SELECT v.hash FROM versions v WHERE v.path = f.path AND v.hash IS NOT NULL ORDER BY v.id DESC LIMIT 1) AS last_hash,
+        (SELECT v.size FROM versions v WHERE v.path = f.path AND v.hash IS NOT NULL ORDER BY v.id DESC LIMIT 1) AS last_size
+      FROM files f
+      JOIN versions g ON g.id = (SELECT max(id) FROM versions WHERE path = f.path)
+      LEFT JOIN devices d ON d.id = g.device
+      WHERE f.hash IS NULL AND g.hash IS NULL
+      ORDER BY g.at DESC, f.path LIMIT ?`),
+    pruneVersions: db.prepare('DELETE FROM versions WHERE at < ? AND id NOT IN (SELECT max(id) FROM versions GROUP BY path)'),
+    hashUsed: db.prepare('SELECT 1 FROM versions WHERE hash = ? UNION ALL SELECT 1 FROM files WHERE hash = ? LIMIT 1'),
   };
+
+  // Den Verlauf gibt es seit VCP-124: Bestehende Dateien bekommen einmal ihre jetzige Fassung als Anfang.
+  if (!stmt.getMeta.get('versions')) {
+    db.exec('BEGIN');
+    try {
+      db.exec('INSERT INTO versions (path, hash, size, at, seq, device) SELECT path, hash, size, mtime, seq, device FROM files WHERE hash IS NOT NULL ORDER BY seq');
+      stmt.setMeta.run('versions', '1');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
 
   // seq zählt nur hoch, auch über Grabsteine hinweg; `meta.seq` hält den
   // Stand, falls die höchste Zeile einmal verschwindet.
@@ -225,6 +273,7 @@ export function createSyncJournal({
     if (hash && data && data.length <= maxBlobBytes) storeBlob(hash, data);
     const s = nextSeq();
     stmt.upsert.run(rel, hash, size, mtime, s, device);
+    stmt.addVersion.run(rel, hash, size, now(), s, device);
     return { changed: true, entry: row({ path: rel, hash, size, mtime, seq: s }) };
   }
 
@@ -278,6 +327,27 @@ export function createSyncJournal({
     const date = new Date(now()).toISOString().slice(0, 10);
     for (let n = 1; n <= 50; n += 1) {
       const candidate = conflictName(rel, deviceName, date, n);
+      try {
+        checkSyncPath(candidate);
+        if (existsSync(abs(candidate)) || stmt.sameCase.get(candidate, candidate)) continue;
+      } catch {
+        return null;
+      }
+      return candidate;
+    }
+    return null;
+  }
+
+  /** Freier Name „Notiz (wiederhergestellt).md“ neben `rel`, oder null. */
+  function freeRestoreName(rel) {
+    const slash = rel.lastIndexOf('/');
+    const dir = slash >= 0 ? rel.slice(0, slash + 1) : '';
+    const file = rel.slice(slash + 1);
+    const dot = file.lastIndexOf('.');
+    const stem = dot > 0 ? file.slice(0, dot) : file;
+    const ext = dot > 0 ? file.slice(dot) : '';
+    for (let n = 1; n <= 50; n += 1) {
+      const candidate = `${dir}${stem} (wiederhergestellt${n > 1 ? ` ${n}` : ''})${ext}`;
       try {
         checkSyncPath(candidate);
         if (existsSync(abs(candidate)) || stmt.sameCase.get(candidate, candidate)) continue;
@@ -454,6 +524,110 @@ export function createSyncJournal({
         }
       }
       return { ok: true, entry: record(rel, { hash: null, device }).entry };
+    },
+
+    /**
+     * Verlauf einer Datei (VCP-124), neueste Fassung zuerst: `hash` NULL heißt
+     * gelöscht, `current` ist der Stand jetzt, `available`, ob der Blob noch da
+     * ist (große Dateien kommen nie hinein). `device` ist der Gerätename, `null`
+     * für den Server selbst (Cockpit, Obsidian Headless, Änderungen auf der Platte).
+     */
+    history(rel, { limit = 200 } = {}) {
+      checkIncluded(checkSyncPath(rel));
+      const current = refresh(rel).entry?.hash ?? null;
+      return stmt.history.all(rel, limit).map((v, i) => ({
+        id: Number(v.id),
+        hash: v.hash ?? null,
+        size: Number(v.size),
+        at: new Date(Number(v.at)).toISOString(),
+        device: v.device ? (v.name ?? 'entferntes Gerät') : null,
+        current: i === 0 && (v.hash ?? null) === current,
+        available: v.hash ? existsSync(blobPath(v.hash)) : false,
+      }));
+    },
+
+    /** Papierkorb: gelöschte Dateien, deren letzte Fassung sich noch zurückholen lässt, zuletzt gelöschte zuerst. */
+    trash({ limit = 500 } = {}) {
+      return stmt.trash
+        .all(limit)
+        // Ausgeschlossenes (VCP-139) wird beim Scan zum Grabstein, liegt aber noch auf der Platte: kein Papierkorb.
+        .filter((r) => r.last_hash && !excluded(r.path) && existsSync(blobPath(r.last_hash)))
+        .map((r) => ({
+          path: r.path,
+          hash: r.last_hash,
+          size: Number(r.last_size),
+          deletedAt: new Date(Number(r.deleted_at)).toISOString(),
+          device: r.device ? (r.name ?? 'entferntes Gerät') : null,
+        }));
+    },
+
+    /**
+     * Holt eine frühere Fassung zurück (Verlauf oder Papierkorb). Die Fassung
+     * muss zu `rel` gehören und als Blob da sein. Gibt es die Datei, wird sie
+     * überschrieben (ihr Stand bleibt im Verlauf). Mit `keep` (Papierkorb)
+     * wird nie überschrieben: Liegt inzwischen etwas am Ort, auch in anderer
+     * Schreibweise, kommt die Fassung unter einem freien Namen daneben.
+     * Liefert `{ path, entry, unchanged, renamed }`.
+     */
+    restore(rel, hash, { device = null, keep = false } = {}) {
+      checkIncluded(checkSyncPath(rel));
+      if (!stmt.version.get(rel, String(hash))) return { ok: false, reason: 'unknown' };
+      const data = readBlob(hash);
+      if (!data) return { ok: false, reason: 'gone' };
+      const seen = refresh(rel);
+      if (seen.tooLarge) return { ok: false, reason: 'too_large' };
+      const currentHash = seen.entry?.hash ?? null;
+      if (currentHash === hash) return { ok: true, path: rel, entry: seen.entry, unchanged: true };
+      let target = rel;
+      if (keep ? currentHash || existsSync(abs(rel)) || stmt.sameCase.get(rel, rel) : !currentHash && (existsSync(abs(rel)) || stmt.sameCase.get(rel, rel))) {
+        target = freeRestoreName(rel);
+        if (!target) return { ok: false, reason: 'conflict' };
+      }
+      return { ok: true, path: target, entry: write(target, data, { device }), renamed: target !== rel };
+    },
+
+    /**
+     * Aufbewahrung (VCP-124): vergisst Fassungen, die älter als `before` (ms)
+     * sind, außer der jeweils letzten Zeile einer Datei (aktueller Stand oder
+     * Grabstein). Danach löscht es Blobs, auf die keine Zeile mehr zeigt und
+     * die älter als `graceMs` sind (frisch geschriebene sind vielleicht gerade
+     * in Arbeit). Liefert `{ versions, blobs, bytes }`.
+     */
+    prune({ before, graceMs = 86_400_000 } = {}) {
+      const versions = Number.isFinite(before) ? Number(stmt.pruneVersions.run(before).changes) : 0;
+      let blobs = 0;
+      let bytes = 0;
+      const old = now() - graceMs;
+      let dirs = [];
+      try {
+        dirs = readdirSync(blobDir, { withFileTypes: true }).filter((d) => d.isDirectory() && /^[0-9a-f]{2}$/.test(d.name));
+      } catch {
+        return { versions, blobs, bytes };
+      }
+      for (const d of dirs) {
+        const dir = join(blobDir, d.name);
+        for (const name of readdirSync(dir)) {
+          const hash = d.name + name;
+          if (!/^[0-9a-f]{64}$/.test(hash)) continue;
+          if (stmt.hashUsed.get(hash, hash)) continue;
+          const file = join(dir, name);
+          try {
+            const st = statSync(file);
+            if (st.mtimeMs > old) continue;
+            unlinkSync(file);
+            blobs += 1;
+            bytes += st.size;
+          } catch {
+            /* schon weg */
+          }
+        }
+        try {
+          rmdirSync(dir);
+        } catch {
+          /* nicht leer */
+        }
+      }
+      return { versions, blobs, bytes };
     },
 
     /** Merkt sich, dass ein Gerät da war (und ob es geholt oder geschickt hat). */

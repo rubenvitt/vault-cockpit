@@ -67,6 +67,7 @@ export const ICONS = {
   graph: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="9" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.2 7.2l7.6 1.2M7 8.3l1.4 7.3M16.4 10.9l-5.6 5.6"/>',
   pulse: '<path d="M3 12h4l2.5-6 5 12 2.5-6h4"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
 };
 export const icon = (name, cls) => svg(ICONS[name], cls);
 
@@ -74,7 +75,7 @@ export const icon = (name, cls) => svg(ICONS[name], cls);
  * Hauptnavigation wie die Reiter der App (ios/Cockpit/Native/MainView.swift): Heute (das Blatt mit
  * den Bögen), Lesen und Fragen, oben und als Leiste unten. Alles Weitere steht wie in der App
  * hinter Knöpfen: Suche (Befehlspalette), Hinzufügen, Einstellungen und „Mehr“ mit Woche,
- * Träume, Dokumenten, Vault und Zustand (`MORE`).
+ * Träume, Dokumenten, Vault, Papierkorb und Zustand (`MORE`).
  */
 const NAV = [
   ['heute', '/heute', 'Heute', 'pen'],
@@ -88,6 +89,7 @@ const MORE = [
   ['traeume', '/traeume', 'Träume', 'moon'],
   ['dokumente', '/dokumente', 'Dokumente', 'doc'],
   ['graph', '/graph', 'Vault und Graph', 'graph'],
+  ['papierkorb', '/papierkorb', 'Papierkorb', 'trash'],
   ['zustand', '/zustand', 'Zustand', 'pulse'],
 ];
 

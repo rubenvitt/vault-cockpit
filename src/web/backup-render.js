@@ -12,6 +12,7 @@ export function backupSection(status, token) {
   <h2>Sicherung</h2>
   <p class="meta">Index und Vektoren baut Laterne nach einem Verlust von <code>/data</code> selbst neu, diese Dateien nicht. Die Sicherung enthält sie mit einer Passphrase verschlüsselt (scrypt und AES-256-GCM); ohne die Passphrase lässt sie sich nicht öffnen, auch nicht von Laterne. Einfacher ist ein Backup des Volumes auf dem Host.</p>
   <ul>${files}</ul>
+  <p class="meta">Nicht in der Sicherung: Verlauf und Papierkorb des eigenen Syncs (<code>sync.db</code>, <code>sync-blobs/</code>) und die Originale der Dokumente. Sie sind zu groß für die Sicherungsdatei und gehören ins Backup des Volumes.</p>
   <form method="post" action="/einstellungen/sicherung">${token}
     <div class="grid">
       <label><span>Passphrase <span class="hint">mindestens ${MIN_PASSPHRASE} Zeichen</span></span><input name="passphrase" type="password" autocomplete="new-password" minlength="${MIN_PASSPHRASE}" required></label>

@@ -46,7 +46,7 @@ const EMPTY = {
   bridge: { enabled: null, tag: null },
   flameNote: { enabled: null },
   readingNotes: { folder: null, trashDays: null },
-  sync: { adapter: null, shadow: null, exclude: null },
+  sync: { adapter: null, shadow: null, exclude: null, historyDays: null },
   mail: { token: null, senders: [], mailbox: null, doneMailbox: null, pollMinutes: null },
   embed: { url: null, model: null },
   episodes: { model: null },
@@ -211,6 +211,12 @@ export function validateSettings(input) {
       throw err;
     }
   }
+  // Verlauf und Papierkorb des eigenen Syncs (VCP-124): Fassungen so viele Tage aufheben; 0 = nie löschen.
+  const keep = input.sync?.historyDays;
+  const historyDays = keep === null || keep === undefined || keep === '' ? null : Number(keep);
+  if (historyDays !== null && !(Number.isInteger(historyDays) && historyDays >= 0 && historyDays <= 3650)) {
+    throw new SettingsError('Verlauf aufheben: ganze Tage zwischen 0 (immer) und 3650', 'sync.historyDays');
+  }
 
   const senders = [...new Set((input.mail?.senders ?? []).map((s) => text(s, 200, 'Absender', 'mail.senders')?.toLowerCase()).filter(Boolean))].slice(0, 50);
   for (const s of senders) {
@@ -323,7 +329,7 @@ export function validateSettings(input) {
     .filter((name) => name && !seenAreas.has(areaKey(name)) && seenAreas.add(areaKey(name)))
     .slice(0, 100);
 
-  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow, exclude: syncExclude }, mail, embed, ...(input.tts ? { tts: input.tts } : {}), episodes, ingest, traum, sheet, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
+  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow, exclude: syncExclude, historyDays }, mail, embed, ...(input.tts ? { tts: input.tts } : {}), episodes, ingest, traum, sheet, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
 }
 
 const days = (v, what, field) => {
@@ -377,6 +383,7 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
     readingNotesFolder: 'raw',
     syncAdapter: 'obsidian-headless',
     syncShadow: false,
+    syncHistoryDays: 365,
     readingTrashDays: 30,
     mailToken: null,
     mailSenders: [],
@@ -430,7 +437,7 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
         bridge: { enabled: stored.bridge.enabled ?? d.bridgeEnabled, tag: stored.bridge.tag ?? d.bridgeTag },
         flameNote: { enabled: stored.flameNote.enabled ?? d.flameNoteEnabled },
         readingNotes: { folder: stored.readingNotes?.folder ?? d.readingNotesFolder, trashDays: stored.readingNotes?.trashDays ?? d.readingTrashDays },
-        sync: { adapter: stored.sync?.adapter ?? d.syncAdapter, shadow: stored.sync?.shadow ?? d.syncShadow ?? false, exclude: stored.sync?.exclude ?? DEFAULT_SYNC_EXCLUDE },
+        sync: { adapter: stored.sync?.adapter ?? d.syncAdapter, shadow: stored.sync?.shadow ?? d.syncShadow ?? false, exclude: stored.sync?.exclude ?? DEFAULT_SYNC_EXCLUDE, historyDays: stored.sync?.historyDays ?? d.syncHistoryDays },
         // Mail-Abruf nur mit Token und freigegebenen Absendern, damit eine fremde Mail nichts anlegt.
         mail:
           mailToken && senders.length

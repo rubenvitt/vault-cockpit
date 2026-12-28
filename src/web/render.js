@@ -7,7 +7,7 @@ import { backupSection, backupHint } from './backup-render.js';
 import { sessionSection, revokeForm } from './session-render.js';
 import { when } from './health-render.js';
 import { qrSvg } from './qr.js';
-import { sectionStates, sectionNav, maskUrl, hostOf, KIND_LABELS as KIND_LABEL, SCOPE_LABELS as SCOPE_LABEL, syncOptions, SYNC_INTRO, SHADOW_HINT, EXCLUDE_HINT, JEV_INTRO, FRAGEN_INTRO } from './settings-json.js';
+import { sectionStates, sectionNav, maskUrl, hostOf, KIND_LABELS as KIND_LABEL, SCOPE_LABELS as SCOPE_LABEL, syncOptions, SYNC_INTRO, SHADOW_HINT, EXCLUDE_HINT, HISTORY_HINT, JEV_INTRO, FRAGEN_INTRO } from './settings-json.js';
 
 export { esc };
 
@@ -980,7 +980,9 @@ ${backupHint(backup)}
       <option value="aus"${stored.sync?.shadow === false ? ' selected' : ''}>aus</option>
     </select></label>
     <label><span>Nicht synchronisieren <span class="hint">${esc(EXCLUDE_HINT)}</span></span><input name="sync.exclude" value="${esc((stored.sync?.exclude ?? DEFAULT_SYNC_EXCLUDE).join(', '))}"></label>
+    <label><span>Verlauf aufheben (Tage) <span class="hint">${esc(HISTORY_HINT)}</span></span><input name="sync.historyDays" inputmode="numeric" value="${esc(stored.sync?.historyDays ?? '')}" placeholder="${esc(d.syncHistoryDays ?? 365)}"></label>
   </div>
+  <p class="meta">Frühere Fassungen jeder Datei und gelöschte Dateien liegen beim eigenen Sync und im Schattenbetrieb auf dem Server: <a href="/papierkorb">Papierkorb</a>, den Verlauf einer Notiz öffnet „Verlauf“ auf der Notizseite.</p>
 </section>
 <section id="anzeige">
   ${head2('Anzeige')}

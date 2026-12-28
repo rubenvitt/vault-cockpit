@@ -11,7 +11,7 @@ test('Kopfzeile: Reiter der App, der Rest unter „Mehr“', () => {
   assert.match(html, /href="\/heute" class="nav-link" aria-current="page"/);
   assert.match(html, /href="\/heute" class="brand"/);
   const more = html.match(/<div class="more-panel">[^]*?<\/div>/)[0];
-  assert.deepEqual([...more.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1]), ['Woche', 'Träume', 'Dokumente', 'Vault und Graph', 'Zustand', 'Abmelden']);
+  assert.deepEqual([...more.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1]), ['Woche', 'Träume', 'Dokumente', 'Vault und Graph', 'Papierkorb', 'Zustand', 'Abmelden']);
   assert.match(html, /href="\/lesen\/hinzufuegen" class="tool-button"/);
   assert.match(html, /href="\/einstellungen" class="tool-button"/);
 });

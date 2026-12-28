@@ -25,6 +25,8 @@ export const SYNC_INTRO = 'Wer den Vault-Ordner auf dem Server abgleicht. Es dar
 export const SHADOW_HINT = 'neben Obsidian Sync nur vergleichen, Abweichungen unter Zustand';
 /** Ausschlussliste des eigenen Syncs (VCP-139). */
 export const EXCLUDE_HINT = 'Muster mit Komma, z. B. __pycache__/, *.pyc, ordner/datei.xml; gilt für Cockpit und Geräte; leer = alles außer versteckten Pfaden';
+/** Aufbewahrung von Verlauf und Papierkorb des eigenen Syncs (VCP-124). */
+export const HISTORY_HINT = 'Verlauf und Papierkorb, 0 = immer';
 export const syncOptions = (d) => [
   { value: '', label: `Standard (${SYNC_LABELS[d.syncAdapter ?? 'obsidian-headless'] ?? d.syncAdapter})` },
   ...Object.entries(SYNC_LABELS).map(([value, label]) => ({ value, label })),
@@ -167,6 +169,7 @@ function formSections(stored, d, flameCalendars) {
         field('sync.adapter', 'Sync', { kind: 'select', value: stored.sync?.adapter ?? '', options: syncOptions(d) }),
         field('sync.shadow', 'Schattenbetrieb', { kind: 'select', hint: SHADOW_HINT, value: choice(stored.sync?.shadow ?? null), options: onOff(d.syncShadow ?? false) }),
         field('sync.exclude', 'Nicht synchronisieren', { kind: 'list', hint: EXCLUDE_HINT, value: (stored.sync?.exclude ?? DEFAULT_SYNC_EXCLUDE).join(', ') }),
+        field('sync.historyDays', 'Verlauf aufheben (Tage)', { kind: 'number', hint: HISTORY_HINT, value: stored.sync?.historyDays, placeholder: d.syncHistoryDays ?? 365 }),
       ],
     },
     mail: {
@@ -340,7 +343,7 @@ export function settingsJson({ stored, defaults, checks = {}, tokens = null, cur
 const FIELDS = new Set([
   'tz', 'vaultName', 'inboxFolder',
   'zunder.url', 'zunder.token', 'zunder.clear',
-  'bridge.enabled', 'bridge.tag', 'flameNote.enabled', 'readingNotes.folder', 'readingNotes.trashDays', 'sync.adapter', 'sync.shadow', 'sync.exclude',
+  'bridge.enabled', 'bridge.tag', 'flameNote.enabled', 'readingNotes.folder', 'readingNotes.trashDays', 'sync.adapter', 'sync.shadow', 'sync.exclude', 'sync.historyDays',
   'mail.token', 'mail.clear', 'mail.senders', 'mail.mailbox', 'mail.doneMailbox', 'mail.pollMinutes',
   'embed.url', 'embed.model',
   'episodes.model',
@@ -373,6 +376,7 @@ export function formOfSettings(stored) {
   put('readingNotes.folder', stored.readingNotes?.folder);
   put('sync.adapter', stored.sync?.adapter);
   put('sync.shadow', choice(stored.sync?.shadow ?? null));
+  put('sync.historyDays', stored.sync?.historyDays);
   put('readingNotes.trashDays', stored.readingNotes?.trashDays);
   put('mail.senders', stored.mail.senders.join(', '));
   put('mail.mailbox', stored.mail.mailbox);

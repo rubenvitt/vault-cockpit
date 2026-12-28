@@ -28,6 +28,7 @@ import { openPoints, SYNTHESIS } from './synthesis-render.js';
 import { evidenceRoutes } from '../lesen/synthesis-evidence.js';
 import { DOKUMENTE_CSS } from '../dokumente/http.js';
 import { TRAUM_CSS } from '../traum/http.js';
+import { VERLAUF_CSS } from '../sync/verlauf-web.js';
 
 const staticFile = (name, enc) => readFileSync(new URL(`./static/${name}`, import.meta.url), enc);
 const UI_JS = staticFile('ui.js', 'utf8');
@@ -47,7 +48,7 @@ const DOKUMENTE_JS = staticFile('dokumente.js', 'utf8');
 // sigma + graphology + ForceAtlas2, gebündelt mit `npm run vendor` und eingecheckt.
 const GRAPH_LIB = staticFile('vendor/graph-lib.js', 'utf8');
 // Design-System (Tokens, Bausteine, Wochenansicht) plus die Teile der übrigen Seiten.
-const CSS = staticFile('cockpit.css', 'utf8') + GRAPH_CSS + NOTE_CSS + REVIEW_CSS + PLAN_CSS + HEALTH_CSS + OFFLINE_CSS + DOKUMENTE_CSS + TRAUM_CSS;
+const CSS = staticFile('cockpit.css', 'utf8') + GRAPH_CSS + NOTE_CSS + REVIEW_CSS + PLAN_CSS + HEALTH_CSS + OFFLINE_CSS + DOKUMENTE_CSS + TRAUM_CSS + VERLAUF_CSS;
 /** So lange wartet die Einstellungsseite auf die Bereiche aus Zunder, dann bleibt es beim Textfeld. */
 const AREAS_WAIT_MS = 3000;
 
@@ -231,6 +232,8 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  *   `/dokumente/schluessel…` und `/dokumente/datei/<id>` (`documents.api`): mit
  *   Sitzung, schreibend nur mit gleicher Herkunft, CSRF-Token in `x-csrf-token`
  *   und JSON-Body.
+ * - `GET /verlauf?pfad=…`, `GET /papierkorb` und `POST /aktion/verlauf/wiederherstellen` —
+ *   Verlauf und Papierkorb des eigenen Syncs (VCP-124) aus `verlauf` (src/sync/verlauf-web.js).
  * - `GET /sw.js` (Service Worker) und `GET /offline` (App-Hülle ohne Netz) gibt
  *   es ohne Sitzung; `GET /api/sitzung` liefert das CSRF-Token der Sitzung, mit
  *   dem der Offline-Puffer die Schnelleingabe nachsendet (401 ohne Sitzung).
@@ -257,12 +260,12 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  * Die Sitzung ist ein signiertes Cookie und nur für diese Routen gültig; die
  * MCP-Schnittstelle prüft weiter ausschließlich Bearer-Tokens.
  */
-export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, traum = null, sheets = null, listCalendars = writableCalendars, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, syncDevices = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
+export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, traum = null, sheets = null, verlauf = null, listCalendars = writableCalendars, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, syncDevices = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
   const signer = createCookieSigner(sessionSecret);
   const secure = publicUrl.startsWith('https://');
   const sessions = createSessions({ signer, settings, allowedSubjects, secure, now });
   // Seiten aus Lesen und Dokumenten: gleiches `ctx`, Meldungen per Cookie (siehe `backPage`).
-  const READING_PAGES = { ...reading?.pages, ...documents?.pages, ...traum?.pages, ...sheets?.pages };
+  const READING_PAGES = { ...reading?.pages, ...documents?.pages, ...traum?.pages, ...sheets?.pages, ...verlauf?.pages };
   // Aktionen mit Datei: Aktion → Größenlimit (`multipart/form-data`).
   const UPLOADS = { ...reading?.uploads, ...documents?.uploads };
   // iOS-App: Login über das System-Blatt, Geräte-Token, JSON-API (VCP-91).
@@ -481,6 +484,8 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       back,
       flash: flash ?? takeFlash(req, res) ?? (kept ? DRAFT_FLASH : null),
       draft: draft ?? kept?.text ?? null,
+      // Verlauf der Notiz (VCP-124), solange der eigene Sync oder der Schattenbetrieb läuft.
+      history: Boolean(verlauf?.available?.()),
       ...(await noteExtras(note)),
     });
     // Synthesen (VCP-80) und Inbox-Notizen zum Einsortieren (VCP-144) darf der Service Worker für offline
@@ -699,7 +704,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
         },
       }
     : {};
-  Object.assign(ACTIONS, reading?.actions, documents?.actions, traum?.actions, sheets?.actions);
+  Object.assign(ACTIONS, reading?.actions, documents?.actions, traum?.actions, sheets?.actions, verlauf?.actions);
 
   /**
    * Alle Aktionen. Mit JavaScript als JSON, ohne als Formular mit
@@ -892,6 +897,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
         adapter: SYNC_ADAPTERS.includes(field('sync.adapter')) ? field('sync.adapter') : null,
         shadow: choice('sync.shadow'),
         // Fehlt das Feld (App-JSON, Teilformular), bleibt die gespeicherte Liste.
+        historyDays: field('sync.historyDays'),
         exclude: form.has('sync.exclude') ? field('sync.exclude').split(/[,\n]/) : (stored.sync?.exclude ?? null),
       },
       mail: {
@@ -1391,7 +1397,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
    * steht nur, welche davon es in dieser Installation gibt. Planen (ohne Zunder),
    * Ingest, Fragen und Zustand sind eigene Routen und fehlen sonst.
    */
-  const PALETTE_PAGES = ['/heute', '/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/einstellungen', '/zustand'];
+  const PALETTE_PAGES = ['/heute', '/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/papierkorb', '/einstellungen', '/zustand'];
   ROUTES.add('/api/palette');
 
   return {
