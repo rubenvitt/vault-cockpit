@@ -65,4 +65,9 @@ die Geräte.
 - Was auf einem anderen Gerät gelöscht wurde, landet hier im
   Obsidian-Papierkorb (`.trash`). Löschen gegen Ändern: Ändern gewinnt.
 - Versteckte Pfade (`.obsidian`, `.trash` …) bleiben lokal.
+- Lässt sich eine einzelne Datei lokal nicht lesen, schreiben oder löschen
+  (etwa ein Name mit `:`, den das Gerät nicht erlaubt), zählt sie als Problem
+  und der Abgleich geht mit den übrigen weiter. Sie wird bei jedem Abgleich
+  erneut versucht und auf dem Server nicht gelöscht. Namen mit
+  `: * ? " < > | \` meldet schon das Gerät, das sie hochlädt.
 - Status in der Statusleiste (Desktop) bzw. am Ribbon-Symbol (Mobil).
