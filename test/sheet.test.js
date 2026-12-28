@@ -1322,6 +1322,7 @@ test('storm plan: own sentence first, the note in the format the week reads, the
   assert.match(input.lastReview, /Sport klein halten/);
   assert.equal(input.events[0].title, 'Zahnarzt');
   assert.match(s.asked[0].system, /Formuliere keine Ziele vor/);
+  assert.match(s.asked[0].system, /Bleib nicht bei einem Thema hängen/, 'Richtung als Wahl, Rahmen fürs ganze Leben');
 
   await assert.rejects(send(s, sheet, { f: { confirmed: true, value: { option: 'm1' } } }), /Richtung/);
   await send(s, sheet, {

@@ -23,6 +23,7 @@ test('interview: the guide sets the order, not the count', () => {
   assert.deepEqual(input.later, []);
   assert.equal(input.canAsk, true);
   assert.deepEqual(req.schema.required, ['bridge', 'blocks', 'more', 'join', 'groups']);
+  assert.match(req.system, /verenge nicht/, 'der Rahmen gilt weiter dem ganzen Leben');
 });
 
 test('interview: an open answer gets its own section of follow-ups before the next one', () => {
