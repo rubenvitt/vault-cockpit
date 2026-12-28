@@ -565,7 +565,7 @@ test('Web: Schattenbetrieb zeigt dauerhafte Abweichungen als Störung, Bericht a
       assert.match(md.headers.get('content-disposition'), /attachment; filename="sync-abweichungen-\d{4}-\d{2}-\d{2}\.md"/);
       const text = await md.text();
       assert.match(text, /## iPhone/);
-      assert.match(text, /Offen: 2, davon Probleme: 1/);
+      assert.match(text, /Offen: 2, davon erwartet: 0, Probleme: 1/);
       assert.match(text, /### Aufgelöst/);
       const data = await (await call('/zustand/sync-bericht.json')).json();
       assert.equal(data.devices[0].diffs.length, 3);
@@ -573,4 +573,48 @@ test('Web: Schattenbetrieb zeigt dauerhafte Abweichungen als Störung, Bericht a
     },
     { syncReport: () => ({ adapter: 'obsidian-headless', shadow }) },
   );
+});
+
+test('Schattenbericht: Dateien, die Obsidian Sync nicht überträgt, sind erwartet und kein Problem (VCP-140)', async () => {
+  const { shadowItems, shadowMarkdown, shadowJson, expectedReason } = await import('../src/sync/shadow-report.js');
+  assert.equal(expectedReason('Notizen/Idee.md'), null);
+  assert.equal(expectedReason('Bilder/Foto.JPG'), null);
+  assert.equal(expectedReason('Plan.canvas'), null);
+  assert.equal(expectedReason('Scans/Brief.pdf'), null);
+  assert.equal(expectedReason('Memo.m4a'), null);
+  assert.equal(expectedReason('Skripte/run.sh'), 'type');
+  assert.equal(expectedReason('daten.json'), 'type');
+  assert.equal(expectedReason('README'), 'type');
+  assert.equal(expectedReason('Termin 10:30.md'), 'name');
+  assert.equal(expectedReason('Ordner?/Notiz.md'), 'name');
+  assert.equal(expectedReason('.trash/Alt.md'), 'hidden');
+
+  const now = Date.parse('2026-11-06T20:00:00Z');
+  const old = new Date(now - 5 * 24 * 3_600_000).toISOString();
+  const at = new Date(now).toISOString();
+  // Stand wie am 06.11.: 98 Dateien außerhalb der Dateitypen von Obsidian Sync, sonst nichts.
+  const diffs = Array.from({ length: 98 }, (_, i) => ({ path: `Ressourcen/export-${i}.${['txt', 'json', 'html', 'py'][i % 4]}`, kind: 'only_local', since: old, lastSeen: at, resolvedAt: null }));
+  diffs[0] = { ...diffs[0], path: 'Journal/Termin 10:30.md' };
+  const shadow = [{ device: 't1', name: 'Mac', client: 'obsidian-plugin/0.1.0', at, compared: 4000, diffs }];
+  const [item] = shadowItems(shadow, now);
+  assert.equal(item.state, 'ok');
+  assert.equal(item.summary, 'keine Abweichungen, 4000 Dateien verglichen; 98 erwartete Abweichungen (Obsidian Sync überträgt die Dateien nicht)');
+  assert.doesNotMatch(item.summary, /export-/, 'erwartete nur als Zahl');
+
+  // Ein echtes Problem steht weiter vorn und macht die Karte rot.
+  const withProblem = [{ ...shadow[0], diffs: [...diffs, { path: 'Inbox/Café.md', kind: 'different', since: old, lastSeen: at, resolvedAt: null }] }];
+  const [bad] = shadowItems(withProblem, now);
+  assert.equal(bad.state, 'error');
+  assert.match(bad.summary, /^1 Abweichung länger als 10 min: Inbox\/Café\.md .*; 98 erwartete Abweichungen/);
+
+  const md = shadowMarkdown(withProblem, { now });
+  assert.match(md, /Offen: 99, davon erwartet: 98, Probleme: 1/);
+  assert.match(md, /\| `Inbox\/Café\.md` \| different \| [^|]+ \| [^|]+ \|  \|\n\| `Journal/, 'echte zuerst, ohne Markierung');
+  assert.match(md, /\| `Journal\/Termin 10:30\.md` \| only_local \| [^|]+ \| [^|]+ \| name \|/);
+  assert.match(md, /\| `Ressourcen\/export-1\.json` \| only_local \| [^|]+ \| [^|]+ \| type \|/);
+
+  const json = shadowJson(withProblem);
+  assert.equal(json[0].diffs.length, 99, 'Export behält alles');
+  assert.equal(json[0].diffs.find((d) => d.path === 'Inbox/Café.md').expected, null);
+  assert.equal(json[0].diffs.find((d) => d.path === 'Ressourcen/export-1.json').expected, 'type');
 });
