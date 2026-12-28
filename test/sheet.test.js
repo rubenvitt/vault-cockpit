@@ -12,7 +12,7 @@ import { createInbox } from '../src/sheet/inbox.js';
 import { createCapture } from '../src/vault/capture.js';
 import { createCaptureRouter } from '../src/capture/router.js';
 import { createStateStore } from '../src/capture/state.js';
-import { fillTracker, weekTargets } from '../src/sheet/week.js';
+import { fillTracker, trackerValues, weekReviewText, weekTargets } from '../src/sheet/week.js';
 import { evaluateRequest } from '../src/sheet/prompts.js';
 import { written } from '../src/sheet/apply.js';
 import { yearBalance } from '../src/sheet/ritual.js';
@@ -800,8 +800,8 @@ test('week plan: without a running Feuersturm it says so and writes nothing', as
   assert.equal(s.store.get('2026-02-09-weekPlan'), null);
 });
 
-test('week review: prepared on Monday, writes note, status and tracker; the plan follows', async () => {
-  const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n# Anderer Titel\n\n## Feuer-Ziel\n\nDas Regal steht.\n\n- Belege `b1` ⏳ 1× verschoben\n';
+test('week review: prepared on Monday, writes note, status and tracker without a score; the plan follows', async () => {
+  const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n# Anderer Titel\n\n## Feuer-Ziel\n\nDas Regal steht.\n\n- Belege `b1` ⏳ 1× verschoben\n\n## Bewusst später\n\n- Steuer (4.1.)\n- Keller\n';
   const fire = '2026-W07';
   const tasks = [
     { id: 'a1', title: 'Holz kaufen', status: 'done', phoenix: { role: 'feuer_schritt', fire } },
@@ -811,35 +811,59 @@ test('week review: prepared on Monday, writes note, status and tracker; the plan
   ];
   const review = { situation: 'Das Holz ist da.', blocks: [
     { id: 'st', kind: 'choice', use: 'goalStatus', question: 'Ziel?', reason: '', suggestion: ['partly'] },
+    { id: 'd', kind: 'choice', use: 'decision', question: 'Und jetzt?', reason: '', options: [{ id: 'x', text: 'Egal' }], suggestion: ['change'] },
     { id: 'o', kind: 'checks', use: 'outputs', question: 'Was ist entstanden?', reason: '', options: [{ id: 'o1', text: 'Holz <img src=x> gekauft' }], suggestion: ['o1'] },
   ] };
   const s = setup({ notes: { ...WEEK, [FEUER]: feuer }, tasks, now: new Date('2026-02-16T07:00:00Z'), claude: [review, new Error('aus'), EVALUATION, WEEK_PLAN] });
   await s.sheets.tick();
   const sheet = s.sheets.get('2026-02-09-weekReview');
   assert.equal(s.store.get('2026-02-16-weekPlan'), null);
-  assert.deepEqual(sheet.blocks.map((b) => b.use), ['goalStatus', 'outputs', 'results', 'deferred', 'good', 'blocked', 'adjust']);
+  // Kein Score und keine Zielerreichung mehr: goalStatus nimmt der Server nicht an.
+  assert.deepEqual(sheet.blocks.map((b) => b.use).sort(), ['area', 'decision', 'deferred', 'different', 'later', 'outputs', 'results']);
+  const decision = sheet.blocks.find((b) => b.use === 'decision');
+  assert.deepEqual([decision.options.map((o) => o.text), decision.suggestion], [['Weiter', 'Ändern', 'Lassen'], ['change']]);
+  const later = sheet.blocks.find((b) => b.use === 'later');
+  assert.deepEqual([later.question, later.options.map((o) => o.text)], ['Was von „Bewusst später“ ist jetzt dran?', ['Steuer (4.1.)', 'Keller']]);
+  assert.equal(sheet.blocks.find((b) => b.use === 'different').reason, 'Fokus: Das Regal steht.');
   await send(s, sheet, {
-    st: { confirmed: true, value: { option: 'partly' } },
+    d: { confirmed: true, value: { option: 'change' } },
     o: { confirmed: true, value: { options: ['o1'] } },
     results: { confirmed: true, value: { items: { a1: 'reached', b1: 'missed' } } },
+    different: { confirmed: true, value: { text: 'Das Holz liegt in der Werkstatt.' } },
+    area: { confirmed: true, value: { text: 'Freundschaften.' } },
+    later: { confirmed: true, value: { options: ['l1'] } },
     deferred: { confirmed: true, value: { buckets: { keep: ['keep'], drop: ['late'] } } },
-    adjust: { confirmed: true, value: { text: 'Früher anfangen.' } },
   });
   for (let n = 0; n < 5; n += 1) await s.sheets.idle();
   const done = s.sheets.get(sheet.id);
   assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['drop', 'applied'], ['weekNote', 'applied'], ['closeWeek', 'applied'], ['tracker', 'applied'], ['evaluation', 'applied']]);
   const note = s.note(REVIEW_NOTE);
   assert.match(note, /feuer: "\[\[Feuer W1 - 2026-Q1\]\]"/);
-  assert.match(note, /score: 50\nziel_status: teilweise/);
+  assert.match(note, /entscheidung: ändern\n/);
+  assert.doesNotMatch(note, /score|Score|ziel_status/);
+  assert.match(note, /## Fokus\n\nDas Regal steht\.\n/);
+  assert.match(note, /## Was ist jetzt anders\?\n\nDas Holz liegt in der Werkstatt\./);
+  assert.match(note, /## Weiter, ändern oder lassen\?\n\n\*\*Ändern\*\*\n/);
+  assert.match(note, /## Welcher Lebensbereich kommt zu kurz\?\n\nFreundschaften\./);
+  assert.match(note, /## Bewusst später\n\n- Steuer \(4\.1\.\): jetzt dran\n- Keller: bleibt später/);
   assert.match(note, /- Belege `b1`: ⏳ 2× verschoben/);
   assert.match(note, /## Fazit\nPasst in den Tag\./);
   assert.doesNotMatch(note, /<img/);
   assert.match(s.note(FEUER), /status: abgeschlossen/);
-  assert.match(s.note(STORM), /\| W1 \| – \| 50\/100 \| \[\[Feuer-Review W1 - 2026-Q1\]\] \|/);
+  // Eine alte Score-Spalte bleibt leer.
+  assert.match(s.note(STORM), /\| W1 \| – \| – \| \[\[Feuer-Review W1 - 2026-Q1\]\] \|/);
   assert.match(s.note(STORM), /Bleibt stehen\./);
   assert.equal(s.store.get('2026-02-16-weekPlan')?.week.storm.number, 2);
-  // Die Planung bekommt, was der Rückblick geändert haben wollte.
-  assert.match(s.asked.find((r) => r.input.includes('"days":["2026-02-16"')).input, /Früher anfangen/);
+  // Die Planung bekommt die Entscheidung, den kurzen Bereich und „Bewusst später“ des Rückblicks.
+  const plan = s.asked.find((r) => r.input.includes('"days":["2026-02-16"')).input;
+  assert.match(plan, /\*\*Ändern\*\*/);
+  assert.match(plan, /Freundschaften/);
+  assert.match(plan, /Steuer \(4\.1\.\): jetzt dran/);
+  // Der Rückblick fragt ohne Score und nennt den Fokus beim Namen.
+  const asked = s.asked.find((r) => r.input.includes('"focusOfTheWeek":"Das Regal steht."'));
+  assert.match(asked.system, /Keine Scores/);
+  assert.doesNotMatch(asked.system, /Wochenziel|goalStatus/);
+  assert.match(asked.input, /"later":\[\{"id":"l1","text":"Steuer \(4\.1\.\)"/);
 
   for (const id of ['tracker-4', 'closeWeek-3', 'weekNote-2']) await s.sheets.undo(sheet.id, id);
   assert.equal(s.hasNote(REVIEW_NOTE), false);
@@ -897,6 +921,25 @@ test('Morgenbogen: „Ja, weiter“ und Überspringen ohne Folgen, kein Fokus-Ba
   assert.equal(none.blocks.some((b) => b.use === 'focus'), false);
   const review = await s.sheets.create({ date: '2026-02-11', kind: 'review' });
   assert.equal(review.blocks.some((b) => b.use === 'focus'), false);
+});
+
+test('week review: a sheet from before 2027 still writes its answers, but no score', () => {
+  const block = (id, kind, use, extra = {}) => ({ id, kind, use, question: '?', reason: '', ...extra });
+  const sheet = {
+    kind: 'weekReview',
+    day: { goal: 'Das Regal steht.', feuer: { path: 'p/Feuer W1 - 2026-Q1.md' } },
+    week: { monday: '2026-02-09', sunday: '2026-02-15', minutes: [], storm: { number: 1, label: '2026-Q1', title: 'Feuersturm 2026-Q1' } },
+    top: [],
+    blocks: [block('st', 'choice', 'goalStatus'), block('results', 'compare', 'results', { options: [{ id: 'a1', text: 'Holz' }] }), block('adjust', 'text', 'adjust')],
+    answers: { st: { option: 'partly' }, results: { items: { a1: 'reached' } }, adjust: { text: 'Früher anfangen.' } },
+    remarks: {},
+  };
+  const note = weekReviewText(sheet);
+  assert.match(note, /ziel_status: teilweise/);
+  assert.match(note, /## Fokus\n\nDas Regal steht\.\n\n→ ⚠️ teilweise/);
+  assert.match(note, /## Anpassungen für nächste Woche\n\nFrüher anfangen\./);
+  assert.doesNotMatch(note, /score|Score/);
+  assert.deepEqual([trackerValues(sheet).status, trackerValues(sheet).score, trackerValues(sheet).entscheidung], ['⚠️', undefined, undefined]);
 });
 
 test('fillTracker keeps foreign cells, adds a missing row, leaves odd rows alone', () => {

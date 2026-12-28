@@ -131,7 +131,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
   async function buildWeek({ id, date, kind, revision }) {
     const { day, week, top = [], material } = await weeks.collect(kind, date);
     const sheet = { id, date, kind, revision, free: false, state: 'open', createdAt: stamp(), day, week, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
-    const ctx = { tasks: day.tasks, deferred: day.tasks, top, goal: day.goal, goals: week.goals ?? [], upwinds: Boolean(week.upwinds), days: week.days ?? [], today: today(), now: clock(now(), settings.get().tz) };
+    const ctx = { tasks: day.tasks, deferred: day.tasks, top, goal: day.goal, later: week.later ?? [], goals: week.goals ?? [], upwinds: Boolean(week.upwinds), days: week.days ?? [], today: today(), now: clock(now(), settings.get().tz) };
     const req = weekRequest(kind, { sheet, material, recent: store.recent(date, HISTORY, { week: true }), today: today(), now: ctx.now });
     let made = null;
     if (claude.available()) {

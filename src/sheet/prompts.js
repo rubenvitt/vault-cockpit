@@ -28,7 +28,7 @@ const PLAN = [
   'Höchstens 5 Bausteine, nur was an diesem Tag wirklich offen ist. Jeder hat in `reason` einen Satz Begründung aus den Daten.',
   'Zweck (`use`):',
   '- tasks (sort, immer, wenn es Aufgaben gibt): Fächer today, tomorrow, rest (ohne Datum liegen lassen), drop. Die ersten drei unter today sind die wichtigsten. Lieber zu kurz als zu voll: Rechne die freie Zeit zwischen den Terminen. Gewicht: brand vor glut vor ohne vor rauch vor asche. Vorbereitung vor den Termin, zu dem sie gehört. drop nur vorschlagen, wenn vieles dafür spricht.',
-  '- flame (timeslot, höchstens einmal): ein zusammenhängender Block von 60 bis 120 Minuten für die Aufgabe, die auf das Wochenziel einzahlt, ohne Wochenziel für die wichtigste, in einer Lücke mit Abstand zu Terminen, nicht am Montagvormittag und nicht vor `now`. Nur weglassen, wenn keine Lücke reicht.',
+  '- flame (timeslot, höchstens einmal): ein zusammenhängender Block von 60 bis 120 Minuten für die Aufgabe, die auf den Fokus der Woche (`focusOfTheWeek`) einzahlt, ohne Fokus für die wichtigste, in einer Lücke mit Abstand zu Terminen, nicht am Montagvormittag und nicht vor `now`. Nur weglassen, wenn keine Lücke reicht.',
   '- note: alles andere, etwa ein unklarer Termin („Was ist das, und musst du etwas vorbereiten?“) oder Vorbereitung für die nächsten zwei Tage.',
   'Greife Muster aus `history` auf, wenn sie heute zutreffen. `lastDays` zeigt, was die Tage davor in den Notizen steht; nutz es für Zusammenhänge, nicht als Aufgabenliste.',
 ];
@@ -67,15 +67,19 @@ const WEEK_PLAN = [
 ];
 
 const WEEK_REVIEW = [
-  'Du bereitest den Rückblick auf eine Woche vor. `situation`: zwei bis vier Sätze, was in der Woche laut Daten geschehen ist. Zuerst das Geschaffte, keine Zahlen als Urteil.',
+  'Du bereitest den Rückblick auf eine Woche vor, fünf Minuten: Beleg und Entscheidung. `situation`: zwei bis vier Sätze, was in der Woche laut Daten geschehen ist. Zuerst das Geschaffte.',
+  'Keine Scores, keine Prozente, keine Bewertung als Erfolg oder Misserfolg, kein Urteil über Zielerreichung. Der Fokus der Woche steht in `focusOfTheWeek`.',
   'Höchstens 9 Bausteine. `reason` nur, wenn es etwas Konkretes zu sagen gibt.',
   'Zweck (`use`):',
-  '- goalStatus (choice, wenn es `goalOfTheWeek` gibt): `suggestion` = ["reached"|"partly"|"missed"], wenn die Daten es belegen. Optionen weglassen.',
   '- outputs (checks, wenn etwas geschafft wurde): drei bis sechs Ergebnisse der Woche, thematisch gebündelt, je Option ein Satz. `suggestion` = alle IDs.',
   '- results (compare, wenn es `steps` gibt): was aus den Schritten und Flammen wurde.',
+  '- different (immer; text, choice oder checks): Was ist jetzt anders? Gemessen am Fokus, nicht an der Zahl erledigter Schritte. Biete Belege aus den Daten als Auswahl an.',
+  '- decision (choice, immer): Weiter, ändern oder lassen? Gemeint ist, wie es mit dem Fokus und seiner Richtung weitergeht. Optionen weglassen, die setzt der Server; `suggestion` leer.',
+  '- area (immer; text, choice oder checks): Welcher Lebensbereich kommt zu kurz? Biete Bereiche an, die in den Daten der Woche fehlen oder nur am Rand vorkommen, ohne Vorwurf.',
+  '- later (checks, wenn es `later` gibt): Abgleich mit „Bewusst später“ aus der Feuer-Notiz. Optionen weglassen, die setzt der Server; abgehakt heißt „jetzt dran“. `suggestion` nur, wo die Daten zeigen, dass etwas fällig oder dringlich geworden ist.',
   '- deferred (sort, wenn es `deferred` gibt): Fächer keep, done, rest (ohne Datum liegen lassen), drop. Mit Vorschlag und kurzem `hint`.',
-  '- good, blocked, adjust (text, choice oder checks, je einmal): was gut lief, was gebremst hat, was sich nächste Woche ändert. Frage konkret nach dieser Woche. Bei Liegengebliebenem nicht nach Disziplin fragen, sondern welche Bedingung gefehlt hat.',
-  '- note: höchstens eine weitere Frage.',
+  '- note: höchstens eine weitere Frage. Bei Liegengebliebenem nicht nach Disziplin fragen, sondern welche Bedingung gefehlt hat.',
+  'In unruhigen Wochen reichen Beleg und Entscheidung: Dann lieber weniger Bausteine. Nach einer Lücke wird nichts nachgetragen.',
 ];
 
 const RITUAL = {
@@ -156,7 +160,7 @@ export function createRequest(mode, { sheet, recent, notes, now = null }) {
       ? { ...base, lastDays: notes.lastDays ?? [], notesOfTheDay: notes.today ?? '', restNote: notes.rest ?? '', earlier: notes.earlier ?? [] }
       : {
           ...base,
-          goalOfTheWeek: day.goal,
+          focusOfTheWeek: day.goal,
           upcomingEvents: day.upcoming,
           ...(mode === 'plan' ? { tasks: day.tasks.map(task), yesterday: notes.previous } : { top: sheet.top, leftover: day.tasks.map(task), log: sheet.log, notesOfTheDay: notes.today }),
           lastDays: notes.lastDays ?? [],
@@ -178,7 +182,7 @@ export function weekRequest(kind, { sheet, material, recent, today, now }) {
     prompt: 'Erstelle aus den Daten auf stdin den Bogen im verlangten Format.',
     input: JSON.stringify({
       monday: week.monday, sunday: week.sunday, today, now, weekOfTwelve: week.storm?.number ?? null, events: day.events, sources: day.sources,
-      ...(isPlan ? { days: week.days, goals: week.goals, tasks: day.tasks.map(task), eventsAfterwards: day.upcoming } : { goalOfTheWeek: day.goal, steps: sheet.top, deferred: day.tasks.map(task) }),
+      ...(isPlan ? { days: week.days, goals: week.goals, tasks: day.tasks.map(task), eventsAfterwards: day.upcoming } : { focusOfTheWeek: day.goal, steps: sheet.top, later: week.later ?? [], deferred: day.tasks.map(task) }),
       ...material,
       history: historyOf(recent),
     }),
@@ -226,7 +230,7 @@ export function evaluateRequest(sheet, { recent, answers }) {
     ].join('\n'),
     prompt: 'Werte die Antworten auf stdin im verlangten Format aus.',
     input: JSON.stringify({
-      kind: sheet.kind, date: sheet.date, weekday: weekday(sheet.date), goalOfTheWeek: sheet.day.goal, events: sheet.day.events,
+      kind: sheet.kind, date: sheet.date, weekday: weekday(sheet.date), focusOfTheWeek: sheet.day.goal, events: sheet.day.events,
       tasks: sheet.day.tasks.map(task), top, log: sheet.log, situation: sheet.situation, answers, sources: sheet.day.sources,
       ...(asked ? { followUp: { question: sheet.evaluation.question.text, answer: sheet.evaluation.question.answer } } : {}),
       history: historyOf(recent),

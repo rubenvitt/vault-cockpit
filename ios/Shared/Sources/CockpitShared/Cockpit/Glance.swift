@@ -1,6 +1,6 @@
 import Foundation
 
-/// Was das Widget zeigt: Wochenziel, die erste Aufgabe und der nächste Termin. Ohne Zahlen und Wertung.
+/// Was das Widget zeigt: Fokus der Woche, die erste Aufgabe und der nächste Termin. Ohne Zahlen und Wertung.
 public struct Glance: Equatable, Sendable {
     public let date: Date
     public let isFree: Bool

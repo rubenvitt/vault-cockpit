@@ -141,7 +141,7 @@ struct SheetScreen: View {
         ForEach(sheet.blocks) { block in
             SheetBlockView(block: block, sheet: sheet, store: store, dictation: session.dictation)
         }
-        // Ohne Wochenziel gibt es keine Feuer-Notiz; der Server nähme den Bogen nicht an.
+        // Ohne Fokus gibt es keine Feuer-Notiz; der Server nähme den Bogen nicht an.
         let missesGoal = kind == .weekPlan && !sheet.blocks.contains { $0.use == "goal" && store.answer($0, in: sheet).confirmed }
         VStack(alignment: .leading, spacing: 12) {
             if missesGoal { Text("Es fehlt noch, worum es diese Woche geht.").font(.subheadline) }
