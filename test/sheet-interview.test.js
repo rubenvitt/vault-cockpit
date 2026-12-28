@@ -22,7 +22,7 @@ test('interview: the guide sets the order, not the count', () => {
   assert.deepEqual(input.after.map((b) => b.use), ['course', 'next']);
   assert.deepEqual(input.later, []);
   assert.equal(input.canAsk, true);
-  assert.deepEqual(req.schema.required, ['bridge', 'blocks', 'more', 'join']);
+  assert.deepEqual(req.schema.required, ['bridge', 'blocks', 'more', 'join', 'groups']);
 });
 
 test('interview: an open answer gets its own section of follow-ups before the next one', () => {
@@ -86,4 +86,22 @@ test('free text: every question takes own words, without changing what the answe
   assert.equal(fullAnswer(blocks[1], { options: ['a'] }, remarks.k), 'Abende – Dazu: und die Morgen');
   assert.equal(fullAnswer(blocks[0], undefined, remarks.s), 'Dazu: eher müde, aber zufrieden');
   assert.deepEqual(remarkLines({ blocks, remarks }), ['- Energie? eher müde, aber zufrieden', '- Was nimmst du mit? und die Morgen']);
+});
+
+test('interview: Claude splits what depends on an earlier answer; the later part is adapted again', () => {
+  const sheet = storm();
+  applyRefinement(sheet, 1, { bridge: '', blocks: [], more: [], join: true, groups: [['d'], ['l', 'c', 'zz', 'd'], []] });
+  assert.deepEqual(uses(sheet), [['led'], ['different'], ['learned', 'course', 'next']], 'Unbekanntes und Doppeltes fällt weg, Vergessenes kommt zum letzten');
+  assert.deepEqual(sheet.interview.refined, [1], 'der abgetrennte Abschnitt wird nach der Antwort noch einmal angepasst');
+  assert.deepEqual(sheet.blocks.map((b) => b.id), ['r', 'd', 'l', 'c', 'x']);
+
+  const plain = storm();
+  applyRefinement(plain, 1, { bridge: '', blocks: [], more: [], join: false, groups: [] });
+  assert.deepEqual(uses(plain), [['led'], ['different', 'learned'], ['course', 'next']], 'ohne Aufteilung ein Abschnitt');
+});
+
+test('interview: storm planning asks for the direction before what shows it', () => {
+  const blocks = [text('d', 'direction'), text('e', 'evidence'), text('u', 'updrafts')];
+  const steps = startInterview('stormPlan', blocks).steps;
+  assert.deepEqual(steps, [['d'], ['e', 'u']]);
 });

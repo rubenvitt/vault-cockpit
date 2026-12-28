@@ -1138,7 +1138,10 @@ dann was nicht mehr und was erreichbar ist, dann der Kurs); ein Abschnitt hat me
 es werden, entscheidet Claude unterwegs: Lässt eine Antwort Wichtiges offen, schiebt es vor dem nächsten einen
 Abschnitt mit bis zu zwei Nachfragen ein (`more`, höchstens zweimal je Bogen und nur, wo der Bogen `note` kennt); ist
 der übernächste kurz oder schon halb beantwortet, legt es ihn mit dem nächsten zusammen (`join`, zusammen höchstens
-sechs Bausteine, nur Unbeantwortetes). Kein Zweck des Leitfadens fällt dabei weg. Die App zeigt darum „Abschnitt n“
+sechs Bausteine, nur Unbeantwortetes). Wie viel gleichzeitig dasteht, entscheidet Claude ebenfalls (`groups`):
+Kann eine Antwort die nächste Frage verändern, kommen beide in getrennte Abschnitte, und der spätere wird nach der
+Antwort noch einmal angepasst; Unabhängiges steht zusammen. Die Sturmplanung fragt deshalb von Anfang an erst die
+Richtung, dann, woran man sie erkennt. Kein Zweck des Leitfadens fällt dabei weg. Die App zeigt darum „Abschnitt n“
 ohne Gesamtzahl. Claude bereitet beim Erstellen wie bisher alle Bausteine vor. **Weiter** sichert die Antworten des Abschnitts auf dem Server
 (`POST /aktion/blatt/abschnitt` mit `id`, `fassung`, `abschnitt`, `antworten`), danach überarbeitet Claude im
 Hintergrund den nächsten mit dem ursprünglichen Auftrag und den Antworten bis hierher: Fragen mit Rubens Worten,

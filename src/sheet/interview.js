@@ -7,7 +7,10 @@ import { cleanBlock, fullAnswer, line, sheetSchema, USES } from './blocks.js';
  * Hintergrund den nächsten mit diesen Antworten und entscheidet dabei, wie viele Abschnitte es
  * noch braucht: Lässt eine Antwort Wichtiges offen, kommt vorher ein Abschnitt mit Nachfragen
  * (`more`, höchstens zwei solche je Bogen); ist der übernächste kurz oder schon halb beantwortet,
- * fallen beide zusammen (`join`). Kein Zweck des Leitfadens fällt dabei weg.
+ * fallen beide zusammen (`join`). Wie viel gleichzeitig dasteht, entscheidet Claude auch
+ * (`groups`): Kann eine Antwort die nächste Frage verändern, kommen sie in getrennte Abschnitte,
+ * und der spätere wird nach der Antwort noch einmal angepasst (Ruben, 2026-12-28). Kein Zweck
+ * des Leitfadens fällt dabei weg.
  * Kommt die Überarbeitung nicht oder zu spät, bleibt der vorbereitete Abschnitt.
  * Die Zwecke bleiben dieselben; was beim Absenden eingetragen wird (apply.js), ändert sich nicht.
  * Eine App ohne Interview zeigt einfach alle Bausteine auf einer Seite.
@@ -18,7 +21,8 @@ export const STEPS = {
   stormReview: [['results', 'led', 'updrafts'], ['different', 'learned'], ['course', 'next', 'note']],
   ashes: [['energy', 'moment'], ['learned', 'keep', 'letGo'], ['recovery', 'avoid', 'outlook']],
   eraReview: [['real'], ['notMore', 'reachable'], ['course', 'note']],
-  stormPlan: [['start', 'direction', 'evidence'], ['updrafts', 'travel'], ['also', 'later', 'firstMove', 'note']],
+  // Woran man den Sturm erkennt, hängt an der Richtung: erst die Richtung allein.
+  stormPlan: [['start', 'direction'], ['evidence', 'updrafts', 'travel'], ['also', 'later', 'firstMove', 'note']],
   flightPlan: [['course'], ['q1', 'q2', 'q3', 'q4'], ['dates', 'outside', 'note']],
 };
 export const INTERVIEW_KINDS = Object.keys(STEPS);
@@ -46,6 +50,24 @@ export const MAX_ADDED = 2;
 export const MAX_MORE = 2;
 /** Mehr Bausteine fasst ein zusammengelegter Abschnitt nicht. */
 export const MAX_JOINED = 6;
+/** In so viele Abschnitte teilt Claude die gelieferten Bausteine höchstens. */
+export const MAX_GROUPS = 4;
+
+/**
+ * Claudes Aufteilung (`groups`, Listen von IDs) über `fresh`: Jeder Baustein steht genau einmal,
+ * nicht Eingeteiltes kommt zum letzten Abschnitt; ohne brauchbare Aufteilung ein Abschnitt.
+ */
+export function groupsOf(raw, fresh) {
+  const known = new Set(fresh.map((b) => b.id));
+  const seen = new Set();
+  const groups = (Array.isArray(raw) ? raw : []).slice(0, MAX_GROUPS)
+    .map((g) => (Array.isArray(g) ? g : []).map(String).filter((id) => known.has(id) && !seen.has(id) && seen.add(id)))
+    .filter((g) => g.length);
+  const rest = fresh.map((b) => b.id).filter((id) => !seen.has(id));
+  if (!groups.length) return [fresh.map((b) => b.id)];
+  if (rest.length) groups[groups.length - 1].push(...rest);
+  return groups;
+}
 
 /**
  * Was Claude für Abschnitt `n` liefert, gegen die vorbereiteten Bausteine prüfen: Jeder Zweck
@@ -88,6 +110,7 @@ const REFINE = [
   '- Du entscheidest, wie viele Abschnitte es noch braucht. Der Leitfaden bleibt: Jeder Zweck aus `next`, `after` und `later` kommt dran, in dieser Reihenfolge.',
   '- `more`: Lässt eine Antwort etwas offen, das für den Rest des Bogens wirklich zählt, stell bis zu zwei Nachfragen mit `use` note; sie kommen als eigener Abschnitt vor `next`. Frag nach, statt zu raten, aber nicht aus Gewohnheit: Meist bleibt `more` leer. Leer auch, wenn `canAsk` false ist.',
   '- `join`: true, wenn `after` so kurz ist oder durch seine Antworten schon so weit geklärt, dass es mit `next` in einen Abschnitt passt (zusammen höchstens sechs Bausteine). Dann liefere auch für jeden Baustein aus `after` einen mit demselben `id` und `use`. Sonst false.',
+  '- `groups`: Entscheide, wie viel gleichzeitig dasteht. Teile die Bausteine, die du lieferst (aus `next`, mit `join` auch aus `after`), als Listen ihrer `id` in Abschnitte, in der Reihenfolge des Leitfadens. Kann die Antwort auf eine Frage eine spätere verändern (etwa die Richtung, bevor es darum geht, woran man sie erkennt), trenne sie: Der spätere Abschnitt wird nach der Antwort noch einmal angepasst. Fragen, die nichts voneinander wissen müssen, stehen zusammen. Höchstens vier Abschnitte; meist reicht einer.',
   '- `later` nennt die Zwecke der Abschnitte danach; nimm ihnen nichts vorweg.',
   '- Jede Frage hat in der App ein Feld für eigene Worte (`remark` in `answered` als „Dazu: …“). Was Ruben dort schreibt, wiegt so viel wie seine Wahl.',
   '- `bridge`: ein Satz, wie dieser Abschnitt an seine Antworten anknüpft, etwa „Du nennst zweimal die Abende, darum geht es jetzt.“ Kein Lob, nicht nacherzählen. Leer, wenn nichts zu sagen ist.',
@@ -116,8 +139,8 @@ export function refineRequest(sheet, n) {
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: ['bridge', 'blocks', 'more', 'join'],
-      properties: { bridge: { type: 'string' }, blocks: base.properties.blocks, more: base.properties.blocks, join: { type: 'boolean' } },
+      required: ['bridge', 'blocks', 'more', 'join', 'groups'],
+      properties: { bridge: { type: 'string' }, blocks: base.properties.blocks, more: base.properties.blocks, join: { type: 'boolean' }, groups: { type: 'array', items: { type: 'array', items: { type: 'string' } } } },
     },
   };
 }
@@ -143,11 +166,14 @@ export function applyRefinement(sheet, n, raw) {
   const more = canAsk && Array.isArray(raw?.more)
     ? cleanStep({ blocks: raw.more.filter((b) => b?.use === 'note').slice(0, MAX_MORE) }, sheet.kind, sheet.prep.ctx, [], [...sheet.blocks.map((b) => b.id), ...fresh.map((b) => b.id)], MAX_MORE)
     : [];
+  const groups = groupsOf(raw?.groups, fresh);
+  const ordered = groups.flat().map((id) => fresh.find((b) => b.id === id));
   const at = sheet.blocks.findIndex((b) => group.includes(b.id));
   const rest = sheet.blocks.filter((b) => !group.includes(b.id));
   const before = sheet.blocks.slice(0, Math.max(at, 0)).filter((b) => !group.includes(b.id)).length;
-  sheet.blocks = [...rest.slice(0, before), ...more, ...fresh, ...rest.slice(before)];
-  iv.steps.splice(n, join ? 2 : 1, ...(more.length ? [more.map((b) => b.id)] : []), fresh.map((b) => b.id));
+  sheet.blocks = [...rest.slice(0, before), ...more, ...ordered, ...rest.slice(before)];
+  // Nur der erste neue Abschnitt gilt als angepasst; die abgetrennten passt Claude nach der Antwort an.
+  iv.steps.splice(n, join ? 2 : 1, ...(more.length ? [more.map((b) => b.id)] : []), ...groups);
   const bridge = bridgeOf(raw);
   if (bridge) iv.bridges[n] = bridge;
   iv.refined.push(n);
