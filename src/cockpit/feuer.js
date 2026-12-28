@@ -44,6 +44,22 @@ export function sectionBody(content, name) {
 }
 
 /**
+ * Punkte eines Abschnitts wie „Außerdem“: eine Zeile je Punkt, ohne Aufzählungszeichen und Kästchen.
+ * Eingerückte Zeilen zählen zum Punkt davor; leer oder fehlend: [].
+ */
+export function sectionItems(body) {
+  const items = [];
+  for (const raw of String(body ?? '').split(/\r?\n/)) {
+    if (!raw.trim()) continue;
+    const text = raw.trim().replace(/^(?:[-*+•]|\d+[.)])\s+/, '').replace(/^\[[ xX]\]\s+/, '').trim();
+    if (!text) continue;
+    if (/^\s/.test(raw) && items.length) items[items.length - 1] += ` ${text}`;
+    else items.push(text);
+  }
+  return items;
+}
+
+/**
  * Die Feuer-Notiz der Woche: die, deren `zeitraum` am Montag beginnt. Für die
  * laufende Woche zählt ersatzweise die Notiz mit `status: aktiv`.
  */

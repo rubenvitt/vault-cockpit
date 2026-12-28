@@ -35,6 +35,8 @@ final class SheetStoreTests: XCTestCase {
         let compare = try XCTUnwrap(day.review?.blocks.first { $0.kind == .compare })
         XCTAssertEqual(compare.suggestion?.items?.values.first, "reached")
         XCTAssertNotNil(day.review?.evaluation?.question)
+        XCTAssertEqual(day.also, ["Steuer abgeben"])
+        XCTAssertEqual(day.later, [])
         // Der Entwurf speichert den Bogen selbst: einmal hin und zurück ändert nichts.
         XCTAssertEqual(try JSONDecoder().decode(DaySheet.self, from: JSONEncoder().encode(plan)), plan)
     }
@@ -131,6 +133,16 @@ final class SheetStoreTests: XCTestCase {
     func testUnknownBlockBecomesText() throws {
         let json = Data(#"{"id":"x","kind":"hologramm","use":"note","question":"?","suggestion":{"a":1}}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(SheetBlock.self, from: json).kind, .text)
+    }
+
+    func testChecksForListsTakeFurtherItems() throws {
+        func block(_ kind: String, _ use: String) throws -> SheetBlock {
+            try JSONDecoder().decode(SheetBlock.self, from: Data(#"{"id":"x","kind":"\#(kind)","use":"\#(use)","question":"?","options":[{"id":"a","text":"A"}]}"#.utf8))
+        }
+        XCTAssertTrue(try block("checks", "also").takesItems)
+        XCTAssertTrue(try block("checks", "travel").takesItems)
+        XCTAssertFalse(try block("checks", "note").takesItems)
+        XCTAssertFalse(try block("text", "later").takesItems)
     }
 
     @MainActor

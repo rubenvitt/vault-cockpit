@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ActionError } from '../cockpit/actions.js';
 import { esc, head, appHeader, icon } from '../web/layout.js';
 import { hidden, flashToast } from '../web/render.js';
-import { fullAnswer, hasRemark } from './blocks.js';
+import { fullAnswer, hasRemark, takesItems } from './blocks.js';
 
 /**
  * Reiter „Heute“ im Web, gebaut wie der Reiter der App (ios/Cockpit/Native/Blatt/TodayScreen.swift
@@ -235,12 +235,15 @@ function dayPager(day) {
   return `<nav class="pager" aria-label="Tage">${arrow(prev, 'Vorheriger Tag', '‹')}${day.date === day.today ? '<span class="pager-now">Heute</span>' : `<a href="${PAGE}" class="pager-now">Heute</a>`}${arrow(next, 'Nächster Tag', '›')}</nav>`;
 }
 
+/** „Außerdem“ oder „Bewusst später“ unter dem Fokus, nur wenn die Feuer-Notiz dort etwas hat. */
+const focusList = (label, items) => (items?.length ? `<div class="blatt-focus-list"><span class="meta">${esc(label)}</span><ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>` : '');
+
 /** `now`: Ab `reviewHour` ist am heutigen Tag der Abschluss dran statt der Planung. */
 export function renderToday(day, ctx, { canToggle = false, now = new Date() } = {}) {
   const missing = Object.entries(day.sources ?? {}).filter(([, s]) => s && s.ok === false).map(([k]) => ({ zunder: 'Zunder', calendar: 'Kalender', vault: 'Vault' })[k] ?? k);
   const top = [
     missing.length ? `<p class="signal">Gerade nicht erreichbar: ${esc(missing.join(', '))}.</p>` : '',
-    day.goal && !day.free ? `<div class="blatt-focus"><span class="meta">Diese Woche</span><p class="blatt-big">${esc(day.goal)}</p></div>` : '',
+    day.goal && !day.free ? `<div class="blatt-focus"><span class="meta">Diese Woche</span><p class="blatt-big">${esc(day.goal)}</p>${focusList('Außerdem', day.also)}${focusList('Bewusst später', day.later)}</div>` : '',
     day.free ? `<p class="blatt-big">${day.date === day.today ? 'Heute ist frei.' : 'Dieser Tag ist frei.'}</p>` : '',
   ].join('');
   return shell(ctx, {
@@ -278,9 +281,12 @@ function preset(b, sheet) {
 }
 
 /** Freitext zu jeder Frage, wie in der App (`remark`, siehe cleanRemarks in blocks.js). */
-const remarkField = (b, sheet) => (hasRemark(b)
-  ? `<label class="bogen-own"><span class="sr-only">Eigene Worte zu: ${esc(b.question)}</span><textarea name="${esc(name(b, 'remark'))}" rows="1" maxlength="2000" placeholder="Eigene Worte (optional)">${esc(sheet.remarks?.[b.id] ?? '')}</textarea></label>`
-  : '');
+/** Bei Listen (Außerdem, Bewusst später, Reisewochen) ist es das Feld für weitere Punkte. */
+const remarkField = (b, sheet) => {
+  if (!hasRemark(b)) return '';
+  const [label, hint, rows] = takesItems(b) ? ['Weitere Punkte zu', 'Weitere Punkte, je Zeile einer (optional)', 2] : ['Eigene Worte zu', 'Eigene Worte (optional)', 1];
+  return `<label class="bogen-own"><span class="sr-only">${label}: ${esc(b.question)}</span><textarea name="${esc(name(b, 'remark'))}" rows="${rows}" maxlength="2000" placeholder="${hint}">${esc(sheet.remarks?.[b.id] ?? '')}</textarea></label>`;
+};
 
 function blockField(b, sheet) {
   const html = choiceField(b, sheet);

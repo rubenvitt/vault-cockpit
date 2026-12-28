@@ -2,6 +2,7 @@ import { localTime, zonedParts } from '../cockpit/week.js';
 import { DEFAULT_HIDDEN_EVENTS, areaOrderRows } from '../cockpit/settings.js';
 import { DEFAULT_SYNC_EXCLUDE } from '../sync/exclude.js';
 import { calendarChoice } from '../sheet/lichtung.js';
+import { sectionItems } from '../cockpit/feuer.js';
 import { esc, head, appHeader, weekSwitch, icon } from './layout.js';
 import { backupSection, backupHint } from './backup-render.js';
 import { sessionSection, revokeForm } from './session-render.js';
@@ -281,6 +282,13 @@ export function obsidianLink(path, vaultName) {
   return `obsidian://open?vault=${encodeURIComponent(vaultName)}&file=${encodeURIComponent(file)}`;
 }
 
+/** „Außerdem“ und „Bewusst später“ aus der Feuer-Notiz, nur wenn dort etwas steht; bearbeitet wird in Obsidian. */
+function feuerList(label, body) {
+  const items = sectionItems(body);
+  if (!items.length) return '';
+  return `<div class="feuer-list"><span class="label">${esc(label)}</span><ul>${items.map((i) => `<li>${inline(i)}</li>`).join('')}</ul></div>`;
+}
+
 function feuerSection(model, tz, vaultName, ctx) {
   const f = model.feuer;
   let goal;
@@ -297,6 +305,7 @@ function feuerSection(model, tz, vaultName, ctx) {
       </div>
       ${f.data.firstMove || editable ? `<div class="editable"><p class="first-move"><span class="label">Erster Zug</span> ${f.data.firstMove ? inline(f.data.firstMove) : '<span class="empty">noch keiner</span>'}</p>
         ${editable ? feuerEdit(ctx, f.data.path, 'zug', 'Erster Zug', f.data.firstMove) : ''}</div>` : ''}
+      ${feuerList('Außerdem', f.data.also)}${feuerList('Bewusst später', f.data.later)}
       <p class="meta feuer-meta">${meta}</p>`;
   }
 

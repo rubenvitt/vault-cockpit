@@ -16,7 +16,7 @@ import { fillTracker, trackerValues, weekReviewText, weekTargets } from '../src/
 import { evaluateRequest } from '../src/sheet/prompts.js';
 import { written } from '../src/sheet/apply.js';
 import { yearBalance } from '../src/sheet/ritual.js';
-import { findFeuer, findFeuersturm } from '../src/cockpit/feuer.js';
+import { findFeuer, findFeuersturm, sectionItems } from '../src/cockpit/feuer.js';
 import { createEditor } from '../src/vault/edit.js';
 import { buildIndex, openIndex } from '../src/vault/index.js';
 import { compilePolicy } from '../src/vault/policy.js';
@@ -719,6 +719,33 @@ test('week plan: Außerdem und Bewusst später landen als eigene Abschnitte in d
   assert.deepEqual([feuer.goal, feuer.also, feuer.later], ['Das Regal steht.', '- Steuer ‹b›abgeben‹/b›', '- Keller ausräumen\n- ## Chor-Noten sortieren']);
 });
 
+test('week plan: Freitext bei checks für Außerdem sind weitere Punkte, auch ohne Haken; Tag zeigt die Listen', async () => {
+  const plan = { situation: '', blocks: [
+    ...WEEK_PLAN.blocks,
+    { id: 'a', kind: 'checks', use: 'also', question: 'Was steht außerdem an?', reason: '', options: [{ id: 'a1', text: 'Steuer abgeben' }], suggestion: [] },
+    { id: 'l', kind: 'checks', use: 'later', question: 'Was bleibt liegen?', reason: '', options: [{ id: 'l1', text: 'Keller' }], suggestion: [] },
+  ] };
+  const s = setup({ notes: WEEK, now: MONDAY, claude: [plan, EVALUATION] });
+  const sheet = await s.sheets.create({ date: DAY, kind: 'weekPlan' });
+  await send(s, sheet, {
+    g: WEEK_ANSWERS.g,
+    a: { confirmed: true, value: { options: ['a1'], remark: '- Reifen **wechseln**\n\n2. ## Arzt anrufen' } },
+    // Nur eigene Punkte, kein Kandidat angehakt: der Vorschlag bleibt unbestätigt.
+    l: { confirmed: false, value: { options: [], remark: 'Chor' } },
+  });
+  await s.sheets.idle();
+  const note = s.note(FEUER);
+  assert.match(note, /## Außerdem\n\n- Steuer abgeben\n- Reifen \*\*wechseln\*\*\n- ## Arzt anrufen\n\n## Bewusst später\n\n- Chor\n\n## Tägliche Schritte\n/);
+  assert.doesNotMatch(note, /## Notizen[\s\S]*Reifen/);
+  const day = await s.sheets.today(DAY, '2');
+  assert.deepEqual([day.also, day.later], [['Steuer abgeben', 'Reifen wechseln', '## Arzt anrufen'], ['Chor']]);
+});
+
+test('sectionItems: Punkte ohne Aufzählungszeichen und Kästchen, eingerückte Zeilen hängen am Punkt davor', () => {
+  assert.deepEqual(sectionItems('- a\n* [x] b\n  weiter\n\n1. c\nd'), ['a', 'b weiter', 'c', 'd']);
+  assert.deepEqual(sectionItems(null), []);
+});
+
 test('findFeuer: alte Feuer-Notizen ohne Außerdem und Bewusst später gehen weiter', async () => {
   const feuer = '---\ntype: 1-wochen-feuer\nwoche: W1\nzeitraum: "09.02.2026 – 15.02.2026"\nstatus: aktiv\n---\n\n## Feuer-Ziel\n\nDas Regal steht.\n\n## Erster Zug\n\nHolz.\n\n## Tägliche Schritte\n';
   const s = setup({ notes: { ...WEEK, [FEUER]: feuer }, now: MONDAY });
@@ -1385,7 +1412,7 @@ test('storm plan: own sentence first, the note in the format the week reads, the
     d: said('Bis Ende März will ich als Berater einen Vortrag halten, weil er mich sichtbar macht.'),
     s: { confirmed: true, value: { option: '2027-01-04' } },
     [byUse.updrafts.id]: said('- Vortrag gliedern\n* Probe mit Alisa\n3. Einreichen'),
-    t: { confirmed: true, value: { options: ['t1'] } },
+    t: { confirmed: true, value: { options: ['t1'], remark: '- ## 2.–5.2.: Dienst' } },
     [byUse.later.id]: said('Lifeline Hub'),
     f: { confirmed: true, value: { option: 'm1' } },
   }, 'send-0002');
@@ -1396,7 +1423,7 @@ test('storm plan: own sentence first, the note in the format the week reads, the
   const path = '20-phoenix/feuerstürme/Feuersturm 2027-Q1.md';
   const note = s.note(path);
   assert.match(note, /^---\ntype: feuersturm\nstatus: aktiv\nzeitraum: "04\.01\.2027 – 28\.03\.2027"\nstart: 2027-01-04\nende: 2027-03-28\nflug: "\[\[Flug 2027\]\]"\nära: "\[\[Ära 1\]\]"\ntags:\n  - phönix-progression\n  - feuersturm\n---\n/);
-  assert.match(note, /## Richtung\n\nBis Ende März will ich als Berater einen Vortrag halten, weil er mich sichtbar macht\.\n\n## Woran man es sieht\n\n## Aufwinde\n\n- Vortrag gliedern\n- Probe mit Alisa\n- Einreichen\n\n## Reisewochen\n\n- 11\.–17\.1\.: Bruchsal\n\n## Außerdem\n\n## Bewusst später\n\n- Lifeline Hub\n\n## Erster Zug\n\nMichael fragen\n/);
+  assert.match(note, /## Richtung\n\nBis Ende März will ich als Berater einen Vortrag halten, weil er mich sichtbar macht\.\n\n## Woran man es sieht\n\n## Aufwinde\n\n- Vortrag gliedern\n- Probe mit Alisa\n- Einreichen\n\n## Reisewochen\n\n- 11\.–17\.1\.: Bruchsal\n- \\## 2\.–5\.2\.: Dienst\n\n## Außerdem\n\n## Bewusst später\n\n- Lifeline Hub\n\n## Erster Zug\n\nMichael fragen\n/);
   assert.match(s.note(FLIGHT_2027), /\| 2027-Q1 \| Beratung sichtbar \| 🔥 geplant → \[\[Feuersturm 2027-Q1\]\] \|/);
   const storm = findFeuersturm(s.index, '2027-01-04');
   assert.deepEqual([storm.title, storm.number, storm.feuerFolder, storm.reviewFolder], ['Feuersturm 2027-Q1', 1, '20-phoenix/feuer', '20-phoenix/reviews']);

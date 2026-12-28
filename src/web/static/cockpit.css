@@ -563,6 +563,10 @@ a:active, a.pressed { opacity: .55; transition-duration: 0s; }
 .goal { font-size: var(--t-lg); line-height: 1.4; letter-spacing: -.01em; margin: 0 0 var(--s-3); font-weight: 500; text-wrap: pretty; }
 .goal strong { font-weight: 700; }
 .first-move { margin: var(--s-3) 0 var(--s-1); }
+.feuer-list { margin: var(--s-3) 0 var(--s-1); }
+.feuer-list .label { font-size: var(--t-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.feuer-list ul { margin: var(--s-1) 0 0; padding-left: 1.1em; list-style: disc; }
+.feuer-list li { margin: 2px 0; line-height: 1.4; }
 .first-move .label { display: inline-block; font-size: var(--t-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--accent);
   background: var(--surface); border: 1px solid var(--accent-line); border-radius: var(--r-full); padding: 1px 8px; margin-right: 6px; vertical-align: 1px; }
 .feuer .meta a { color: var(--text-2); }
@@ -1860,6 +1864,9 @@ a.ingest-item-open:hover, a.ingest-item-open:focus-visible { color: var(--accent
 .blatt-big { margin: 0; font-size: var(--t-lg); font-weight: 600; line-height: 1.35; text-wrap: pretty; }
 .blatt-focus { display: grid; gap: 2px; }
 .blatt-focus .meta { font-weight: 500; }
+.blatt-focus-list { margin-top: var(--s-2); }
+.blatt-focus-list ul { margin: 2px 0 0; padding-left: 1.1em; list-style: disc; }
+.blatt-focus-list li { margin: 2px 0; line-height: 1.4; }
 .signal, .meta.signal { color: var(--signal); }
 .blatt-card { display: grid; gap: var(--s-3); padding: var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--r-md); }
 .blatt-card.is-open { border-color: var(--text); }

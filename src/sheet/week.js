@@ -1,6 +1,6 @@
 import { addDays, describeWeek, localDate, weekId, weekOf } from '../cockpit/week.js';
 import { baseName, cell, dayLabel, findFeuer, findFeuersturm } from '../cockpit/feuer.js';
-import { answerText, DECISIONS, line, plain, remarkLines, RESULTS } from './blocks.js';
+import { answerText, DECISIONS, extraItems, line, LIST_USES, plain, remarkLines, RESULTS, takesItems } from './blocks.js';
 import { dayStart, sectionText, slim } from './collect.js';
 
 /**
@@ -143,7 +143,7 @@ const textOf = (sheet, use) => {
   const [a] = answered(sheet, use);
   return a ? answerText(a.block, a.value, plain) : '';
 };
-const notesOf = (sheet) => [...answered(sheet, 'note').map(({ block, value }) => `- ${plain(block.question)} ${answerText(block, value, plain).replace(/\s*\n\s*/g, ' ')}`), ...remarkLines(sheet)].join('\n');
+const notesOf = (sheet) => [...answered(sheet, 'note').map(({ block, value }) => `- ${plain(block.question)} ${answerText(block, value, plain).replace(/\s*\n\s*/g, ' ')}`), ...remarkLines(sheet, LIST_USES)].join('\n');
 
 /** Einträge eines Wochenbogens, in der Reihenfolge, in der sie wirken. */
 export function weekEntries(sheet, add) {
@@ -171,10 +171,13 @@ export function weekEntries(sheet, add) {
  * Zeilen; als Listenpunkt wird keine davon zur Überschrift.
  */
 function listOf(sheet, use) {
-  const [a] = answered(sheet, use);
-  if (!a) return '';
-  const lines = a.value.options ? a.block.options.filter((o) => a.value.options.includes(o.id)).map((o) => plain(o.text)) : a.value.text.split('\n').map((l) => line(l).replace(/^(?:[-*+]|\d+[.)])\s+/, ''));
-  return lines.filter(Boolean).map((l) => `- ${l}`).join('\n');
+  // Weitere Punkte zählen auch, wenn keiner der Kandidaten angehakt ist.
+  const block = sheet.blocks.find((b) => b.use === use && (sheet.answers[b.id] || (takesItems(b) && sheet.remarks?.[b.id])));
+  if (!block) return '';
+  const v = sheet.answers[block.id];
+  const lines = !v ? [] : v.options ? block.options.filter((o) => v.options.includes(o.id)).map((o) => plain(o.text)) : (v.text ?? '').split('\n').map((l) => line(l).replace(/^(?:[-*+]|\d+[.)])\s+/, ''));
+  const extra = takesItems(block) ? extraItems(sheet.remarks?.[block.id]) : [];
+  return [...lines, ...extra].filter(Boolean).map((l) => `- ${l}`).join('\n');
 }
 
 /** Angaben für `planFeuer` aus Antworten und schon angelegten Aufgaben. */

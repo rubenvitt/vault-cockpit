@@ -455,6 +455,15 @@ export function cleanRemarks(raw, blocks) {
   return out;
 }
 
+/**
+ * Zwecke, deren Antwort in der Notiz eine Liste wird. Als checks ist der Freitext dort ein Feld für
+ * weitere Punkte (VCP-168): je Zeile ein Punkt, hinter den angehakten, statt einer Zeile in den Notizen.
+ */
+export const LIST_USES = ['also', 'later', 'travel'];
+export const takesItems = (b) => b.kind === 'checks' && LIST_USES.includes(b.use);
+/** Weitere Punkte aus dem Freitext eines Listen-Bausteins; eigene Aufzählungszeichen fallen weg. */
+export const extraItems = (remark) => String(remark ?? '').split('\n').map((l) => line(l.replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, ''))).filter(Boolean);
+
 /** Antwort samt Freitext, für Claude. */
 export function fullAnswer(b, v, remark) {
   const text = answerText(b, v);

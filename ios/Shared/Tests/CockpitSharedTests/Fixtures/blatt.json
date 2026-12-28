@@ -2,6 +2,10 @@
   "date": "2026-12-22",
   "week": "2026-W52",
   "goal": null,
+  "also": [
+    "Steuer abgeben"
+  ],
+  "later": [],
   "feuer": null,
   "tasks": [],
   "done": [

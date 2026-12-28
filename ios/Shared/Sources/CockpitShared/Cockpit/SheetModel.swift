@@ -7,6 +7,9 @@ public struct SheetDay: Decodable, Equatable, Sendable {
     /// Freier Tag (Aschezeit): keine Aufgaben, keine Wertung.
     public let free: Bool
     public let goal: String?
+    /// „Außerdem“ und „Bewusst später“ aus der Feuer-Notiz, je Punkt eine Zeile; nil bei älteren Servern.
+    public var also: [String]?
+    public var later: [String]?
     public let week: String
     public var tasks: [SheetTask]
     public var done: [SheetTask]
@@ -283,6 +286,10 @@ public struct SheetBlock: Codable, Equatable, Identifiable, Sendable {
     /// Textbausteine sind schon Freitext, eine Auswahl hat ihren eigenen Satz; alle anderen bekommen
     /// ein Feld für eigene Worte (`hasRemark` in src/sheet/blocks.js).
     public var takesRemark: Bool { kind != .text && kind != .choice }
+
+    /// Listen-Bausteine mit Kandidaten: Ihr Freitext sind weitere Punkte, je Zeile einer, die mit in die
+    /// Liste der Notiz kommen (`takesItems` in src/sheet/blocks.js).
+    public var takesItems: Bool { kind == .checks && ["also", "later", "travel"].contains(use) }
 }
 
 /// Antwort eines Bausteins; je Art sind andere Felder gesetzt (`cleanAnswers` in src/sheet/blocks.js).
