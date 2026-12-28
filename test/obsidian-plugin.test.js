@@ -45,7 +45,10 @@ function device(name, files = {}) {
     list: async () => [...mem].map(([path, f]) => ({ path, size: f.data.length, mtime: f.mtime })),
     stat: async (p) => (mem.has(p) ? { size: mem.get(p).data.length, mtime: mem.get(p).mtime } : null),
     read: async (p) => mem.get(p).data,
-    write: async (p, d, mtime) => void mem.set(p, { data: Buffer.from(d), mtime: mtime ?? (clock += 1) }),
+    write: async (p, d, mtime) => {
+      if (dev.refuse?.(p)) throw new Error('Ungültiger Dateiname');
+      mem.set(p, { data: Buffer.from(d), mtime: mtime ?? (clock += 1) });
+    },
     remove: async (p) => {
       trash.push(p);
       mem.delete(p);
@@ -72,8 +75,10 @@ function device(name, files = {}) {
     del: (p) => void mem.delete(p),
     paths: () => [...mem.keys()].sort(),
     state,
+    fs,
     trash,
     raceOnGet: null,
+    refuse: null,
     api: createApi(request),
   };
   return dev;
@@ -183,6 +188,56 @@ test('ein neu aufgebauter Server-Stand führt zu einem vollen Abgleich, nicht zu
   await mac.sync();
   assert.equal(mac.text('Eigen.md'), 'eigen\n');
   assert.ok(mac.state.cursor <= journal.cursor());
+});
+
+test('eine Datei, die sich lokal nicht schreiben lässt, hält den Abgleich nicht an und wird nicht gelöscht', async () => {
+  const mac = device('Mac6');
+  const phone = device('Windows6');
+  await mac.sync();
+  await phone.sync();
+
+  const odd = 'raw/#165 Topic: Tools 20_46.md';
+  mac.edit(odd, 'Transkript\n');
+  mac.edit('Normal.md', 'normal\n');
+  const up = await mac.sync();
+  assert.deepEqual(up.problems, [`${odd}: Name enthält Zeichen, die Windows und Android nicht erlauben (: * ? " < > | \\)`]);
+  assert.equal((await mac.sync()).problems.length, 0, 'der Hinweis kommt nur beim Hochladen');
+
+  // Das andere Gerät kann den Namen nicht schreiben: Rest kommt an, die Datei steht in problems.
+  phone.refuse = (p) => p.includes(':');
+  const s = await phone.sync();
+  assert.equal(phone.text('Normal.md'), 'normal\n');
+  assert.equal(phone.text(odd), null);
+  assert.equal(s.problems.length, 1);
+  assert.match(s.problems[0], /Topic: Tools.*Ungültiger Dateiname/);
+  assert.equal(phone.state.files[odd], undefined, 'nicht als bekannt gemerkt');
+
+  // Nächster Abgleich: versucht es erneut, löscht aber nichts auf dem Server.
+  phone.edit('Vom Rechner.md', 'neu\n');
+  const again = await phone.sync();
+  assert.equal(again.problems.length, 1);
+  assert.equal(onServer(odd), 'Transkript\n');
+  assert.equal(onServer('Vom Rechner.md'), 'neu\n');
+
+  // Geht es wieder (etwa nach einem Update), kommt die Datei nach.
+  phone.refuse = null;
+  const fixed = await phone.sync();
+  assert.deepEqual(fixed.problems, []);
+  assert.equal(phone.text(odd), 'Transkript\n');
+  assert.deepEqual(phone.state.pending, {});
+});
+
+test('eine Datei, die sich lokal nicht lesen lässt, hält das Schicken nicht an', async () => {
+  const mac = device('Mac7', { 'Kaputt.md': 'x\n', 'Gut.md': 'gut\n' });
+  const read = mac.fs.read;
+  mac.fs.read = async (p) => {
+    if (p === 'Kaputt.md') throw new Error('EACCES');
+    return read(p);
+  };
+  const s = await mac.sync();
+  assert.deepEqual(s.problems, ['Kaputt.md: EACCES']);
+  assert.equal(onServer('Gut.md'), 'gut\n');
+  assert.equal(onServer('Kaputt.md'), null);
 });
 
 test('ohne gültigen Token bricht der Abgleich mit klarer Meldung ab', async () => {

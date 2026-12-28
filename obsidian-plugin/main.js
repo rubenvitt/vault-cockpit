@@ -48,6 +48,18 @@ class SyncHttpError extends Error {
   }
 }
 
+/** Lesen, Schreiben oder Löschen einer einzelnen Datei im lokalen Vault ist gescheitert. */
+class FileError extends Error {
+  constructor(path, cause) {
+    super(cause?.message || String(cause));
+    this.path = path;
+    this.cause = cause;
+  }
+}
+
+/** Zeichen, die Windows und Android in Dateinamen nicht erlauben (VCP-137). */
+const UNPORTABLE = /[:*?"<>|\\]/;
+
 /**
  * Protokoll-Client. `request(method, path, params, body)` liefert
  * `{status, headers, body: ArrayBuffer}`; die Kopfzeilen in Kleinbuchstaben.
@@ -109,12 +121,53 @@ function createApi(request) {
  * Sync-Logik. `fs` ist der lokale Vault:
  * `list() → [{path, size, mtime}]`, `stat(path) → {size, mtime} | null`,
  * `read(path) → ArrayBuffer`, `write(path, data, mtime)`, `remove(path)`.
- * `state` (`{cursor, files}`) wird fortgeschrieben und mit `save` gesichert.
+ * `state` (`{cursor, files, pending}`) wird fortgeschrieben und mit `save` gesichert.
+ *
+ * Scheitert eine einzelne Datei lokal (VCP-137, etwa ein Name, den das System
+ * nicht erlaubt), landet sie in `problems` und der Abgleich geht weiter. Eine
+ * Änderung des Servers, die sich nicht anwenden ließ, bleibt in `pending` und
+ * wird bei jedem Abgleich erneut versucht; als bekannt gemerkt wird sie erst,
+ * wenn sie lokal angekommen ist, damit das Schicken sie nicht für lokal
+ * gelöscht hält.
  */
-function createSyncEngine({ fs, api, state, save = async () => {}, log = () => {} }) {
+function createSyncEngine({ fs: vault, api, state, save = async () => {}, log = () => {} }) {
   if (!state.files) state.files = {};
+  if (!state.pending) state.pending = {};
   if (state.cursor === undefined) state.cursor = null;
   let stats;
+
+  // Fehler einer einzelnen Datei als FileError kenntlich machen; Fehler des Servers bleiben, wie sie sind.
+  const fs = { list: () => vault.list() };
+  for (const op of ['stat', 'read', 'write', 'remove']) {
+    fs[op] = async (path, ...args) => {
+      try {
+        return await vault[op](path, ...args);
+      } catch (e) {
+        throw new FileError(path, e);
+      }
+    };
+  }
+
+  /** Führt `fn` für eine Datei aus; scheitert sie lokal, steht das in `problems` und es geht weiter. */
+  async function each(path, fn) {
+    try {
+      await fn();
+      return true;
+    } catch (e) {
+      if (!(e instanceof FileError)) throw e;
+      const problem = `${path}: ${e.message}`;
+      // Holen läuft zweimal je Abgleich: dieselbe Datei nur einmal melden.
+      if (!stats.problems.includes(problem)) stats.problems.push(problem);
+      log(`Sync: ${path} übersprungen: ${e.message}`);
+      return false;
+    }
+  }
+
+  /** Eine Änderung des Servers anwenden; was lokal scheitert, wird beim nächsten Mal erneut versucht. */
+  async function apply(entry) {
+    if (await each(entry.path, () => applyRemote(entry))) delete state.pending[entry.path];
+    else state.pending[entry.path] = entry.hash;
+  }
 
   const remember = (path, hash, st) => {
     state.files[path] = { hash, size: st.size, mtime: st.mtime };
@@ -182,10 +235,12 @@ function createSyncEngine({ fs, api, state, save = async () => {}, log = () => {
       const snap = await api.state();
       guard(snap);
       state.files = {};
-      for (const entry of snap.files) await applyRemote(entry);
+      state.pending = {};
+      for (const entry of snap.files) await apply(entry);
       state.cursor = snap.cursor;
       return;
     }
+    for (const [path, hash] of Object.entries(state.pending)) await apply({ path, hash });
     for (;;) {
       const page = await api.changes(state.cursor);
       guard(page);
@@ -195,7 +250,7 @@ function createSyncEngine({ fs, api, state, save = async () => {}, log = () => {
         state.cursor = null;
         return pull();
       }
-      for (const entry of page.changes) await applyRemote(entry);
+      for (const entry of page.changes) await apply(entry);
       state.cursor = page.cursor;
       if (!page.more) return;
     }
@@ -208,29 +263,30 @@ function createSyncEngine({ fs, api, state, save = async () => {}, log = () => {
       seen.add(f.path);
       const known = state.files[f.path];
       if (known && known.size === f.size && known.mtime === f.mtime) continue;
-      const mine = await local(f.path);
-      if (!mine) continue;
-      if (known && mine.hash === known.hash) {
-        remember(f.path, mine.hash, mine);
-        continue;
-      }
-      await upload(f.path, mine);
+      await each(f.path, async () => {
+        const mine = await local(f.path);
+        if (!mine) return;
+        if (known && mine.hash === known.hash) return remember(f.path, mine.hash, mine);
+        await upload(f.path, mine);
+      });
     }
     for (const path of Object.keys(state.files)) {
       if (seen.has(path) || isHidden(path)) continue;
-      if (await fs.stat(path)) continue;
-      const res = await api.del(path, state.files[path].hash);
-      if (res.status !== 200) {
-        stats.problems.push(`${path}: ${res.body.error || `HTTP ${res.status}`}`);
-        continue;
-      }
-      if (res.body.entry?.hash) {
-        // Auf dem Server inzwischen geändert: die Datei kommt zurück.
-        await download(path, null);
-      } else {
-        delete state.files[path];
-        stats.up += 1;
-      }
+      await each(path, async () => {
+        if (await fs.stat(path)) return;
+        const res = await api.del(path, state.files[path].hash);
+        if (res.status !== 200) {
+          stats.problems.push(`${path}: ${res.body.error || `HTTP ${res.status}`}`);
+          return;
+        }
+        if (res.body.entry?.hash) {
+          // Auf dem Server inzwischen geändert: die Datei kommt zurück.
+          await download(path, null);
+        } else {
+          delete state.files[path];
+          stats.up += 1;
+        }
+      });
     }
   }
 
@@ -244,6 +300,10 @@ function createSyncEngine({ fs, api, state, save = async () => {}, log = () => {
     }
     const { entry, resolution } = res.body;
     stats.up += 1;
+    // Geht hoch, kommt aber auf manchen Geräten nicht an: einmal beim Hochladen sagen.
+    if (!state.files[path] && UNPORTABLE.test(path)) {
+      stats.problems.push(`${path}: Name enthält Zeichen, die Windows und Android nicht erlauben (: * ? " < > | \\)`);
+    }
     if (resolution === 'copy') stats.conflicts.push(res.body.copy.path);
     if (entry.hash === mine.hash) remember(path, entry.hash, mine);
     // Zusammengeführt oder Server behält seine Fassung (die eigene liegt als Kopie dort).
@@ -334,7 +394,7 @@ function syncBase(url) {
   return parsed.href.replace(/[?#].*$/, '').replace(/\/+$/, '');
 }
 
-module.exports = { createSyncEngine, createCompare, createApi, sha256, SyncHttpError, isHidden, syncBase };
+module.exports = { createSyncEngine, createCompare, createApi, sha256, SyncHttpError, FileError, isHidden, syncBase };
 
 if (obsidian) {
   const { Plugin, PluginSettingTab, Setting, Notice, Platform, requestUrl, debounce, setIcon } = obsidian;
