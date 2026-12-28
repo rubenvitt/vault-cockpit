@@ -618,3 +618,19 @@ test('Schattenbericht: Dateien, die Obsidian Sync nicht überträgt, sind erwart
   assert.equal(json[0].diffs.find((d) => d.path === 'Inbox/Café.md').expected, null);
   assert.equal(json[0].diffs.find((d) => d.path === 'Ressourcen/export-1.json').expected, 'type');
 });
+
+test('Zustand: eigener Sync zeigt je Gerät Plugin, letzten Abgleich und Stille (VCP-123)', () => {
+  const iso = (ms) => new Date(ms).toISOString();
+  const devices = [
+    { id: 'a', name: 'iPhone', client: 'obsidian-plugin/0.3.0', seenAt: iso(NOW - 60_000), lastSyncAt: iso(NOW - 120_000) },
+    { id: 'b', name: 'iPad', client: 'obsidian-plugin/0.2.0', seenAt: iso(NOW - 10 * 86_400_000), lastSyncAt: iso(NOW - 10 * 86_400_000) },
+  ];
+  const { health } = setup({ sync: { status: () => ({ adapter: 'cockpit', state: 'synced', watching: true, lastSyncAt: iso(NOW - 60_000), devices, shadow: [] }) } });
+  const sync = health.services().find((s) => s.id === 'sync');
+  assert.equal(sync.state, 'ok', 'ein stilles Gerät ist keine Störung');
+  assert.deepEqual(sync.items.map((i) => [i.id, i.name, i.state, i.summary, i.lastOkAt]), [
+    ['sync-device-a', 'Gerät iPhone', 'ok', 'Plugin 0.3.0', devices[0].lastSyncAt],
+    ['sync-device-b', 'Gerät iPad', 'unknown', 'Plugin 0.2.0, seit über einer Woche nicht gesehen', devices[1].lastSyncAt],
+  ]);
+  assert.deepEqual(sync.facts.at(-1), { label: 'Geräte', value: '2' });
+});

@@ -205,6 +205,10 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  *   Schnelleingabe oder Anhängen steht danach wieder im Feld.
  * - `POST /einstellungen/tokens` legt einen API-Token an (Recht `search` für
  *   `/api/search` oder `capture` für `/capture`) und zeigt ihn einmal, `POST /einstellungen/tokens/widerrufen` löscht einen.
+ * - `POST /einstellungen/geraete` legt ein Gerät des eigenen Syncs an (Token
+ *   mit dem Recht `sync`, einmal angezeigt mit Einrichtungslink
+ *   `obsidian://cockpit-sync?…` und QR-Code), `POST /einstellungen/geraete/widerrufen`
+ *   widerruft eines (VCP-123).
  * - `POST /einstellungen/sicherung` liefert die verschlüsselte Sicherung von
  *   `/data` als Datei, `POST /einstellungen/sicherung/wiederherstellen`
  *   (`multipart/form-data`) schreibt eine zurück und startet das Cockpit neu
@@ -253,7 +257,7 @@ for (const [path, file] of offlineFiles(PUBLIC, { html: HTML_HEADERS }).entries)
  * Die Sitzung ist ein signiertes Cookie und nur für diese Routen gültig; die
  * MCP-Schnittstelle prüft weiter ausschließlich Bearer-Tokens.
  */
-export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, traum = null, sheets = null, listCalendars = writableCalendars, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
+export function createWebHttp({ cockpit, settings, actions = null, notes = null, plan = null, reading = null, documents = null, traum = null, sheets = null, listCalendars = writableCalendars, tokens = null, shortcuts = [], captureEnabled = false, calendars = null, graph = null, wholeGraph = null, search = null, evidence = null, health = null, syncReport = null, syncDevices = null, backup = null, restart = () => {}, oidc, sessionSecret, publicUrl, appId = undefined, allowDevScheme = false, trustProxy = false, allowedSubjects = [], logger = console, now = () => Date.now() }) {
   const signer = createCookieSigner(sessionSecret);
   const secure = publicUrl.startsWith('https://');
   const sessions = createSessions({ signer, settings, allowedSubjects, secure, now });
@@ -788,7 +792,34 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
     }
   }
 
-  async function settingsPage(req, res, session, { status = 200, notice = null, error = null, created = null } = {}) {
+  /**
+   * Geräte des eigenen Syncs (VCP-123): die Tokens mit dem Recht „Sync“, dazu,
+   * was das Journal über sie weiß (zuletzt gesehen, letzter Abgleich, Plugin).
+   * Ein Gerät ohne Token gibt es nicht: Widerrufen streicht es.
+   */
+  function syncDeviceList() {
+    if (!tokens) return null;
+    const info = syncDevices?.() ?? { on: false, readOnly: false, devices: [] };
+    const known = new Map((info.devices ?? []).map((d) => [d.id, d]));
+    const devices = tokens
+      .list()
+      .filter((t) => t.scope === 'sync')
+      .map((t) => {
+        const d = known.get(t.id);
+        return { id: t.id, name: t.name, createdAt: t.createdAt, seenAt: d?.seenAt ?? null, lastSyncAt: d?.lastSyncAt ?? null, client: d?.client ?? null };
+      });
+    return { on: Boolean(info.on), readOnly: Boolean(info.readOnly), devices };
+  }
+
+  /** Einrichtungslink fürs Obsidian-Plugin; öffnet Obsidian, das Plugin fragt vor dem Übernehmen. */
+  const deviceLink = ({ token, name }) => {
+    const q = new URLSearchParams({ url: publicUrl, token, name });
+    const vault = settings.get().vaultName;
+    if (vault) q.set('vault', vault);
+    return `obsidian://cockpit-sync?${q.toString().replace(/\+/g, '%20')}`;
+  };
+
+  async function settingsPage(req, res, session, { status = 200, notice = null, error = null, created = null, createdDevice = null } = {}) {
     const [checks, areas, calendarList] = await Promise.all([calendarChecks(), zunderAreas(), flameCalendars()]);
     const html = renderSettings({
       flameCalendars: calendarList,
@@ -800,6 +831,9 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       error,
       tokens: tokens?.list() ?? null,
       created,
+      syncDevices: syncDeviceList(),
+      createdDevice,
+      publicUrl,
       shortcuts,
       captureEnabled: captureOn(),
       tz: settings.get().tz,
@@ -964,6 +998,31 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
     }
     logger.info?.(`API-Token „${created.name}“ angelegt von ${session.sub}`);
     return settingsPage(req, res, session, { created });
+  }
+
+  /** Neues Sync-Gerät: Token mit dem Recht „Sync“, einmal angezeigt mit Einrichtungslink und QR-Code. */
+  async function createDevice(req, res, session) {
+    const form = await readSettingsForm(req, res);
+    if (!form) return;
+    let created;
+    try {
+      created = tokens.create(form.get('name'), 'sync');
+    } catch (err) {
+      if (err instanceof SettingsError) return settingsPage(req, res, session, { status: 400, error: err.message });
+      throw err;
+    }
+    logger.info?.(`Sync-Gerät „${created.name}“ angelegt von ${session.sub}`);
+    return settingsPage(req, res, session, { createdDevice: { name: created.name, token: created.token, link: deviceLink(created) } });
+  }
+
+  /** Widerruft nur Sync-Tokens; das Gerät gleicht ab sofort nicht mehr ab. */
+  async function revokeDevice(req, res, session) {
+    const form = await readSettingsForm(req, res);
+    if (!form) return;
+    const id = form.get('id') ?? '';
+    const t = tokens.list().find((x) => x.id === id && x.scope === 'sync');
+    if (t && tokens.revoke(id)) logger.info?.(`Sync-Gerät „${t.name}“ widerrufen von ${session.sub}`);
+    return redirect(res, '/einstellungen?geraet-widerrufen=1#geraete');
   }
 
   async function revokeToken(req, res, session) {
@@ -1316,7 +1375,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
     return res.end(r.bytes);
   }
 
-  const TOKEN_ROUTES = { '/einstellungen/tokens': createToken, '/einstellungen/tokens/widerrufen': revokeToken };
+  const TOKEN_ROUTES = { '/einstellungen/tokens': createToken, '/einstellungen/tokens/widerrufen': revokeToken, '/einstellungen/geraete': createDevice, '/einstellungen/geraete/widerrufen': revokeDevice };
   const BACKUP_ROUTES = backup ? { '/einstellungen/sicherung': downloadBackup, '/einstellungen/sicherung/wiederherstellen': restoreBackup } : {};
   const ACTION_ROUTES = new Set(Object.keys(ACTIONS));
   const SHORTCUT_ROUTES = new Map(shortcuts.map((s) => [`/kurzbefehle/${s.slug}.shortcut`, s]));
@@ -1373,7 +1432,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
         if (!session) return redirect(res, '/login?next=%2Feinstellungen');
         if (method === 'POST') return saveSettings(req, res, session);
         if (method === 'GET') {
-          const notice = url.searchParams.get('gespeichert') ? 'Gespeichert.' : url.searchParams.get('widerrufen') ? 'Token widerrufen.' : null;
+          const notice = url.searchParams.get('gespeichert') ? 'Gespeichert.' : url.searchParams.get('widerrufen') ? 'Token widerrufen.' : url.searchParams.get('geraet-widerrufen') ? 'Gerät widerrufen. Es kann ab sofort nicht mehr abgleichen.' : null;
           return settingsPage(req, res, session, { notice });
         }
       }

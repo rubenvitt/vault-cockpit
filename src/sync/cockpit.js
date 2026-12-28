@@ -39,6 +39,8 @@ export function createCockpitSyncAdapter({
   readOnly = false,
   // Ausschlussliste aus den Einstellungen (VCP-139).
   exclude = [],
+  // Gilt das Gerät noch (Token mit Recht „Sync“ vorhanden)? Widerrufene zeigt der Zustand nicht (VCP-123).
+  isDevice = () => true,
 }) {
   let journal = givenJournal;
   if (!journal) {
@@ -108,7 +110,7 @@ export function createCockpitSyncAdapter({
     },
 
     status() {
-      const devices = journal.devices();
+      const devices = journal.devices().filter((d) => isDevice(d.id));
       const last = devices.map((d) => [d.pullAt, d.pushAt]).flat().filter(Boolean).sort().at(-1) ?? null;
       return {
         adapter: readOnly ? 'cockpit-shadow' : 'cockpit',
@@ -119,7 +121,7 @@ export function createCockpitSyncAdapter({
         lastError,
         cursor: journal.cursor(),
         devices,
-        shadow: journal.shadow(),
+        shadow: journal.shadow().filter((r) => isDevice(r.device)),
       };
     },
 

@@ -479,7 +479,7 @@ function syncBase(url) {
 module.exports = { createSyncEngine, createCompare, createApi, sha256, SyncHttpError, FileError, isHidden, syncBase, compileExclude };
 
 if (obsidian) {
-  const { Plugin, PluginSettingTab, Setting, Notice, Platform, requestUrl, debounce, setIcon } = obsidian;
+  const { Plugin, PluginSettingTab, Setting, Notice, Modal, Platform, requestUrl, debounce, setIcon } = obsidian;
 
   // Erst vergleichen (neben Obsidian Sync), synchronisieren erst nach dem Umstieg.
   const DEFAULTS = { url: '', token: '', mode: 'compare', intervalMinutes: 5, state: { cursor: null, files: {} }, compare: { hashes: {}, since: {} } };
@@ -520,6 +520,9 @@ if (obsidian) {
       this.addCommand({ id: 'sync-now', name: 'Jetzt abgleichen', callback: () => this.syncNow(true) });
       this.addCommand({ id: 'show-diffs', name: 'Abweichungen anzeigen', callback: () => this.showDiffs() });
       this.addSettingTab(new CockpitSyncSettings(this.app, this));
+      // Einrichtungslink aus dem Cockpit (Einstellungen → Sync-Geräte, VCP-123):
+      // obsidian://cockpit-sync?url=…&token=…&name=… setzt Adresse und Token, erst nach Rückfrage.
+      this.registerObsidianProtocolHandler('cockpit-sync', (params) => this.setupFromLink(params));
       this.show('bereit');
 
       const soon = debounce(() => this.syncNow(), 5000, true);
@@ -618,6 +621,57 @@ if (obsidian) {
       await this.saveData(this.settings);
     }
 
+    /** Neue Cockpit-Adresse; bei einem anderen Server gleicht das Plugin beim nächsten Mal komplett ab. */
+    setServer(raw) {
+      const url = String(raw ?? '').trim();
+      const s = this.settings;
+      if (url.replace(/\/+$/, '') !== s.url.replace(/\/+$/, '')) {
+        s.state = { cursor: null, files: {} };
+        s.compare = { hashes: {}, since: {} };
+      }
+      s.url = url;
+    }
+
+    /**
+     * Einrichtungslink: Adresse und Token übernehmen, aber nur nach Rückfrage,
+     * denn ein fremder Link könnte den Vault sonst an einen anderen Server hängen.
+     * Den Modus lässt er, wie er ist.
+     */
+    setupFromLink(params) {
+      const token = String(params.token ?? '').trim();
+      let url;
+      try {
+        url = syncBase(params.url);
+      } catch (err) {
+        return new Notice(`Cockpit Sync: Einrichtungslink nicht übernommen. ${err.message}`);
+      }
+      if (!token.startsWith('vct_')) return new Notice('Cockpit Sync: Der Einrichtungslink ist unvollständig.');
+      const name = String(params.name ?? '').trim();
+      const modal = new Modal(this.app);
+      modal.titleEl.setText('Cockpit Sync einrichten');
+      modal.contentEl.createEl('p', { text: `Diesen Vault mit ${url} abgleichen${name ? ` als Gerät „${name}“` : ''}?` });
+      if (this.settings.url && this.settings.url.replace(/\/+$/, '') !== url.replace(/\/+$/, '')) {
+        modal.contentEl.createEl('p', { text: `Bisher eingetragen: ${this.settings.url}. Beim nächsten Abgleich vergleicht das Plugin alles neu.` });
+      }
+      modal.contentEl.createEl('p', { text: `Modus bleibt: ${this.settings.mode === 'sync' ? 'Synchronisieren' : 'Nur vergleichen'}.` });
+      new Setting(modal.contentEl)
+        .addButton((b) => b.setButtonText('Abbrechen').onClick(() => modal.close()))
+        .addButton((b) =>
+          b
+            .setButtonText('Übernehmen')
+            .setCta()
+            .onClick(async () => {
+              this.setServer(url);
+              this.settings.token = token;
+              await this.saveSettings();
+              modal.close();
+              new Notice('Cockpit Sync: eingerichtet, gleiche ab …');
+              this.syncNow(true);
+            }),
+        );
+      modal.open();
+    }
+
     request(method, path, params = {}, body) {
       const base = syncBase(this.settings.url);
       return requestUrl({
@@ -707,19 +761,13 @@ if (obsidian) {
         .setDesc('Adresse des Vault-Cockpits, z. B. https://vault.example.org. Nur https, der Vault geht nie unverschlüsselt über die Leitung.')
         .addText((t) =>
           t.setPlaceholder('https://…').setValue(s.url).onChange(async (v) => {
-            const url = v.trim();
-            // Anderer Server: beim nächsten Mal komplett abgleichen.
-            if (url.replace(/\/+$/, '') !== s.url.replace(/\/+$/, '')) {
-              s.state = { cursor: null, files: {} };
-              s.compare = { hashes: {}, since: {} };
-            }
-            s.url = url;
+            this.plugin.setServer(v);
             await this.plugin.saveSettings();
           }),
         );
       new Setting(containerEl)
         .setName('Geräte-Token')
-        .setDesc('Im Cockpit unter Einstellungen → API-Tokens mit dem Recht „Sync“ anlegen, ein Token je Gerät.')
+        .setDesc('Im Cockpit unter Einstellungen → Sync-Geräte ein Gerät anlegen; dessen Link oder QR-Code trägt URL und Token hier ein.')
         .addText((t) => {
           t.inputEl.type = 'password';
           t.setValue(s.token).onChange(async (v) => {

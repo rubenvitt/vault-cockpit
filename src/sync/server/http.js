@@ -9,8 +9,9 @@ const WAIT_POLL_MS = 250;
 
 /**
  * Protokoll des eigenen Syncs (VCP-120), Version 1. Jedes Gerät hat einen
- * eigenen API-Token mit dem Recht „Sync“ (Einstellungen → API-Tokens); der
- * Token ist das Gerät, sein Name der Gerätename. Ein Sync-Token liest und
+ * eigenen API-Token mit dem Recht „Sync“ (Einstellungen → Sync-Geräte); der
+ * Token ist das Gerät, sein Name der Gerätename. Widerrufen wirkt sofort, auch
+ * auf laufendes Long-Polling und Hochladen. Ein Sync-Token liest und
  * schreibt den ganzen Vault, auch vertrauliche Ordner.
  *
  * Nur GET und POST, damit es durch dieselbe CORS-Freigabe geht wie der Rest.
@@ -71,6 +72,13 @@ export function createSyncHttp({ tokens, journal: journalOf, onWrite = () => {},
     const client = String(req.headers['x-sync-client'] ?? '').slice(0, 100) || null;
     return { id: t.id, name: t.name, client };
   }
+
+  // Nach jedem Warten (Long-Polling, Hochladen) neu prüfen: Ein widerrufenes Gerät gleicht ab sofort nicht mehr ab (VCP-123).
+  const revoked = (req, res) => {
+    if (device(req)) return false;
+    json(res, 401, { error: 'unauthorized', error_description: 'Der Geräte-Token wurde widerrufen' });
+    return true;
+  };
 
   function readBody(req, limit = maxFileBytes) {
     return new Promise((resolve, reject) => {
@@ -134,7 +142,10 @@ export function createSyncHttp({ tokens, journal: journalOf, onWrite = () => {},
       const limit = intParam(url.searchParams.get('limit'), 1000);
       const wait = intParam(url.searchParams.get('wait'), 0);
       if (since === null || limit === null || limit < 1 || wait === null) return json(res, 400, { error: '„since“, „limit“ und „wait“ müssen ganze Zahlen ab 0 bzw. 1 sein' });
-      if (wait && journal.cursor() === since) await changeAfter(req, journal, since, Math.min(wait, MAX_WAIT_S) * 1000);
+      if (wait && journal.cursor() === since) {
+        await changeAfter(req, journal, since, Math.min(wait, MAX_WAIT_S) * 1000);
+        if (revoked(req, res)) return;
+      }
       const out = { ...journal.changes(since, Math.min(limit, 1000)), exclude: journal.exclude() };
       // Long-Polling (limit 1) ist kein Abgleich: nur „gesehen“, Zeitpunkt und Cursor des Abgleichs bleiben.
       journal.seen(dev, wait ? {} : { pulled: true, cursor: out.cursor });
@@ -175,6 +186,7 @@ export function createSyncHttp({ tokens, journal: journalOf, onWrite = () => {},
         if (err.tooLarge) return json(res, 413, { error: 'too_large' });
         throw err;
       }
+      if (revoked(req, res)) return;
       const out = journal.put(path, data, { base, mtime, device: dev.id, deviceName: dev.name });
       journal.seen(dev, { pushed: true });
       return result(res, out, path);
@@ -188,6 +200,7 @@ export function createSyncHttp({ tokens, journal: journalOf, onWrite = () => {},
         if (err.tooLarge) return json(res, 413, { error: 'too_large' });
         return json(res, 400, { error: 'Bericht ist kein JSON' });
       }
+      if (revoked(req, res)) return;
       const diffs = Array.isArray(body?.diffs) ? body.diffs : null;
       if (!diffs || diffs.length > MAX_REPORT_DIFFS) return json(res, 400, { error: `„diffs“ fehlt oder hat mehr als ${MAX_REPORT_DIFFS} Einträge` });
       const clean = [];

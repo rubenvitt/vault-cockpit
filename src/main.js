@@ -175,6 +175,8 @@ const sync = createSyncSwitch({
   vaultPath: VAULT_PATH,
   statusFile: process.env.SYNC_STATUS_FILE || null,
   dataDir: dirname(INDEX_DB),
+  // Nur Geräte mit gültigem Token zählen (apiTokens entsteht weiter unten, gefragt wird erst zur Laufzeit).
+  isDevice: (id) => apiTokens.list().some((t) => t.id === id && t.scope === 'sync'),
 });
 cockpitSettings.onChange(() => {
   try {
@@ -256,6 +258,10 @@ const LEGACY_CAPTURE_TOKEN = process.env.CAPTURE_TOKEN || null;
 // API-Token mit dem Recht „Sync“. Ohne eingeschalteten eigenen Sync antwortet
 // /sync/v1 mit 503.
 const syncHttp = createSyncHttp({ tokens: apiTokens, journal: () => sync.journal, onWrite: (path) => sync.notifyWrite(path) });
+// Widerrufenes Gerät (VCP-123): aus der Geräteliste und den Vergleichsberichten streichen.
+apiTokens.onRevoke((t) => {
+  if (t.scope === 'sync') sync.journal?.forgetDevice(t.id);
+});
 
 // Lesestapel (VCP-77): Artikel, Markierungen und Feeds, neben den Einstellungen
 // unter /data. Lässt sich nicht neu bauen, gehört deshalb in die Sicherung.
@@ -634,6 +640,8 @@ const webHttp = process.env.WEB_CLIENT_ID
       health,
       // Abweichungsbericht des Schattenbetriebs zum Export (VCP-133).
       syncReport: () => ({ adapter: sync.name, shadow: sync.journal?.shadow() ?? null }),
+      // Geräte des eigenen Syncs unter Einstellungen → Sync-Geräte (VCP-123).
+      syncDevices: () => ({ on: Boolean(sync.journal), readOnly: Boolean(sync.journal?.readOnly), devices: sync.journal?.devices() ?? [] }),
       // Lesen: Eingang, Stapel; Artikel holt src/lesen/fetch.js (SSRF-geschützt).
       reading: readingRoutes({
         store: reading,

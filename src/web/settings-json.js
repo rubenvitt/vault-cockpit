@@ -20,7 +20,7 @@ export const KIND_LABELS = { ical: 'iCal-Abo', caldav: 'CalDAV' };
 /** Die Sync-Wege, wie die Einstellungsseite sie nennt (src/sync/). */
 export const SYNC_LABELS = { 'obsidian-headless': 'Obsidian Sync (Sidecar)', cockpit: 'Eigener Sync (im Aufbau)', none: 'aus' };
 /** Was auf der Seite unter „Sync“ steht. */
-export const SYNC_INTRO = 'Wer den Vault-Ordner auf dem Server abgleicht. Es darf nur ein Sync pro Ordner laufen: Vor dem Wechsel auf den eigenen Sync den Sidecar vault-sync stoppen. Der Wechsel wirkt sofort, ohne Neustart. Geräte des eigenen Syncs brauchen einen API-Token mit dem Recht „Sync“.';
+export const SYNC_INTRO = 'Wer den Vault-Ordner auf dem Server abgleicht. Es darf nur ein Sync pro Ordner laufen: Vor dem Wechsel auf den eigenen Sync den Sidecar vault-sync stoppen. Der Wechsel wirkt sofort, ohne Neustart. Geräte des eigenen Syncs legst du im Web-Cockpit unter Einstellungen → Sync-Geräte an.';
 /** Hinweis zum Schattenbetrieb (VCP-133). */
 export const SHADOW_HINT = 'neben Obsidian Sync nur vergleichen, Abweichungen unter Zustand';
 /** Ausschlussliste des eigenen Syncs (VCP-139). */
@@ -90,7 +90,7 @@ export function sectionStates({ stored, defaults: d, checks = {} }) {
 }
 
 /** Abschnitte der Seite in ihrer Reihenfolge; Tokens, Kurzbefehle und Sicherung nur, wenn es sie gibt. */
-export function sectionNav({ tokens = false, shortcuts = false, backup = false } = {}) {
+export function sectionNav({ devices = false, tokens = false, shortcuts = false, backup = false } = {}) {
   return [
     ['kalender', 'Kalender'],
     ['zunder', 'Zunder'],
@@ -102,6 +102,7 @@ export function sectionNav({ tokens = false, shortcuts = false, backup = false }
     ['sync', 'Sync'],
     ['anzeige', 'Anzeige'],
     ['anmeldung', 'Anmeldung'],
+    ...(devices ? [['geraete', 'Sync-Geräte']] : []),
     ...(tokens ? [['tokens', 'API-Tokens']] : []),
     ...(shortcuts ? [['kurzbefehle', 'Kurzbefehle']] : []),
     ...(backup ? [['sicherung', 'Sicherung']] : []),

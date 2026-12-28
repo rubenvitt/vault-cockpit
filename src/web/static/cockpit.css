@@ -783,6 +783,12 @@ a:active, a.pressed { opacity: .55; transition-duration: 0s; }
 .created p { margin: 0; }
 .created p + p { margin-top: var(--s-2); }
 .created code { word-break: break-all; font-size: 14px; background: var(--surface); padding: 4px 8px; display: inline-block; }
+/* Neues Sync-Gerät: QR-Code neben Link und Zugangsdaten (VCP-123) */
+.device-setup { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: flex-start; margin-top: var(--s-3); }
+.device-setup > div { flex: 1 1 240px; min-width: 0; }
+.device-setup .meta { margin-top: var(--s-3); }
+.created .device-setup .meta + p { margin-top: 2px; }
+.qr { width: 196px; height: 196px; flex: none; border: 1px solid var(--line); }
 
 /* Meldungsseite (Login, Fehler) */
 .message { max-width: 460px; min-height: 100vh; min-height: 100dvh; align-content: center; text-align: center; justify-items: center; gap: var(--s-3); }

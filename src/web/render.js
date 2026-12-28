@@ -5,6 +5,8 @@ import { calendarChoice } from '../sheet/lichtung.js';
 import { esc, head, appHeader, weekSwitch, icon } from './layout.js';
 import { backupSection, backupHint } from './backup-render.js';
 import { sessionSection, revokeForm } from './session-render.js';
+import { when } from './health-render.js';
+import { qrSvg } from './qr.js';
 import { sectionStates, sectionNav, maskUrl, hostOf, KIND_LABELS as KIND_LABEL, SCOPE_LABELS as SCOPE_LABEL, syncOptions, SYNC_INTRO, SHADOW_HINT, EXCLUDE_HINT, JEV_INTRO, FRAGEN_INTRO } from './settings-json.js';
 
 export { esc };
@@ -683,6 +685,66 @@ function tokenSection(tokens, created, tz, token) {
 </section>`;
 }
 
+/** „obsidian-plugin/0.3.0“ → „Plugin 0.3.0“; Unbekanntes bleibt, wie es kam. */
+export const clientLabel = (client) => {
+  const m = /^obsidian-plugin\/(.+)$/.exec(client ?? '');
+  return m ? `Plugin ${m[1]}` : (client ?? null);
+};
+
+/**
+ * Abschnitt „Sync-Geräte“ (VCP-123): je Gerät ein Token mit dem Recht „Sync“.
+ * Ein neues Gerät zeigt einmal Einrichtungslink und QR-Code fürs Plugin.
+ * Eigene Formulare wie bei den API-Tokens.
+ */
+function deviceSection({ on, readOnly, devices }, createdDevice, publicUrl, tz, token, now = Date.now()) {
+  const date = (iso) => new Date(iso).toLocaleDateString('de-DE', { timeZone: tz });
+  const rows = devices
+    .map((dev) => {
+      const client = clientLabel(dev.client);
+      const facts = [
+        `zuletzt gesehen ${dev.seenAt ? esc(when(dev.seenAt, tz, now)) : 'noch nie'}`,
+        `letzter Abgleich ${dev.lastSyncAt ? esc(when(dev.lastSyncAt, tz, now)) : '–'}`,
+        `angelegt am ${esc(date(dev.createdAt))}`,
+      ];
+      return `<li><span class="token-name">${esc(dev.name)} ${client ? pill(esc(client)) : pill('noch nicht verbunden', 'off')}<span class="meta">${facts.join(' · ')}</span></span>
+    <form method="post" action="/einstellungen/geraete/widerrufen">${token}<input type="hidden" name="id" value="${esc(dev.id)}"><button type="submit" class="btn quiet danger">Widerrufen</button></form></li>`;
+    })
+    .join('');
+  const state = !on
+    ? '<p class="meta">Der eigene Sync ist gerade aus (siehe <a href="#sync">Sync</a>): Geräte lassen sich schon anlegen, verbinden sich aber erst, wenn er an ist oder der Schattenbetrieb läuft.</p>'
+    : readOnly
+      ? '<p class="meta">Schattenbetrieb: Die Geräte vergleichen nur, Abweichungen stehen unter <a href="/zustand">Zustand → Sync</a>.</p>'
+      : '';
+  const created = createdDevice
+    ? `<div class="created device-created">
+    <p class="notice">Gerät „${esc(createdDevice.name)}“ angelegt. Auf dem Gerät mit dem Plugin „Cockpit Sync“ den QR-Code mit der Kamera scannen oder den Link antippen; Obsidian fragt, bevor es übernimmt. Wird nicht noch einmal angezeigt.</p>
+    <div class="device-setup">
+      ${qrSvg(createdDevice.link, { label: `QR-Code zum Einrichten von „${createdDevice.name}“` })}
+      <div>
+        <p><a class="btn primary" href="${esc(createdDevice.link)}">In Obsidian einrichten</a></p>
+        <p class="meta">Oder im Plugin von Hand eintragen:</p>
+        <p class="meta">Cockpit-URL</p><p><code>${esc(publicUrl ?? '')}</code></p>
+        <p class="meta">Geräte-Token</p><p><code>${esc(createdDevice.token)}</code></p>
+      </div>
+    </div>
+  </div>`
+    : '';
+  return `<section id="geraete">
+  <h2>Sync-Geräte ${pill(devices.length ? String(devices.length) : 'keine')}</h2>
+  <p class="meta">Jedes Gerät des eigenen Syncs (Obsidian-Plugin „Cockpit Sync“) hat einen eigenen Token. Er liest und schreibt den ganzen Vault, auch vertrauliche Ordner. Widerrufen wirkt sofort: Das Gerät kann danach nicht mehr abgleichen.</p>
+  ${state}
+  ${created}
+  ${rows ? `<ul class="tokens devices">${rows}</ul>` : '<p class="empty">Noch keine Geräte.</p>'}
+  <details class="cal cal-new token-add"${devices.length ? '' : ' open'}>
+    <summary class="cal-add"><span aria-hidden="true">＋</span> Neues Gerät</summary>
+    <form method="post" action="/einstellungen/geraete" class="token-new cal-body">${token}
+      <label>Name<input name="name" maxlength="80" required placeholder="z. B. iPhone"></label>
+      <button type="submit" class="primary">Gerät anlegen</button>
+    </form>
+  </details>
+</section>`;
+}
+
 /** Abschnitt „Kurzbefehle“: die signierten iOS-Kurzbefehle zum Laden. */
 function shortcutSection(shortcuts, captureEnabled) {
   const items = shortcuts
@@ -738,15 +800,16 @@ function areaOrderField(order, areas) {
   <p class="meta area-order-hint">Big Rocks und Planung zeigen die Lebensbereiche in dieser Reihenfolge, das Wichtigste zuerst. Neue Bereiche aus Zunder stehen am Ende.</p>`;
 }
 
-export function renderSettings({ areas = null, stored, defaults, checks = {}, notice = null, error = null, tokens = null, created = null, shortcuts = [], captureEnabled = false, tz = 'Europe/Berlin', user = null, csrf = '', backup = null, health = false, documents = false, flameCalendars = null }) {
+export function renderSettings({ areas = null, stored, defaults, checks = {}, notice = null, error = null, tokens = null, created = null, syncDevices = null, createdDevice = null, publicUrl = null, shortcuts = [], captureEnabled = false, tz = 'Europe/Berlin', user = null, csrf = '', backup = null, health = false, documents = false, flameCalendars = null }) {
   const d = defaults;
   const calendar = calendarChoice(stored.sheet?.flameCalendar, flameCalendars);
   const token = `<input type="hidden" name="csrf" value="${esc(csrf)}">`;
   // Stand je Abschnitt (Text ohne HTML), derselbe wie in `/api/einstellungen`.
   const states = Object.fromEntries(Object.entries(sectionStates({ stored, defaults: d, checks })).map(([k, v]) => [k, v && [esc(v[0]), v[1]]]));
   const { kalender: cal, zunder, mail, embeddings: embed, bruecke: bridge, 'feuer-notiz': flameNote, sync, lesestapel: reading } = states;
+  if (syncDevices) states.geraete = syncDevices.devices.length ? [`${syncDevices.devices.length} ${syncDevices.devices.length === 1 ? 'Gerät' : 'Geräte'}`, 'ok'] : ['keine', 'off'];
   const rows = stored.calendars.map((c, i) => calendarRow(c, i, checks[c.id])).join('');
-  const nav = sectionNav({ tokens: Boolean(tokens), shortcuts: shortcuts.length > 0, backup: Boolean(backup) }).map(([id, label]) => [id, label, states[id] ?? null]);
+  const nav = sectionNav({ devices: Boolean(syncDevices), tokens: Boolean(tokens), shortcuts: shortcuts.length > 0, backup: Boolean(backup) }).map(([id, label]) => [id, label, states[id] ?? null]);
   const head2 = (title, state) => `<h2>${title}${state ? ` ${pill(state[0], state[1])}` : ''}</h2>`;
   return `<!doctype html>
 <html lang="de">
@@ -932,6 +995,7 @@ ${sessionSection(stored, d)}
 <p class="save-bar"><span class="meta">Leere Geheimnisfelder behalten den gespeicherten Wert.</span><button type="submit" class="primary">Speichern</button></p>
 </form>
 ${revokeForm(token)}
+${syncDevices ? deviceSection(syncDevices, createdDevice, publicUrl, tz, token) : ''}
 ${tokens ? tokenSection(tokens, created, tz, token) : ''}
 ${shortcuts.length ? shortcutSection(shortcuts, captureEnabled) : ''}
 ${backup ? backupSection(backup, token) : ''}
