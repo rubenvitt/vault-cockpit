@@ -19,6 +19,10 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 URL="${1:?Cockpit-URL fehlt, z. B. https://cockpit.example.org}"
+case "$URL" in
+  https://*) ;;
+  *) echo "Cockpit-URL muss mit https:// beginnen, der Sync überträgt den Vault nur verschlüsselt." >&2; exit 1 ;;
+esac
 VAULT="$(cd "${2:-$HOME/rnotes}" && pwd)"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 NODE="$(node -p process.execPath)" # echter Pfad, launchd kennt mise/pnpm-Shims nicht

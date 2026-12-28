@@ -85,3 +85,8 @@ test('Watchdog: ein hängender Abgleich gilt nach der Frist als hängend, ein fe
   await run.catch(() => {});
   assert.equal(daemon.stuck(0, Date.now() + 2000), false);
 });
+
+test('createRequest lehnt unverschlüsselte Adressen ab (VCP-125)', () => {
+  assert.throws(() => createRequest('http://vault.example.org', 't'), /https/);
+  assert.doesNotThrow(() => createRequest('https://vault.example.org', 't'));
+});

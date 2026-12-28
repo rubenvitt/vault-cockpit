@@ -11,7 +11,7 @@ Client für den eigenen Sync des Vault-Cockpits (VCP-13): gleicht den Vault übe
 2. Unter **Einstellungen → API-Tokens** je Gerät einen Token mit dem Recht
    **Sync** anlegen (der Name wird der Gerätename, z. B. `iPhone`).
 3. Plugin installieren (siehe unten), unter Einstellungen → Community-Plugins
-   einschalten und in seinen Einstellungen Cockpit-URL und Token eintragen.
+   einschalten und in seinen Einstellungen Cockpit-URL (nur `https://`) und Token eintragen.
 
 ## Installieren
 
