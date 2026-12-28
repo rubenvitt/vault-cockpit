@@ -14,7 +14,7 @@ import { renderPlan, planRoutes, PLAN_CSS } from './plan-page.js';
 import { renderHealth, healthAlert, HEALTH_CSS } from './health-render.js';
 import { offlineFiles, readingOfflineUrls, OFFLINE_CSS, OFFLINE_MARK, FILL_HEADER, SYNTHESIS_FOLDER } from './offline.js';
 import { SettingsError, MAX_CALENDARS, SYNC_ADAPTERS, reorderAreas } from '../cockpit/settings.js';
-import { shadowMarkdown, GRACE_MS } from '../sync/shadow-report.js';
+import { shadowMarkdown, shadowJson, GRACE_MS } from '../sync/shadow-report.js';
 import { describeWeek, weekOf } from '../cockpit/week.js';
 import { ActionError, SETTABLE } from '../cockpit/actions.js';
 import { BackupError, MAX_BACKUP, checkPassphrase } from '../cockpit/backup.js';
@@ -432,7 +432,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   function syncReportExport(res, format) {
     const { shadow, adapter } = syncReport();
     const day = new Date(now()).toISOString().slice(0, 10);
-    const body = format === 'md' ? shadowMarkdown(shadow ?? [], { now: now(), adapter }) : `${JSON.stringify({ createdAt: new Date(now()).toISOString(), adapter, graceMinutes: GRACE_MS / 60_000, devices: shadow ?? [] }, null, 2)}\n`;
+    const body = format === 'md' ? shadowMarkdown(shadow ?? [], { now: now(), adapter }) : `${JSON.stringify({ createdAt: new Date(now()).toISOString(), adapter, graceMinutes: GRACE_MS / 60_000, devices: shadowJson(shadow) }, null, 2)}\n`;
     res.writeHead(200, {
       'content-type': format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8',
       'content-disposition': `attachment; filename="sync-abweichungen-${day}.${format}"`,
