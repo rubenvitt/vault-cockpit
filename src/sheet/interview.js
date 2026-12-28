@@ -16,7 +16,8 @@ import { cleanBlock, fullAnswer, LIMIT, sentences, sheetSchema, USES } from './b
  * Eine App ohne Interview zeigt einfach alle Bausteine auf einer Seite.
  */
 export const STEPS = {
-  weekReview: [['goalStatus', 'results', 'outputs'], ['deferred', 'good', 'blocked'], ['adjust', 'note']],
+  // Erst der Beleg, dann die Entscheidung, die auf ihm aufbaut.
+  weekReview: [['results', 'outputs', 'different'], ['decision', 'area'], ['later', 'deferred', 'note']],
   weekPlan: [['goal', 'alignment'], ['firstMove', 'steps', 'flame'], ['also', 'later', 'note']],
   stormReview: [['results', 'led', 'updrafts'], ['different', 'learned'], ['course', 'next', 'note']],
   ashes: [['energy', 'moment'], ['learned', 'keep', 'letGo'], ['recovery', 'avoid', 'outlook']],

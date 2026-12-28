@@ -216,7 +216,7 @@ export function createRitualCollector({ index }) {
         updrafts: updrafts.map((u) => u.text),
         missingWeeks: Array.from({ length: 12 }, (_, i) => i + 1).filter((n) => !weeks.some((w) => w.week === n)).map((n) => `W${n}`),
       };
-      const pick = (body) => ['Feuer-Ziel', 'Fokus', 'Was lief gut?', 'Was hat gebremst?', 'Anpassungen für nächste Woche', 'Fazit'].map((h) => sectionText(body, h)).filter(Boolean).join('\n').slice(0, 1800);
+      const pick = (body) => ['Feuer-Ziel', 'Fokus', 'Was ist jetzt anders?', 'Weiter, ändern oder lassen?', 'Welcher Lebensbereich kommt zu kurz?', 'Was lief gut?', 'Was hat gebremst?', 'Anpassungen für nächste Woche', 'Fazit'].map((h) => sectionText(body, h)).filter(Boolean).join('\n').slice(0, 1800);
       return {
         ritual: { ...base, table: holder?.path ?? null, cycle: holder?.type === CYCLE ? baseName(holder.path) : null, label: labelOf(title), facts, updrafts, weeks: weeks.map((w) => w.title) },
         top: [],
@@ -240,7 +240,7 @@ export function createRitualCollector({ index }) {
         material: {
           review: bodyOf(review?.path).slice(0, 12_000),
           // Wie sich die Wochen angefühlt haben, nicht was geschafft wurde.
-          weeks: weeksOf(parent).map((w) => ({ week: `W${w.week}`, text: ['Was lief gut?', 'Was hat gebremst?', 'Fazit'].map((h) => sectionText(bodyOf(w.path), h)).filter(Boolean).join('\n').slice(0, 800) })).filter((w) => w.text),
+          weeks: weeksOf(parent).map((w) => ({ week: `W${w.week}`, text: ['Was ist jetzt anders?', 'Welcher Lebensbereich kommt zu kurz?', 'Was lief gut?', 'Was hat gebremst?', 'Fazit'].map((h) => sectionText(bodyOf(w.path), h)).filter(Boolean).join('\n').slice(0, 800) })).filter((w) => w.text),
         },
       };
     }

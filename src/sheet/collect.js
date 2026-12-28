@@ -3,7 +3,7 @@ import { findFeuer } from '../cockpit/feuer.js';
 import { line } from './blocks.js';
 
 /**
- * Sammelt, was ein Bogen und die Tagesansicht brauchen: Zunder, Kalender, Wochenziel und
+ * Sammelt, was ein Bogen und die Tagesansicht brauchen: Zunder, Kalender, Fokus der Woche und
  * Tagesnotizen. Nur lesend. Fällt eine Quelle aus, steht sie mit `ok: false` in `sources`, der
  * Rest bleibt.
  */
@@ -124,7 +124,7 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
     noteOf,
     rawTasks,
 
-    /** Tag in einem Stück: Aufgaben in Reihenfolge, Termine, Wochenziel, Quellen. */
+    /** Tag in einem Stück: Aufgaben in Reihenfolge, Termine, Fokus der Woche, Quellen. */
     async day(date, { free = false } = {}) {
       const { tz } = settings.get();
       const sources = {};

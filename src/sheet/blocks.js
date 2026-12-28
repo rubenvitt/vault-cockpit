@@ -28,14 +28,15 @@ export const USES = {
     later: ['text', 'checks'],
     note: ['choice', 'checks', 'scale', 'text'],
   },
+  // Ab 2027 ohne Score und ohne Zielerreichung: Beleg und Entscheidung (Entwurf Phönix-Progression 2027).
   weekReview: {
-    goalStatus: ['choice'],
     outputs: ['checks'],
     results: ['compare'],
+    different: ['text', 'choice', 'checks'],
+    decision: ['choice'],
+    area: ['text', 'choice', 'checks'],
+    later: ['checks'],
     deferred: ['sort'],
-    good: ['text', 'choice', 'checks'],
-    blocked: ['text', 'choice', 'checks'],
-    adjust: ['text', 'choice', 'checks'],
     note: ['choice', 'checks', 'scale', 'text'],
   },
   stormReview: {
@@ -101,7 +102,10 @@ const RITUAL_QUESTIONS = {
   ashes: { energy: 'Wie viel Energie hast du gerade?', moment: 'Was war der wichtigste Moment?', learned: 'Was hast du über dich gelernt?', keep: 'Was nimmst du mit?', letGo: 'Was lässt du los?', recovery: 'Was tut dir diese Woche gut?', avoid: 'Was lässt du diese Woche bewusst?', outlook: 'Was klingt schon leise an?' },
   eraReview: { real: 'Was ist wahr geworden oder näher gerückt?', notMore: 'Was willst du nicht mehr, oder nicht mehr so?', reachable: 'Was ist unter heutigen Umständen erreichbar?', course: 'Welchen Kurs nimmt der nächste Flug?' },
 };
-const FIXED = { goalStatus: RESULTS };
+/** Entscheidung am Ende der Woche: Was wird aus dem Fokus? */
+export const DECISIONS = [{ id: 'keep', text: 'Weiter' }, { id: 'change', text: 'Ändern' }, { id: 'drop', text: 'Lassen' }];
+const FIXED = { goalStatus: RESULTS, decision: DECISIONS };
+const LATER_QUESTION = 'Was von „Bewusst später“ ist jetzt dran?';
 
 /**
  * Eigener Satz zuerst: Bei diesen Zwecken zeigt die App ein leeres Feld und Claudes Vorschläge erst
@@ -226,9 +230,11 @@ export function cleanBlock(raw, mode, ctx) {
   }
   if (kind === 'compare') return ctx.top.length ? compareBlock(ctx.top, { ...raw, ...base }, Boolean(RITUAL_QUESTIONS[mode])) : null;
   // Zuordnung und Ziel-Ergebnis: Die Auswahl legt der Server fest, Claude schlägt nur vor.
-  const fixed = use === 'alignment' ? ctx.goals : use === 'updrafts' && kind === 'checks' ? ctx.updrafts ?? [] : use === 'start' ? ctx.starts ?? [] : FIXED[use] ?? null;
+  const fixed = use === 'alignment' ? ctx.goals : mode === 'weekReview' && use === 'later' ? ctx.later ?? [] : use === 'updrafts' && kind === 'checks' ? ctx.updrafts ?? [] : use === 'start' ? ctx.starts ?? [] : FIXED[use] ?? null;
   // Aufwinde (ab 2027) fragen immer gleich, damit die Frage zum Feuersturm passt.
   if (use === 'alignment' && ctx.upwinds) base.question = UPWIND_QUESTION;
+  // „Bewusst später“ ist eine Liste aus der Feuer-Notiz; abgehakt heißt: jetzt dran.
+  if (mode === 'weekReview' && use === 'later') base.question = LATER_QUESTION;
   if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, kind === 'choice' ? 1 : 6) } : null;
   if (kind === 'timeslot') {
     if (mode === 'plan' && ctx.hasFlame) return null;
@@ -302,12 +308,12 @@ function required(mode, ctx) {
   }
   if (mode === 'weekReview') {
     return [
-      ...(ctx.goal ? [{ id: 'goalStatus', kind: 'choice', use: 'goalStatus', question: 'Was ist aus dem Wochenziel geworden?', reason: ctx.goal, options: RESULTS, suggestion: [] }] : []),
       ...(ctx.top.length ? [compareBlock(ctx.top, { question: 'Was ist aus den Schritten geworden?', reason: '', suggestion: ctx.top.filter((t) => t.done).map((t) => `${t.id}:reached`) })] : []),
+      { id: 'different', kind: 'text', use: 'different', question: 'Was ist jetzt anders?', reason: ctx.goal ? `Fokus: ${ctx.goal}` : '' },
+      { id: 'decision', kind: 'choice', use: 'decision', question: 'Weiter, ändern oder lassen?', reason: '', options: DECISIONS, suggestion: [] },
+      text('area', 'Welcher Lebensbereich kommt zu kurz?'),
+      ...(ctx.later?.length ? [{ id: 'later', kind: 'checks', use: 'later', question: LATER_QUESTION, reason: '', options: ctx.later, suggestion: [] }] : []),
       ...(ctx.deferred.length ? [sortBlock('deferred', ctx.deferred, { question: 'Schon mehrmals verschoben. Was soll damit geschehen?', reason: '' })] : []),
-      text('good', 'Was lief gut?'),
-      text('blocked', 'Was hat gebremst?'),
-      text('adjust', 'Was änderst du nächste Woche?'),
     ];
   }
   if (mode === 'stormPlan') {

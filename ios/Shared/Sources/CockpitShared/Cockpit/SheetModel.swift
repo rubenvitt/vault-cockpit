@@ -63,7 +63,7 @@ public struct SheetDay: Decodable, Equatable, Sendable {
     }
     /// Quellen, die gerade nicht gelesen wurden, in Worten.
     public var missingSources: [String] {
-        let names = ["zunder": "Zunder", "calendar": "Kalender", "vault": "Wochenziel"]
+        let names = ["zunder": "Zunder", "calendar": "Kalender", "vault": "Fokus der Woche"]
         return sources.filter { !$0.value.ok }.compactMap { names[$0.key] }.sorted()
     }
 }

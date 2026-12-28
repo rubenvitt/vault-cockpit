@@ -1,6 +1,6 @@
 import { addDays, describeWeek, localDate, weekId, weekOf } from '../cockpit/week.js';
 import { baseName, cell, dayLabel, findFeuer, findFeuersturm } from '../cockpit/feuer.js';
-import { answerText, line, plain, remarkLines, RESULTS } from './blocks.js';
+import { answerText, DECISIONS, line, plain, remarkLines, RESULTS } from './blocks.js';
 import { dayStart, sectionText, slim } from './collect.js';
 
 /**
@@ -11,7 +11,11 @@ import { dayStart, sectionText, slim } from './collect.js';
 
 export const WEEK_KINDS = ['weekPlan', 'weekReview'];
 const REVIEW_TYPE = 'feuer-review';
+/** Nur noch für Bögen von vor 2027, die nach dem alten Muster gefragt haben. */
 const GOAL_STATUS = { reached: ['erreicht', '✅'], partly: ['teilweise', '⚠️'], missed: ['verfehlt', '❌'] };
+const DECISION = { keep: ['weiter', '▶️'], change: ['ändern', '🔄'], drop: ['lassen', '⏹️'] };
+/** Abschnitte eines Wochen-Reviews, die die nächste Planung mitbekommt; die alten werden weiter gelesen. */
+export const REVIEW_CARRY = ['Weiter, ändern oder lassen?', 'Welcher Lebensbereich kommt zu kurz?', 'Bewusst später', 'Anpassungen für nächste Woche', 'Carry-over → nächste Woche', 'Fazit'];
 const WEIGHT = { brand: 0, glut: 1 };
 
 const dow = (date) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
@@ -101,7 +105,7 @@ export function createWeekCollector({ index, collector, settings, zunder, now = 
           upwinds: upwinds.length > 0,
           home: home ? { kind: 'project', id: home.id } : null,
         },
-        material: { stormGoals: stormGoals.slice(0, 6000), tactics: sectionText(stormText, 'Wöchentliche Taktiken').slice(0, 2000), lastReview: ['Anpassungen für nächste Woche', 'Carry-over → nächste Woche', 'Fazit'].map((h) => sectionText(review, h)).filter(Boolean).join('\n\n').slice(0, 4000) },
+        material: { stormGoals: stormGoals.slice(0, 6000), tactics: sectionText(stormText, 'Wöchentliche Taktiken').slice(0, 2000), lastReview: REVIEW_CARRY.map((h) => sectionText(review, h)).filter(Boolean).join('\n\n').slice(0, 4000) },
       };
     }
     const feuer = findFeuer(index, week);
@@ -111,7 +115,8 @@ export function createWeekCollector({ index, collector, settings, zunder, now = 
     return {
       ...base,
       day: { ...base.day, goal: feuer?.goal ?? null, feuer: feuer ? { path: feuer.path, title: feuer.title } : null, tasks: deferred },
-      week: { ...base.week, minutes: log.map(({ date, minutes }) => ({ date, minutes })) },
+      // „Bewusst später“ der Woche wird im Rückblick abgeglichen: Was davon ist jetzt dran?
+      week: { ...base.week, minutes: log.map(({ date, minutes }) => ({ date, minutes })), later: listItems(feuer?.later ?? '').slice(0, 8).map((t, i) => ({ id: `l${i + 1}`, text: plain(line(t, 300)), hint: '' })) },
       top: marked.filter((t) => t.status !== 'dropped').slice(0, 20).map((t) => ({ id: t.id, title: t.title, done: t.status === 'done', carried: carried(feuerText, t.id) })),
       material: { feuerNote: feuerText.slice(0, 8000), log, days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((d) => ({ date: d, review: sectionText(collector.noteOf(d), '🔥 Tages-Review').slice(0, 2000), notes: sectionText(collector.noteOf(d), '📝 Notizen').slice(0, 1200) })).filter((d) => d.review || d.notes) },
     };
@@ -182,15 +187,18 @@ export function feuerInput(sheet) {
   return { goal: inline(textOf(sheet, 'goal')), firstMove: inline(textOf(sheet, 'firstMove')), alignment: textOf(sheet, 'alignment'), also: listOf(sheet, 'also'), later: listOf(sheet, 'later'), steps, flames, notes: notesOf(sheet) };
 }
 
-/** Ergebnis der Schritte: erreicht von geplant, als Zahl von 0 bis 100; ohne Angaben null. */
+/**
+ * Ergebnis der Woche: die Entscheidung (weiter, ändern, lassen) und was aus den Schritten wurde. Ohne
+ * Score (entfällt ab 2027); `goalStatus` kennen nur noch Bögen von vorher.
+ */
 export function weekResult(sheet) {
+  const [decision] = answered(sheet, 'decision');
   const [status] = answered(sheet, 'goalStatus');
   const [results] = answered(sheet, 'results');
   const items = results?.value.items ?? {};
   const all = results?.block.options ?? [];
-  const reached = all.filter((o) => items[o.id] === 'reached').length;
-  const [word, icon] = GOAL_STATUS[status?.value.option] ?? [null, '–'];
-  return { word, icon, own: status?.value.text ?? '', items, all, reached, score: all.length && results ? Math.round((100 * reached) / all.length) : null };
+  const [word, icon] = DECISION[decision?.value.option] ?? GOAL_STATUS[status?.value.option] ?? [null, '–'];
+  return { decided: Boolean(decision), word, icon, own: (decision ?? status)?.value.text ?? '', items, all };
 }
 
 export function weekReviewText(sheet) {
@@ -201,21 +209,27 @@ export function weekReviewText(sheet) {
   const section = (title, text) => (text ? ['', `## ${title}`, '', text] : []);
   const quote = (t) => t.replace(/^(#{1,6}\s)/gm, '\\$1');
   const [outputs] = answered(sheet, 'outputs');
+  const [later] = answered(sheet, 'later');
   const title = `Feuer-Review W${storm.number} - ${storm.label}`;
   const open = r.all.filter((o) => ['partly', 'missed'].includes(r.items[o.id]));
   const minutes = week.minutes.filter((d) => d.minutes > 0);
+  const decision = r.decided ? [r.word && `**${DECISIONS.find((d) => d.text.toLowerCase() === r.word).text}**`, r.own && quote(r.own)].filter(Boolean).join('\n\n') : '';
   return `${[
     '---', `type: ${REVIEW_TYPE}`, `feuersturm: "[[${storm.title}]]"`, `feuer: "[[${baseName(day.feuer.path)}]]"`, `woche: W${storm.number}`, `zeitraum: "${range}"`,
-    ...(r.score === null ? [] : [`score: ${r.score}`]), ...(r.word ? [`ziel_status: ${r.word}`] : []),
+    ...(r.word ? [r.decided ? `entscheidung: ${r.word}` : `ziel_status: ${r.word}`] : []),
     'tags:', '  - phönix-progression', `  - ${REVIEW_TYPE}`, '---', '',
     `# ${title}`, '', `> Feuersturm: [[${storm.title}]] · Woche **${storm.number}/12** · ${range} · Feuer: [[${baseName(day.feuer.path)}]]`,
+    ...section('Fokus', [day.goal ?? '', !r.decided && (r.word ? `→ ${r.icon} ${r.word}` : r.own && `→ ${quote(r.own)}`)].filter(Boolean).join('\n\n')),
     ...section('Strukturelle Outputs', outputs ? outputs.block.options.filter((o) => outputs.value.options.includes(o.id)).map((o) => `- ${plain(o.text)}`).join('\n') : ''),
-    ...section('Feuer-Ziel', [day.goal ?? '', r.word ? `→ ${r.icon} ${r.word}` : r.own && `→ ${quote(r.own)}`].filter(Boolean).join('\n\n')),
+    ...section('Was ist jetzt anders?', quote(textOf(sheet, 'different'))),
+    ...section('Weiter, ändern oder lassen?', decision),
+    ...section('Welcher Lebensbereich kommt zu kurz?', quote(textOf(sheet, 'area'))),
+    ...section('Bewusst später', later ? later.block.options.map((o) => `- ${plain(o.text)}: ${later.value.options.includes(o.id) ? 'jetzt dran' : 'bleibt später'}`).join('\n') : ''),
     ...section('Schritte und Flammen', r.all.length ? [
       '| Schritt | Ergebnis |', '|---------|----------|',
       ...r.all.map((o) => `| ${cell(plain(o.text))} | ${RESULTS.find((x) => x.id === r.items[o.id])?.text ?? 'offen gelassen'} |`),
-      ...(r.score === null ? [] : ['', `**Execution Score:** ${r.score}/100 (${r.reached} von ${r.all.length}). Misst Plan-Treue, keine Wirkung.`]),
     ].join('\n') : ''),
+    // Bögen von vor 2027 fragten noch so; ihre Antworten gehen nicht verloren.
     ...section('Was lief gut?', quote(textOf(sheet, 'good'))),
     ...section('Was hat gebremst?', quote(textOf(sheet, 'blocked'))),
     ...section('Anpassungen für nächste Woche', quote(textOf(sheet, 'adjust'))),
@@ -260,7 +274,7 @@ export function trackerValues(sheet) {
     fokus: day.goal ? cell(line(day.goal, 120)) : undefined,
     'feuer-ziel': day.goal ? cell(line(day.goal, 120)) : undefined,
     status: r.icon,
-    score: r.score === null ? undefined : `${r.score}/100`,
+    entscheidung: r.decided ? r.word : undefined,
     review: `[[Feuer-Review W${week.storm.number} - ${week.storm.label}]]`,
   };
 }
