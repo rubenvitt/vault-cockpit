@@ -273,8 +273,9 @@ test('Fragen: Seiten, Aktionen und Unternavigation', () =>
     assert.match(start, /<form method="post" action="\/aktion\/fragen\/frage"/);
     assert.match(start, /name="internet" value="1">/);
     // Fragen steht unter „Suche“, neben Vault und Wissen.
-    assert.match(start, /<a href="\/graph" class="nav-link" aria-current="page">/);
-    assert.match(start, /<nav class="subnav tabs" aria-label="Suche"><a href="\/graph" class="subnav-link">Vault<\/a><a href="\/wissen" class="subnav-link">Wissen<\/a><a href="\/fragen" class="subnav-link" aria-current="page">Fragen<\/a><\/nav>/);
+    // Fragen ist ein eigener Reiter wie in der App, ohne Unternavigation.
+    assert.match(start, /<a href="\/fragen" class="nav-link" aria-current="page">/);
+    assert.doesNotMatch(start, /class="subnav/);
     assert.match(start, /fragen\.js/);
     assert.doesNotMatch(readingNav('weiter', routes.nav), /Fragen|Wissen/, 'nicht mehr unter Lesen');
     assert.doesNotMatch(searchNav('wissen'), /Fragen/, 'ohne Fragen kein Eintrag');

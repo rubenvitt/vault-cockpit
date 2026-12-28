@@ -59,7 +59,7 @@ Die Bestandsaufnahme der Funktionen je Bereich (Felder, Aktionen, Meldungen) ist
 | `/lesen/folgen`, `/lesen/markiert`, `/lesen/wiedersehen` | entfallen, alte Links landen unter „Weiter“ |
 | `/lesen/doc?id=`, `/lesen/ingest/doc?id=` | auf dem Stapel des Reiters Lesen (`ReaderScreen`, `IngestReviewScreen`) |
 | `/fragen`, `/fragen?id=` | Reiter **Fragen** (`AskScreen`, `AskThreadScreen`) mit einem Eingabefeld, Gesprächen und Vorschlägen |
-| `/`, `/planen`, `/rueckblick` der laufenden Woche | Reiter **Heute** (`TodayScreen`) mit den Bögen für Tag und Woche; Hinweis „Störung“ oben |
+| `/heute`, `/heute/bogen` (seit Dezember 2026 auch im Web), `/`, `/planen`, `/rueckblick` der laufenden Woche | Reiter **Heute** (`TodayScreen`, `SheetScreen`) mit den Bögen für Tag und Woche; Hinweis „Störung“ oben |
 | andere Wochen, `/planen` mit `q`, `bereich` oder `aus` | Web-Seite im `SFSafariViewController` |
 | `/graph?q=` | Blatt (`SearchScreen`), Lupe im Lesen, Menü auf Heute |
 | `/notiz?pfad=`, `/graph?pfad=`, `/graph/alles?pfad=` | Blatt bzw. Stapel (`NoteScreen`, `GraphScreen`, `WholeGraphScreen`) |

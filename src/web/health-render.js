@@ -91,7 +91,7 @@ export function renderHealth(services, { tz = 'Europe/Berlin', user = null, now 
 <html lang="de">
 ${head('Zustand')}
 <body class="page-health">
-${appHeader({ current: 'einstellungen', user })}
+${appHeader({ current: 'zustand', user })}
 <div class="page-head">
   <div>
     <h1>Zustand</h1>

@@ -1,7 +1,9 @@
 import { ActionError } from '../cockpit/actions.js';
+import { sheetPages } from './page.js';
 
-/** Aktionen und Leseweg des Tagesbogens für `createWebHttp`. */
+/** Aktionen, Leseweg und die Seiten „Heute“ (src/sheet/page.js) des Tagesbogens für `createWebHttp`. */
 export function sheetRoutes({ sheets, inbox = null }) {
+  const web = sheetPages({ sheets });
   const json = (text) => {
     try {
       const v = JSON.parse(text || '{}');
@@ -14,11 +16,13 @@ export function sheetRoutes({ sheets, inbox = null }) {
   const free = (v) => (v === '1' ? true : v === '0' ? false : null);
   return {
     path: '/api/blatt',
+    pages: web.pages,
     async today(date, kinds) {
       const day = await sheets.today(date, kinds);
       return inbox ? { ...day, inbox: inbox.list(day.date) } : day;
     },
     actions: {
+      ...web.actions,
       '/aktion/blatt/erstellen': async (form) => ({
         message: 'Bogen erstellt',
         sheet: await sheets.create({ date: form.get('datum'), kind: form.get('art'), free: free(form.get('frei')), renew: form.get('neu') === '1' }),

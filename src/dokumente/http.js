@@ -171,7 +171,7 @@ export function documentRoutes({ documents, store, keyring, logger = console, no
 <html lang="de">
 ${head('Dokumente', { scripts: [assets.dokumenteCrypto, assets.dokumente] })}
 <body class="page-dokumente">
-${appHeader({ current: 'einstellungen', user: ctx.user })}
+${appHeader({ current: 'dokumente', user: ctx.user })}
 <div class="page-head"><div><h1>Dokumente</h1><p class="meta">Verträge, Nachweise und Fristen. Die Originale liegen verschlüsselt; öffnen kannst nur du, mit deinem Passkey.</p></div></div>
 <main class="dokumente" data-csrf="${esc(ctx.write.csrf)}" data-keyring="${ready ? '1' : '0'}">
 <p class="dok-status" role="status" aria-live="polite" data-dok-status hidden></p>

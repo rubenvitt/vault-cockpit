@@ -178,7 +178,7 @@ function page({ title, query = '', body, user, write = null, graph = false, flas
 ${head(title, { script: Boolean(write), scripts: scripts ?? [...(graph ? [assets.graphLib] : []), assets.graph] })}
 <body class="page-graph${whole ? ' page-graph-whole' : ''}">
 ${appHeader({ current: 'graph', user })}
-${whole ? '' : searchNav('graph', { fragen })}
+${whole ? '' : searchNav('graph')}
 <div class="page-head">
   <h1>${esc(title)}</h1>
   <form method="get" action="/graph" class="search${whole ? ' whole-search' : ''}" role="search"${notes ? ' data-notes="1"' : ''}><input type="search" name="q" value="${esc(query)}" placeholder="${whole ? 'Notiz im Graphen finden' : 'Vault durchsuchen'}" aria-label="${whole ? 'Notiz im Graphen finden' : 'Vault durchsuchen'}" enterkeyhint="search" autocomplete="off" spellcheck="false"><button type="submit" class="btn">Suchen</button></form>

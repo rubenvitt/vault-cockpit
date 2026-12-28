@@ -137,8 +137,8 @@ test('Palette: Wortanfang zählt mehr als Wortmitte, der Name mehr als Bereich u
   assert.deepEqual(names(rank('lesen woche')), []);
   assert.deepEqual(names(rank('xyz')), []);
   // Ohne Eingabe (oder nur Zeichen ohne Buchstaben) die ganze Liste in ihrer Reihenfolge.
-  assert.equal(rank('').length, 15);
-  assert.equal(names(rank('  '))[0], 'Woche');
+  assert.equal(rank('').length, 16);
+  assert.equal(names(rank('  '))[0], 'Heute');
 });
 
 test('Palette: Ziele, die es nicht in jeder Installation gibt, fehlen ohne Antwort des Servers', () => {
@@ -407,7 +407,7 @@ test('/api/palette: nur angemeldet; nennt die Ziele, die es gibt, in der Reihenf
   const all = hrefs(palette.targets);
 
   // Volle Ausstattung: genau die Ziele, die das Script kennt (Namen und Suchwörter stehen nur dort).
-  const full = server({ actions: {}, notes: {}, plan: {}, health: { failing: () => [] }, reading: { pages: pageOf(['/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/feeds', '/fragen']), actions: {} }, documents: { pages: pageOf(['/dokumente']), actions: {}, api: { matches: () => false } }, traum: { pages: pageOf(['/traeume']), actions: {}, prefix: '/traeume/' } });
+  const full = server({ actions: {}, notes: {}, plan: {}, health: { failing: () => [] }, reading: { pages: pageOf(['/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/feeds', '/fragen']), actions: {} }, documents: { pages: pageOf(['/dokumente']), actions: {}, api: { matches: () => false } }, traum: { pages: pageOf(['/traeume']), actions: {}, prefix: '/traeume/' }, sheets: { path: '/api/blatt', pages: pageOf(['/heute', '/heute/bogen']), actions: {} } });
   const res = await full('/api/palette');
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { ok: true, urls: all, capture: true });

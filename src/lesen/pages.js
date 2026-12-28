@@ -15,7 +15,7 @@ import { hidden, flashToast } from '../web/render.js';
  * ihren Namen (auf dem iPhone bleibt es bei „Mehr“, hervorgehoben:
  * Dort ist wenig Platz neben den Reitern). Auf breiten Bildschirmen stehen die Einträge aus „Mehr“ als
  * eigene Reiter daneben, in Gruppen mit Trennstrich (Verarbeiten · Feeds), und das Menü fällt weg (CSS, `.subnav-weit`).
- * Wissen und Fragen stehen unter „Suche“ (`searchNav` in src/web/layout.js).
+ * Wissen steht unter „Vault“ (`searchNav` in src/web/layout.js), Fragen ist ein eigener Reiter wie in der App.
  */
 const MAIN = [
   ['weiter', '/lesen/weiter', 'Weiter'],
@@ -68,8 +68,8 @@ export function readingPage(ctx, { key, title, body, scripts = [], heading = nul
 <html lang="de">
 ${head(title, { script: true, scripts })}
 <body class="page-lesen${bodyClass ? ` ${esc(bodyClass)}` : ''}">
-${appHeader({ current: search ? 'graph' : 'lesen', user: ctx.user })}
-${search ? searchNav(key, { fragen: true }) : readingNav(key, ctx.nav)}
+${appHeader({ current: key === 'fragen' ? 'fragen' : search ? 'graph' : 'lesen', user: ctx.user })}
+${key === 'fragen' ? '' : search ? searchNav(key) : readingNav(key, ctx.nav)}
 <div class="page-head">${heading ?? `<h1>${esc(title)}</h1>`}</div>
 <main class="lesen">
 ${body}
