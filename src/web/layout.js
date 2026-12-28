@@ -59,20 +59,36 @@ export const ICONS = {
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/>',
   logout: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  pen: '<path d="M12 20h8M4 20v-3.5L15.5 5a2.1 2.1 0 0 1 3 3L7 19.5z"/>',
+  ask: '<path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/><path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.9c0 1.5-2.2 1.9-2.2 3.1M12 16.4v.1"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  more: '<circle class="fill" cx="5.5" cy="12" r="1.6"/><circle class="fill" cx="12" cy="12" r="1.6"/><circle class="fill" cx="18.5" cy="12" r="1.6"/>',
+  doc: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>',
+  graph: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="9" r="2.5"/><circle cx="9" cy="18" r="2.5"/><path d="M8.2 7.2l7.6 1.2M7 8.3l1.4 7.3M16.4 10.9l-5.6 5.6"/>',
+  pulse: '<path d="M3 12h4l2.5-6 5 12 2.5-6h4"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
 };
 export const icon = (name, cls) => svg(ICONS[name], cls);
 
 /**
- * Hauptnavigation, oben und als Leiste unten (fünf Plätze). Rückblick und
- * Planen sind Ansichten der Woche und stehen als Umschalter im Seitenkopf
- * (`weekSwitch`), Wissen und Fragen unter „Suche“ (`searchNav`).
+ * Hauptnavigation wie die Reiter der App (ios/Cockpit/Native/MainView.swift): Heute (das Blatt mit
+ * den Bögen), Lesen und Fragen, oben und als Leiste unten. Alles Weitere steht wie in der App
+ * hinter Knöpfen: Suche (Befehlspalette), Hinzufügen, Einstellungen und „Mehr“ mit Woche,
+ * Träume, Dokumenten, Vault und Zustand (`MORE`).
  */
 const NAV = [
-  ['woche', '/', 'Woche', 'week'],
+  ['heute', '/heute', 'Heute', 'pen'],
   ['lesen', '/lesen', 'Lesen', 'book'],
+  ['fragen', '/fragen', 'Fragen', 'ask'],
+];
+
+/** Hinter „Mehr“; `current` dieser Seiten markiert den Knopf. Rückblick und Planen sind Ansichten der Woche. */
+const MORE = [
+  ['woche', '/', 'Woche', 'week'],
   ['traeume', '/traeume', 'Träume', 'moon'],
-  ['graph', '/graph', 'Suche', 'search'],
-  ['einstellungen', '/einstellungen', 'Einstellungen', 'settings'],
+  ['dokumente', '/dokumente', 'Dokumente', 'doc'],
+  ['graph', '/graph', 'Vault und Graph', 'graph'],
+  ['zustand', '/zustand', 'Zustand', 'pulse'],
 ];
 
 let navBadges = () => ({});
@@ -94,23 +110,25 @@ export function weekSwitch(weekId, current, { plan = true, thisWeek = false } = 
 }
 
 /**
- * Unternavigation unter „Suche“: der ganze Vault (Suche und Graph), die
- * Synthesen (`/wissen`) und, mit `fragen`, das Gespräch mit Claude (`/fragen`).
+ * Unternavigation im Vault: Suche und Graph, dazu die Synthesen (`/wissen`). Fragen ist ein
+ * eigener Reiter wie in der App.
  */
-export function searchNav(current, { fragen = false } = {}) {
-  const items = [['graph', '/graph', 'Vault'], ['wissen', '/wissen', 'Wissen'], ...(fragen ? [['fragen', '/fragen', 'Fragen']] : [])];
+export function searchNav(current) {
+  const items = [['graph', '/graph', 'Vault'], ['wissen', '/wissen', 'Wissen']];
   return `<nav class="subnav tabs" aria-label="Suche">${items.map(([key, href, label]) => `<a href="${href}" class="subnav-link"${key === current ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
 }
 
 /**
- * Kopfzeile mit Marke, Auslöser der Befehlspalette und Hauptnavigation, darunter (in `body`) dieselbe
- * Navigation als Leiste für schmale Bildschirme. `links` überschreibt Ziele,
- * z. B. die angezeigte Woche. `alert` (fertiges HTML, siehe
- * health-render.js) steht vor dem Abmelden, etwa der Hinweis auf gestörte Dienste.
+ * Kopfzeile mit Marke, Auslöser der Befehlspalette, den Reitern und den Knöpfen der App
+ * (Hinzufügen, Einstellungen, „Mehr“), darunter (in `body`) dieselben Reiter als Leiste für
+ * schmale Bildschirme. `links` überschreibt Ziele, z. B. die angezeigte Woche. `alert`
+ * (fertiges HTML, siehe health-render.js) steht vor den Knöpfen, etwa der Hinweis auf
+ * gestörte Dienste.
  *
- * Zwischen Marke und Navigation steht der Auslöser der Befehlspalette
- * (`data-palette`, /static/ui.js): mit JavaScript öffnet er sie wie ⌘K bzw.
- * Strg+K und zeigt das Kürzel im `<kbd>`, ohne ist er ein Link zur Suche.
+ * Zwischen Marke und Reitern steht der Auslöser der Befehlspalette (`data-palette`,
+ * /static/ui.js): mit JavaScript öffnet er sie wie ⌘K bzw. Strg+K und zeigt das Kürzel im
+ * `<kbd>`, ohne ist er ein Link zur Suche. „Mehr“ ist ein `<details>` und klappt ohne
+ * JavaScript auf; die Zahl ungesehener Träume steht am Knopf und am Eintrag.
  */
 export function appHeader({ current = null, user = null, links = {}, alert = '' } = {}) {
   let badges = {};
@@ -119,15 +137,29 @@ export function appHeader({ current = null, user = null, links = {}, alert = '' 
   } catch {
     /* ohne Zahl: die Kopfzeile darf nie an einem Zähler scheitern */
   }
-  const items = NAV.map(([key, href, label, ic]) => ({ key, href: links[key] ?? href, label, ic, n: Number(badges[key]) || 0 }));
+  const entry = ([key, href, label, ic]) => ({ key, href: links[key] ?? href, label, ic, n: Number(badges[key]) || 0 });
+  const items = NAV.map(entry);
+  const more = MORE.map(entry);
   const badge = (n) => (n > 0 ? `<span class="nav-badge" aria-label="${n} ungesehen">${n}</span>` : '');
-  const link = (i, cls) =>
-    `<a href="${esc(i.href)}" class="${cls}"${i.key === current ? ' aria-current="page"' : ''}>${icon(i.ic)}<span>${i.label}</span>${badge(i.n)}</a>`;
+  const here = (key) => (key === current ? ' aria-current="page"' : '');
+  const link = (i, cls) => `<a href="${esc(i.href)}" class="${cls}"${here(i.key)}>${icon(i.ic)}<span>${i.label}</span>${badge(i.n)}</a>`;
+  const unseen = more.reduce((sum, i) => sum + i.n, 0);
+  const inMore = more.some((i) => i.key === current);
   return `<header class="app-header">
-  <a href="/" class="brand" aria-label="Laterne, zur Woche">${icon('flame', 'brand-mark')}<span class="brand-name">Laterne</span></a>
+  <a href="/heute" class="brand" aria-label="Laterne, zu Heute">${icon('flame', 'brand-mark')}<span class="brand-name">Laterne</span></a>
   <a href="/graph" class="palette-open" data-palette>${icon('search')}<span>Suchen</span><kbd hidden></kbd></a>
   <nav class="app-nav" aria-label="Hauptnavigation">${items.map((i) => link(i, 'nav-link')).join('')}</nav>${alert}
-  <form method="post" action="/logout" class="logout"><button type="submit" class="nav-link quiet" title="${esc(user ? `Abmelden (${user})` : 'Abmelden')}">${icon('logout')}<span>Abmelden</span></button></form>
+  <div class="app-tools">
+    <a href="/lesen/hinzufuegen" class="tool-button" title="Hinzufügen: Adresse speichern oder PDF hochladen" aria-label="Hinzufügen"${here('hinzufuegen')}>${icon('plus')}</a>
+    <a href="/einstellungen" class="tool-button" title="Einstellungen" aria-label="Einstellungen"${here('einstellungen')}>${icon('settings')}</a>
+    <details class="more-menu">
+      <summary class="tool-button" title="Mehr" aria-label="Mehr${unseen ? `, ${unseen} ungesehen` : ''}"${inMore ? ' data-current' : ''}>${icon('more')}${unseen ? '<span class="more-dot" aria-hidden="true"></span>' : ''}</summary>
+      <div class="more-panel">
+        <nav aria-label="Mehr">${more.map((i) => link(i, 'more-link')).join('')}</nav>
+        <form method="post" action="/logout" class="logout"><button type="submit" class="more-link" title="${esc(user ? `Abmelden (${user})` : 'Abmelden')}">${icon('logout')}<span>Abmelden</span></button></form>
+      </div>
+    </details>
+  </div>
 </header>
 <nav class="tabbar" aria-label="Hauptnavigation unten">${items.map((i) => link(i, 'tab')).join('')}</nav>`;
 }

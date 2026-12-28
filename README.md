@@ -434,6 +434,26 @@ versucht es erneut.
 
 ### Web-Cockpit
 
+Das Web-Cockpit ist gebaut wie die App: dasselbe Designsystem (Tinte auf Papier,
+Linien statt Schatten, Rot nur als Signal; `ios/Cockpit/Native/Theme.swift` und
+`Blatt/Ink.swift`, im Web die Tokens in `cockpit.css`) und dieselben Reiter
+**Heute · Lesen · Fragen**. Rechts in der Kopfzeile stehen wie in der App
+Hinzufügen und Einstellungen, dazu **Mehr** mit Woche, Träume, Dokumenten,
+Vault (Suche und Graph) und Zustand; gesucht wird über die Befehlspalette (⌘K).
+
+**Heute** (`/heute`, `src/sheet/page.js`) ist das Blatt wie in der App: worum es
+diese Woche geht, der Bogen, der gerade dran ist (ab `reviewHour` der
+Abschluss, sonntags und montags die Wochenbögen oben, anstehende Rituale),
+Eingang mit den Zielen Notiz, Aufgabe und Erlebtes, Aufgaben in der Reihenfolge
+aus Zunder zum Abhaken, Termine und eine Schnelleingabe in den Eingang. Mit
+`?datum=` blättert man eine Woche vor und zurück. Ein Bogen (`/heute/bogen?art=…&datum=…`)
+ist ein Formular mit allen Bausteinen auf einer Seite (Interviews wie in einer
+App ohne Interview), mit Claudes Vorschlag vorbelegt; `/aktion/blatt/formular`
+übersetzt die Felder in die Antworten der App. Danach stehen Auswertung,
+Rückfrage, vorgeschlagene Aufgaben und alles Eingetragene mit Rückgängig da.
+Ohne JavaScript ist alles ein Formular; solange Claude vorbereitet oder
+auswertet, lädt die Seite von selbst neu.
+
 Unter `<PUBLIC_URL>/` liegt die Wochenansicht. Sie beantwortet zuerst „Was zählt
 heute, was diese Woche?“: In der laufenden Woche stehen oben **Heute** (Termine
 von heute und die Big Rocks, die heute fällig oder seit Wochenbeginn überfällig
@@ -559,14 +579,13 @@ an: im Ordner und Feuersturm der letzten Feuer-Notiz, Wochennummer und Dateiname
 weitergezählt, mit leeren Tabellen für Schritte und Flammen. Nach W12 legt das
 Cockpit keine an, dann gehört ein neuer Feuersturm in Obsidian geplant. Der **Wochenrückblick**
 unter `/rueckblick` (Umschalter **Planen · Woche · Rückblick** im Seitenkopf der
-Woche, `?woche=` für frühere Wochen; in Kopfzeile und Leiste unten stehen nur
-Woche, Lesen, Suche und Einstellungen, VCP-145) zeigt je
+Woche, `?woche=` für frühere Wochen; die Woche selbst steht unter „Mehr“ in der Kopfzeile) zeigt je
 Bereich, was erledigt war und was geplant war (Phönix-Schritte und in der Woche
 Fälliges), was außerdem erledigt wurde, die Flammen-Zeit der Woche und was offen
 blieb. Die Flammen-Zeit zählt auch Blöcke an Aufgaben, die ungeplant gebrannt
 haben, mit denselben Minuten wie die Tabelle in der Feuer-Notiz.
 
-**Wissen** (unter „Suche“, Reiter Vault · Wissen · Fragen): `/wissen` sucht mit einer Frage in den Synthesen (Frontmatter
+**Wissen** (unter „Vault“, Reiter Vault · Wissen): `/wissen` sucht mit einer Frage in den Synthesen (Frontmatter
 `type: synthesis`, Hybrid-Suche mit Typfilter; `/api/suche` kennt `type` auch),
 filtert nach Querverbindung (`art`) und Status (z. B. Entwurf) und listet die
 zuletzt bewegten nach `updated`; alles über ein GET-Formular ohne JavaScript.
@@ -796,9 +815,9 @@ einer dieser Seiten, trägt der Knopf ihren Namen, auf dem iPhone bleibt es bei
 „Mehr“, hervorgehoben). Ab 1100 px Breite stehen die Einträge aus „Mehr“ als
 Reiter daneben, in Gruppen mit Trennstrich: Ingest,
 rechts Feeds (VCP-145). Die Zahl bereiter Ingest-Entwürfe steht an „Weiter“ und
-an „Ingest“, breit nur an „Ingest“. `/lesen` führt zu „Weiter“. Wissen und Fragen
-stehen unter **Suche** (Reiter Vault · Wissen · Fragen), die Suche hat auch in
-der Leiste unten ihren Platz.
+an „Ingest“, breit nur an „Ingest“. `/lesen` führt zu „Weiter“. Wissen steht
+unter **Vault** (Reiter Vault · Wissen, über „Mehr“ in der Kopfzeile), Fragen ist
+ein eigener Reiter, gesucht wird über die Befehlspalette (⌘K).
 
 **Weiter** (`/lesen/weiter`, `src/lesen/weiter.js`) zeigt, wo jeder Text im Ablauf
 steht und was als Nächstes geht. Der Ablauf: gespeichert → gelesen →

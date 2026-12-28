@@ -257,7 +257,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   const secure = publicUrl.startsWith('https://');
   const sessions = createSessions({ signer, settings, allowedSubjects, secure, now });
   // Seiten aus Lesen und Dokumenten: gleiches `ctx`, Meldungen per Cookie (siehe `backPage`).
-  const READING_PAGES = { ...reading?.pages, ...documents?.pages, ...traum?.pages };
+  const READING_PAGES = { ...reading?.pages, ...documents?.pages, ...traum?.pages, ...sheets?.pages };
   // Aktionen mit Datei: Aktion → Größenlimit (`multipart/form-data`).
   const UPLOADS = { ...reading?.uploads, ...documents?.uploads };
   // iOS-App: Login über das System-Blatt, Geräte-Token, JSON-API (VCP-91).
@@ -1274,7 +1274,8 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   const OFFLINE_LISTS = new Set(['/lesen/stapel', '/lesen/eingang']);
   /** Seite aus dem Bereich Lesen (src/lesen/http.js). */
   async function readingPage(req, res, url, session, handler = READING_PAGES[url.pathname]) {
-    const r = await handler({ method: req.method, url, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading?.nav ?? null });
+    // `alert` und `canToggle` für „Heute“ (src/sheet/page.js): gestörte Dienste, Abhaken über `/aktion/status`.
+    const r = await handler({ method: req.method, url, user: session.name ?? session.sub, tz: settings.get().tz, write: { csrf: csrfOf(req), back: url.pathname + url.search }, flash: takeFlash(req, res), nav: reading?.nav ?? null, alert: health ? healthAlert(health.failing()) : '', canToggle: Boolean(actions) });
     if (r.redirect) return redirect(res, r.redirect);
     // Leseansicht, Stapel (VCP-80) und Eingang (VCP-144) darf der Service Worker für offline behalten; welche Artikel, sagt `/api/lesen/offline`.
     const offline = r.html && (r.status ?? 200) === 200 && (url.pathname === '/lesen/doc' || (OFFLINE_LISTS.has(url.pathname) && !url.search)) ? { [OFFLINE_MARK]: 'lesen' } : {};
@@ -1323,7 +1324,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
    * steht nur, welche davon es in dieser Installation gibt. Planen (ohne Zunder),
    * Ingest, Fragen und Zustand sind eigene Routen und fehlen sonst.
    */
-  const PALETTE_PAGES = ['/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/einstellungen', '/zustand'];
+  const PALETTE_PAGES = ['/heute', '/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/einstellungen', '/zustand'];
   ROUTES.add('/api/palette');
 
   return {

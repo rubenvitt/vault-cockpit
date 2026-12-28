@@ -1543,7 +1543,7 @@ test('Rückblick: Kennzahlen, Balken als SVG ohne Inline-Styles, Navigation', as
     assert.match(html, /1 offen geblieben/);
     assert.equal((await call('/rueckblick?woche=kaputt')).status, 400);
     // Rückblick ist eine Ansicht der Woche: Umschalter im Seitenkopf statt eigener Platz in der Navigation.
-    assert.match(html, /<a href="\/" class="nav-link" aria-current="page">/);
+    assert.match(html, /<a href="\/" class="more-link" aria-current="page">/);
     assert.match(html, /<nav class="segments" aria-label="Ansicht der Woche"><a href="\/\?woche=2026-W42">Woche<\/a><a href="\/rueckblick\?woche=2026-W42" aria-current="page">Rückblick<\/a><\/nav>/);
     const week = await (await call('/')).text();
     assert.match(week, /<nav class="segments" aria-label="Ansicht der Woche"><a href="\/" aria-current="page">Woche<\/a><a href="\/rueckblick\?woche=2026-W42">Rückblick<\/a><\/nav>/);
@@ -1922,7 +1922,7 @@ test('Wissen: Fragesuche mit Typfilter, Synthese-Kopf und offene Punkte nach Zun
       assert.match(html, /<h2>Treffer<\/h2><ul class="results"><li><a href="\/notiz\?pfad=wiki%2Fsynthesis%2FA\.md">Architektur statt Disziplin<\/a>/);
       assert.match(html, /<option selected>entwurf<\/option>/);
       // Wissen steht unter „Suche“, neben dem ganzen Vault.
-      assert.match(html, /<a href="\/graph" class="nav-link" aria-current="page">/);
+      assert.match(html, /<a href="\/graph" class="more-link" aria-current="page">/);
       assert.match(html, /<nav class="subnav tabs" aria-label="Suche"><a href="\/graph" class="subnav-link">Vault<\/a><a href="\/wissen" class="subnav-link" aria-current="page">Wissen<\/a><\/nav>/);
       assert.match(html, /<a href="\/graph\?q=Struktur">Ganzen Vault durchsuchen<\/a>/);
       // Die Suche bekommt nur die Synthesen, die die Filter erfüllen.

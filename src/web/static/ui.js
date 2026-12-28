@@ -127,6 +127,7 @@
    * Adressen in derselben Reihenfolge).
    */
   const TARGETS = [
+    { href: '/heute', label: 'Heute', hint: 'Das Blatt: Bögen, Aufgaben, Termine', words: 'Blatt Tag Bogen Tagesbogen Abschluss', optional: true },
     { href: '/', label: 'Woche', hint: 'Heute, Feuer, Big Rocks', words: 'Heute Feuer Big Rocks Termine Kalender Aufgaben Inbox' },
     { href: '/planen', label: 'Planen', area: 'Woche', hint: 'Aufgaben in die Woche holen', words: 'Aufgaben Zunder Flammen Wochenplan', optional: true },
     { href: '/rueckblick', label: 'Rückblick', area: 'Woche', hint: 'Erledigt gegen geplant', words: 'Erledigt Geplant Review Bilanz Auswertung' },
@@ -137,7 +138,7 @@
     { href: '/lesen/feeds', label: 'Feeds', area: 'Lesen', hint: 'Abos verwalten', words: 'Abos RSS Newsletter Quellen' },
     { href: '/graph', label: 'Suche', hint: 'Vault durchsuchen, Graph', words: 'Vault Graph Notizen finden' },
     { href: '/wissen', label: 'Wissen', area: 'Suche', hint: 'Synthesen', words: 'Synthesen Thesen' },
-    { href: '/fragen', label: 'Fragen', area: 'Suche', hint: 'Gespräch mit Claude', words: 'Gespräch Claude Chat', optional: true },
+    { href: '/fragen', label: 'Fragen', hint: 'Gespräch mit Claude', words: 'Gespräch Claude Chat', optional: true },
     { href: '/dokumente', label: 'Dokumente', hint: 'Verträge, Nachweise, Fristen', words: 'Verträge Versicherung Gehalt Nachweise Fristen Ablage Upload Passkey verschlüsselt', optional: true },
     { href: '/traeume', label: 'Träume', hint: 'Nächtliche Konsolidierung, Berichte', words: 'Traum Träume Mycel Bericht Nacht Konsolidierung', optional: true },
     { href: '/einstellungen', label: 'Einstellungen', hint: 'Kalender, Zugänge, Sicherung', words: 'Kalender Zugänge Sicherung Token Backup Zunder Mail Sync Anzeige' },
