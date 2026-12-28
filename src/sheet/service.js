@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ActionError } from '../cockpit/actions.js';
 import { addDays, localDate, zonedParts } from '../cockpit/week.js';
 import { CAPTURE_ID } from '../capture/router.js';
-import { cleanAnswers, cleanRemarks, cleanSheet, fullAnswer, fallbackSheet, freeGap, line, plain, sheetSchema, withFocus } from './blocks.js';
+import { cleanAnswers, cleanRemarks, cleanSheet, fullAnswer, LIMIT, sentences, fallbackSheet, freeGap, line, plain, sheetSchema, withFocus } from './blocks.js';
 import { createApplier, H, planEntries } from './apply.js';
 import { clock, sectionText } from './collect.js';
 import { createRequest, evaluateRequest, evaluationSchema, ritualRequest, weekRequest } from './prompts.js';
@@ -319,19 +319,19 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       return;
     }
     const asked = sheet.evaluation?.question ?? null;
-    const options = (raw.question?.options ?? []).map((o) => line(o, 120)).filter(Boolean).slice(0, 4);
-    const text = line(raw.question?.text, 200);
+    const options = (raw.question?.options ?? []).map((o) => sentences(o, LIMIT.option)).filter(Boolean).slice(0, 4);
+    const text = sentences(raw.question?.text, LIMIT.question);
     const score = sheet.kind === 'review' && Number.isInteger(raw.score) ? Math.min(10, Math.max(0, raw.score)) : null;
     sheet.evaluation = {
-      conclusion: line(raw.conclusion, 1200),
-      patterns: (raw.patterns ?? []).map((p) => line(p, 300)).filter(Boolean).slice(0, 2),
+      conclusion: sentences(raw.conclusion, LIMIT.situation),
+      patterns: (raw.patterns ?? []).map((p) => sentences(p, LIMIT.reason)).filter(Boolean).slice(0, 2),
       // Schon übernommene Vorschläge bleiben, damit ihre Einträge ihren Bezug behalten.
       tasks: [
         ...(sheet.evaluation?.tasks ?? []).filter((t) => t.entry),
-        ...(raw.tasks ?? []).map((t) => ({ id: randomUUID().slice(0, 8), title: line(t?.title, 200), reason: line(t?.reason, 300), entry: null })).filter((t) => t.title).slice(0, 3),
+        ...(raw.tasks ?? []).map((t) => ({ id: randomUUID().slice(0, 8), title: sentences(t?.title, LIMIT.option), reason: sentences(t?.reason, LIMIT.reason), entry: null })).filter((t) => t.title).slice(0, 3),
       ],
       score,
-      scoreReason: score === null ? null : line(raw.scoreReason, 300),
+      scoreReason: score === null ? null : sentences(raw.scoreReason, LIMIT.reason),
       question: asked ?? (text && options.length >= 2 ? { text, options, answer: null } : null),
     };
     sheet.evaluationError = null;

@@ -210,7 +210,7 @@ export function createRitualCollector({ index }) {
       const holder = holderOf(parent.frontmatter);
       const weeks = weeksOf(parent);
       const direction = plain(sectionText(text, 'Richtung').split(/\n\s*\n/)[0] ?? '').slice(0, 400);
-      const updrafts = listItems(sectionText(text, 'Aufwinde')).slice(0, 6).map((t, i) => ({ id: `u${i + 1}`, text: line(plain(t), 120) }));
+      const updrafts = listItems(sectionText(text, 'Aufwinde')).slice(0, 6).map((t, i) => ({ id: `u${i + 1}`, text: line(plain(t), 500) }));
       const facts = {
         direction: direction || null,
         updrafts: updrafts.map((u) => u.text),

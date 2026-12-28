@@ -425,7 +425,7 @@ private struct SheetCard: View {
                     Spacer()
                     Text(state(sheet, draft)).font(.footnote).foregroundStyle(draft?.error == nil ? Ink.muted : Ink.signal)
                 }
-                if let text = sheet?.evaluation?.conclusion ?? sheet?.situation { Text(verbatim: text).font(.subheadline).foregroundStyle(Ink.ink2).lineLimit(5) }
+                if let text = sheet?.evaluation?.conclusion ?? sheet?.situation { Text(verbatim: text).font(.subheadline).foregroundStyle(Ink.ink2).fixedSize(horizontal: false, vertical: true) }
                 Button(title(sheet, draft)) { open(sheet) }
                     .buttonStyle(InkButton(filled: sheet?.state == .open || sheet == nil, wide: true))
                     .disabled(sheet == nil && isPreparing)

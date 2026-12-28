@@ -84,7 +84,7 @@ export function createWeekCollector({ index, collector, settings, zunder, now = 
       const direction = sectionNamed(stormText, 'Richtung');
       const upwindText = sectionNamed(stormText, 'Aufwinde');
       const upwinds = listItems(upwindText);
-      const goals = (upwinds.length ? upwinds : [...stormText.matchAll(/^### (Ziel .+)$/gm)].map((m) => m[1])).slice(0, 5).map((t, i) => ({ id: `g${i + 1}`, text: plain(line(t, 120)), hint: '' }));
+      const goals = (upwinds.length ? upwinds : [...stormText.matchAll(/^### (Ziel .+)$/gm)].map((m) => m[1])).slice(0, 5).map((t, i) => ({ id: `g${i + 1}`, text: plain(line(t, 500)), hint: '' }));
       const stormGoals = upwinds.length || direction ? [`## Richtung\n\n${direction}`, `## Aufwinde\n\n${upwindText}`].join('\n\n') : sectionText(stormText, 'Ziele (max. 3)') || stormText.slice(0, 6000);
       const last = index.notesOfType(REVIEW_TYPE).find((n) => String(n.frontmatter.zeitraum ?? '').includes(dmy(addDays(monday, -7))));
       const review = bodyOf(visible(last?.path));

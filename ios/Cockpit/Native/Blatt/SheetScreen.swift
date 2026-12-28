@@ -227,7 +227,7 @@ extension SheetScreen {
                     ForEach(answered.indices, id: \.self) { i in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: answered[i].0).font(.footnote).foregroundStyle(Ink.muted)
-                            Text(verbatim: answered[i].1).lineLimit(3)
+                            Text(verbatim: answered[i].1).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
