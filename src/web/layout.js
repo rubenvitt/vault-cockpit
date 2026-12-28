@@ -18,7 +18,7 @@ export function versionAssets(versions) {
 }
 
 /** Farbe der Statusleiste, passend zu `--bg` in cockpit.css. */
-export const THEME = { light: '#f7f5f1', dark: '#141311' };
+export const THEME = { light: '#ffffff', dark: '#0a0a0a' };
 
 /**
  * `script` lädt `/static/cockpit.js`, `scripts` weitere eigene Dateien (z. B. den Graphen).
