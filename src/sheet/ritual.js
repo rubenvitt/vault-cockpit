@@ -288,6 +288,7 @@ export function ritualEntries(sheet, add) {
   add('ritualNote', { stormReview: 'Rückblick-Notiz des Feuersturms', ashes: 'Notiz zur Aschezeit', eraReview: 'Notiz zum Ära-Blick', stormPlan: `Neue Notiz „${planned}“`, flightPlan: `Neue Notiz „${planned}“` }[sheet.kind]);
   if (heading) add('ritualLink', `Link in „${sheet.ritual.title}“`);
   if (sheet.ritual.table) add('ritualTable', `${sheet.kind === 'flightPlan' ? 'Kurs' : 'Status'} in „${baseName(sheet.ritual.table)}“`);
+  if (sheet.kind === 'eraReview' && sheet.ritual.table) add('ritualYear', `Jahresbilanz in „${baseName(sheet.ritual.table)}“`);
   if (closes) add('ritualClose', closes);
 }
 
@@ -397,6 +398,42 @@ export const ERA_QUESTIONS = {
   reachable: 'Was ist unter heutigen Umständen erreichbar?',
   course: 'Welchen Kurs nimmt der nächste Flug?',
 };
+
+/** Abschnitt der Ära-Notiz, in dem jedes Jahr seine Bilanz bekommt. */
+export const YEAR_HEADING = 'Jährliche Zwischenbilanz';
+const ERA_SHORT = { real: 'Wahr geworden', notMore: 'Nicht mehr', reachable: 'Erreichbar', course: 'Kurs' };
+
+/**
+ * „Jährliche Zwischenbilanz“ mit der Kurzfassung des Ära-Blicks unter „### Jahr N (JJJJ)“.
+ * Platzhalter wie „> Wird beim Ära-Blick … ausgefüllt.“ fallen weg, Eigenes bleibt stehen;
+ * fehlt das Jahr, kommt es ans Ende. Steht der Link schon da, bleibt alles, wie es ist.
+ */
+export function yearBalance(section, { ritual, blocks, answers }, note) {
+  const lines = String(section ?? '').split('\n');
+  const year = String(ritual.year);
+  const isHead = (l) => /^#{1,3}\s/.test(l);
+  let at = lines.findIndex((l) => /^###\s/.test(l) && new RegExp(`(^|\\D)${year}(\\D|$)`).test(l));
+  if (at === -1) {
+    lines.push('', `### ${year}`);
+    at = lines.length - 1;
+  }
+  const next = lines.findIndex((l, i) => i > at && isHead(l));
+  const end = next === -1 ? lines.length : next;
+  const body = lines.slice(at + 1, end);
+  if (body.some((l) => l.includes(`[[${note}`))) return String(section ?? '').trim();
+  const kept = body.filter((l) => !/^>.*(ausgefüllt|ausfüllen)/i.test(l.trim())).join('\n').trim();
+  const answer = (use) => {
+    const b = blocks.find((x) => x.use === use && answers[x.id]);
+    return b ? answerText(b, answers[b.id], plain).trim().replace(/\s*\n\s*/g, ' ') : '';
+  };
+  const summary = [
+    `> Aus dem [[${note}|Ära-Blick]] vom ${dmy(ritual.today)}.`,
+    '',
+    ...Object.keys(ERA_QUESTIONS).filter(answer).map((use) => `- **${ERA_SHORT[use]}:** ${answer(use)}`),
+  ];
+  const filled = [...(kept ? [kept, ''] : []), ...summary].join('\n').trim();
+  return [...lines.slice(0, at + 1), '', filled, ...(end < lines.length ? ['', ...lines.slice(end)] : [])].join('\n').trim();
+}
 
 export function ritualNote(sheet) {
   const { kind, ritual, blocks, answers } = sheet;
