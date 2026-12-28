@@ -173,6 +173,9 @@ export function createSyncJournal({
     diffs: db.prepare(`SELECT s.device, d.name, s.path, s.kind, s.since, s.last_seen, s.resolved_at FROM shadow_diffs s LEFT JOIN devices d ON d.id = s.device
       WHERE s.resolved_at IS NULL OR s.resolved_at >= ? ORDER BY d.name, s.resolved_at IS NOT NULL, s.since`),
     pruneDiffs: db.prepare('DELETE FROM shadow_diffs WHERE resolved_at IS NOT NULL AND resolved_at < ?'),
+    forgetDevice: db.prepare('DELETE FROM devices WHERE id = ?'),
+    forgetDiffs: db.prepare('DELETE FROM shadow_diffs WHERE device = ?'),
+    forgetReport: db.prepare('DELETE FROM shadow_reports WHERE device = ?'),
   };
 
   // seq zählt nur hoch, auch über Grabsteine hinweg; `meta.seq` hält den
@@ -459,16 +462,40 @@ export function createSyncJournal({
       stmt.device.run(id, name ?? null, client, t, pulled ? t : null, pushed ? t : null, cursor);
     },
 
+    /**
+     * Geräte, die sich gemeldet haben, zuletzt gesehene zuerst. `client` ist
+     * die Kopfzeile `x-sync-client` (z. B. `obsidian-plugin/0.3.0`),
+     * `lastSyncAt` der letzte echte Abgleich (holen oder schicken).
+     */
     devices: () =>
-      stmt.devices.all().map((d) => ({
-        id: d.id,
-        name: d.name,
-        client: d.client,
-        seenAt: d.seen_at ? new Date(Number(d.seen_at)).toISOString() : null,
-        pullAt: d.pull_at ? new Date(Number(d.pull_at)).toISOString() : null,
-        pushAt: d.push_at ? new Date(Number(d.push_at)).toISOString() : null,
-        cursor: d.cursor == null ? null : Number(d.cursor),
-      })),
+      stmt.devices.all().map((d) => {
+        const iso = (ms) => (ms ? new Date(Number(ms)).toISOString() : null);
+        const last = Math.max(Number(d.pull_at ?? 0), Number(d.push_at ?? 0));
+        return {
+          id: d.id,
+          name: d.name,
+          client: d.client,
+          seenAt: iso(d.seen_at),
+          pullAt: iso(d.pull_at),
+          pushAt: iso(d.push_at),
+          lastSyncAt: iso(last),
+          cursor: d.cursor == null ? null : Number(d.cursor),
+        };
+      }),
+
+    /** Vergisst ein Gerät samt seinen Vergleichsberichten, etwa nach dem Widerruf seines Tokens. */
+    forgetDevice(id) {
+      db.exec('BEGIN');
+      try {
+        stmt.forgetDevice.run(id);
+        stmt.forgetDiffs.run(id);
+        stmt.forgetReport.run(id);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    },
 
     readOnly,
 

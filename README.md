@@ -211,9 +211,13 @@ Obsidian Headless der Standard.
 - Einschalten im Web-Cockpit unter **Einstellungen → Sync** („Eigener Sync“),
   den Sidecar `vault-sync` vorher stoppen (genau ein Sync pro Ordner). Der Wechsel
   wirkt ohne Neustart; solange der eigene Sync aus ist, antwortet `/sync/v1` mit 503.
-- Jedes Gerät bekommt unter Einstellungen → API-Tokens einen eigenen Token mit dem
-  Recht **Sync**; der Tokenname ist der Gerätename. Ein Sync-Token liest und
-  schreibt den ganzen Vault, auch vertrauliche Ordner. Widerrufen wirkt sofort.
+- Jedes Gerät legst du unter **Einstellungen → Sync-Geräte** an: ein eigener
+  Token mit dem Recht **Sync**, einmal angezeigt mit QR-Code und Link
+  `obsidian://cockpit-sync?…`, die das Plugin einrichten. Der Name ist der
+  Gerätename. Ein Sync-Token liest und schreibt den ganzen Vault, auch
+  vertrauliche Ordner. Die Liste zeigt je Gerät zuletzt gesehen, letzten
+  Abgleich und Plugin-Version, ebenso Zustand → Sync und `vault_stats`
+  (`sync.devices`). Widerrufen wirkt sofort, auch auf laufendes Long-Polling.
 - Synchronisiert wird jede Datei außer versteckten Pfaden (`.obsidian`, `.trash`,
   `.git` …), bis 100 MB je Datei. Die Ausschlüsse der Policy gelten hier nicht,
   sie regeln nur den Index.

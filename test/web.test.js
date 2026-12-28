@@ -131,7 +131,7 @@ async function reloginHref(res) {
   return (await res.text()).match(/href="(\/login\?next=[^"]*)" class="btn primary"/)[1].replace(/&amp;/g, '&');
 }
 
-async function withServer(run, idpOptions = {}, { clientSecret = null, allowedSubjects = ['ruben'], calendars = null, actions = null, notes = null, shortcuts = [], clock = null, search: searchFn = search, zunder = true, wholeGraph = null, areas = undefined, sheets = null } = {}) {
+async function withServer(run, idpOptions = {}, { clientSecret = null, allowedSubjects = ['ruben'], calendars = null, actions = null, notes = null, shortcuts = [], clock = null, search: searchFn = search, zunder = true, wholeGraph = null, areas = undefined, sheets = null, syncDevices = null } = {}) {
   const idp = fakeIdp(idpOptions);
   const settings = createSettingsStore({ defaults: { tz: 'Europe/Berlin', inboxFolder: 'inbox', ...(zunder ? { zunderUrl: 'https://zunder.env', zunderToken: 'zt_env' } : {}) }, logger: quiet });
   const tokens = createTokenStore({ logger: quiet });
@@ -148,6 +148,7 @@ async function withServer(run, idpOptions = {}, { clientSecret = null, allowedSu
     wholeGraph,
     search: searchFn,
     sheets,
+    syncDevices,
     oidc: createOidcLogin({ issuer: ISSUER, clientId: CLIENT, clientSecret, redirectUri: 'https://vault.test/auth/callback', allowedSubjects, fetch: idp.fetch }),
     sessionSecret: SECRET,
     publicUrl: 'https://vault.test',
@@ -748,6 +749,56 @@ test('API-Tokens: anlegen zeigt den Klartext einmal, widerrufen, nur angemeldet 
     assert.ok(!tokens.verify(plain));
     assert.equal((await call('/einstellungen/tokens')).headers.get('location'), '/einstellungen');
   });
+});
+
+test('Sync-Geräte: anlegen mit Link und QR-Code, Stand je Gerät, widerrufen nur Sync-Tokens (VCP-123)', async () => {
+  const journal = new Map();
+  const syncDevices = () => ({ on: true, readOnly: false, devices: [...journal.values()] });
+  await withServer(async ({ call, login, tokens, settings }) => {
+    await login('/einstellungen');
+    settings.save({ ...settings.stored(), vaultName: 'r notes' });
+    const first = await (await call('/einstellungen')).text();
+    assert.match(first, /<section id="geraete">/);
+    assert.match(first, /href="#geraete"/);
+    assert.match(first, /Noch keine Geräte/);
+    const csrf = csrfFrom(first);
+    assert.equal((await call('/einstellungen/geraete', { method: 'POST', form: { name: 'iPhone' } })).status, 403);
+
+    const created = await call('/einstellungen/geraete', { method: 'POST', form: { name: 'iPhone', csrf }, origin: 'https://vault.test' });
+    assert.equal(created.status, 200);
+    const html = await created.text();
+    const [{ id, scope }] = tokens.list();
+    assert.equal(scope, 'sync');
+    const plain = html.match(/<code>(vct_[\w-]+)<\/code>/)[1];
+    assert.ok(tokens.verify(plain, 'sync'));
+    const link = html.match(/href="(obsidian:\/\/cockpit-sync\?[^"]+)"/)[1].replaceAll('&amp;', '&');
+    const q = new URL(link).searchParams;
+    assert.equal(q.get('url'), 'https://vault.test');
+    assert.equal(q.get('token'), plain);
+    assert.equal(q.get('name'), 'iPhone');
+    assert.equal(q.get('vault'), 'r notes');
+    assert.ok(!link.includes('+'), 'Leerzeichen als %20, Obsidian liest kein +');
+    assert.match(html, /<svg class="qr"[^>]*role="img"/);
+    assert.match(html, /noch nicht verbunden/);
+
+    journal.set(id, { id, name: 'iPhone', client: 'obsidian-plugin/0.3.0', seenAt: new Date().toISOString(), lastSyncAt: new Date().toISOString() });
+    const page = await (await call('/einstellungen')).text();
+    assert.ok(!page.includes(plain), 'Token nur einmal');
+    assert.match(page, /Plugin 0\.3\.0/);
+    assert.match(page, /zuletzt gesehen [^<]*gerade eben/);
+
+    // Andere Tokens widerruft die Geräteliste nicht.
+    const other = tokens.create('Raycast', 'search');
+    await call('/einstellungen/geraete/widerrufen', { method: 'POST', form: { id: other.id, csrf } });
+    assert.ok(tokens.list().some((t) => t.id === other.id));
+
+    const revoked = await call('/einstellungen/geraete/widerrufen', { method: 'POST', form: { id, csrf } });
+    assert.equal(revoked.headers.get('location'), '/einstellungen?geraet-widerrufen=1#geraete');
+    assert.ok(!tokens.verify(plain, 'sync'));
+    const after = await (await call('/einstellungen?geraet-widerrufen=1')).text();
+    assert.match(after, /Gerät widerrufen/);
+    assert.ok(!after.includes('obsidian-plugin'), 'das Journal kennt es noch, die Liste zeigt nur Geräte mit Token');
+  }, {}, { syncDevices });
 });
 
 test('Suche und Graph: nur mit Sitzung, Treffer verlinken auf den Graphen, JSON unter /api/graph', async () => {

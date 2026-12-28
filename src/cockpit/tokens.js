@@ -42,6 +42,8 @@ export function createTokenStore({ file = null, logger = console, now = () => Da
       logger.warn?.(`API-Tokens in ${file} nicht lesbar, starte ohne: ${err.message}`);
     }
   }
+  // Wer wissen muss, dass ein Token weg ist (der eigene Sync vergisst das Gerät, VCP-123).
+  const revokeListeners = [];
   const persist = (next) => {
     if (file) writePrivate(file, `${JSON.stringify(next, null, 2)}\n`);
     tokens = next;
@@ -76,12 +78,25 @@ export function createTokenStore({ file = null, logger = console, now = () => Da
       return { token, id: entry.id, name: n, scope };
     },
 
-    /** `true`, wenn es den Token gab. */
+    /** `true`, wenn es den Token gab. Er gilt ab sofort nicht mehr, auch nicht für schon laufende Anfragen, die ihn neu prüfen. */
     revoke(id) {
-      const next = tokens.filter((t) => t.id !== id);
-      if (next.length === tokens.length) return false;
-      persist(next);
+      const gone = tokens.find((t) => t.id === id);
+      if (!gone) return false;
+      persist(tokens.filter((t) => t.id !== id));
+      const info = { id: gone.id, name: gone.name, scope: gone.scope };
+      for (const fn of revokeListeners) {
+        try {
+          fn(info);
+        } catch (err) {
+          logger.warn?.(`Nach dem Widerruf von „${gone.name}“: ${err.message}`);
+        }
+      }
       return true;
+    },
+
+    /** `fn({ id, name, scope })` nach jedem Widerruf. */
+    onRevoke(fn) {
+      revokeListeners.push(fn);
     },
 
     find,

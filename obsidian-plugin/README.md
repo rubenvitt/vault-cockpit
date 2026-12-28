@@ -7,11 +7,20 @@ Client für den eigenen Sync des Vault-Cockpits (VCP-13): gleicht den Vault übe
 
 ## Einrichten
 
-1. Im Cockpit unter **Einstellungen → Sync** „Eigener Sync“ wählen.
-2. Unter **Einstellungen → API-Tokens** je Gerät einen Token mit dem Recht
-   **Sync** anlegen (der Name wird der Gerätename, z. B. `iPhone`).
-3. Plugin installieren (siehe unten), unter Einstellungen → Community-Plugins
-   einschalten und in seinen Einstellungen Cockpit-URL (nur `https://`) und Token eintragen.
+1. Im Cockpit unter **Einstellungen → Sync** „Eigener Sync“ wählen (oder
+   vorher den Schattenbetrieb, siehe unten).
+2. Plugin installieren (siehe unten) und unter Einstellungen →
+   Community-Plugins einschalten.
+3. Im Cockpit unter **Einstellungen → Sync-Geräte** je Gerät ein Gerät
+   anlegen (der Name wird der Gerätename, z. B. `iPhone`). Das Cockpit zeigt
+   einmal einen QR-Code und den Link `obsidian://cockpit-sync?…`: auf dem
+   Gerät scannen bzw. antippen, Obsidian fragt und trägt Cockpit-URL und Token
+   ein. Von Hand geht es auch, beide stehen daneben (Cockpit-URL nur mit
+   `https://`).
+
+Dort steht je Gerät auch, wann es zuletzt da war, wann es zuletzt abgeglichen
+hat und mit welcher Plugin-Version. **Widerrufen** wirkt sofort: Das Gerät
+bekommt ab dann nur noch 401, auch aus laufendem Long-Polling.
 
 ## Installieren
 

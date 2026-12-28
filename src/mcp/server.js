@@ -298,7 +298,7 @@ export function createVaultMcpHandler({
         title: 'Vault-Überblick',
         description:
           'Kennzahlen des Vaults: Anzahl Notizen je Klasse, Tags, Verlinkungsgrad. Gut zur ersten Orientierung. ' +
-          'Dazu der Zustand des Syncs (läuft, letzter Abgleich, letzter Fehler), wann der Index zuletzt aktualisiert wurde, der Stand der Embeddings ' +
+          'Dazu der Zustand des Syncs (läuft, letzter Abgleich, letzter Fehler; beim eigenen Sync unter sync.devices je Gerät zuletzt gesehen, letzter Abgleich und Plugin-Version), wann der Index zuletzt aktualisiert wurde, der Stand der Embeddings ' +
           'und ob Zunder angebunden ist (Quelle des Zugangs: Einstellungen oder Umgebung). Unter services stehen alle Hintergrunddienste ' +
           '(Sync, Index, Embeddings, Mail-Abruf, Zunder-Brücke, Feuer-Notiz, Zunder-Zugang, Kalender, Feeds) mit Zustand, letztem Erfolg und ' +
           'letztem Fehler, genau wie auf der Seite /zustand.',

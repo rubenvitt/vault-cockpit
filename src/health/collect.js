@@ -29,6 +29,14 @@ export function createRunLog({ now = Date.now } = {}) {
   };
 }
 
+/** Ab so langer Stille gilt ein Sync-Gerät als „unbekannt“. */
+const DEVICE_QUIET_MS = 7 * 86_400_000;
+/** „obsidian-plugin/0.3.0“ → „Plugin 0.3.0“. */
+const clientName = (client) => {
+  const m = /^obsidian-plugin\/(.+)$/.exec(client ?? '');
+  return m ? `Plugin ${m[1]}` : (client ?? null);
+};
+
 const SYNC_STATE = {
   synced: ['ok', 'synchron'],
   syncing: ['ok', 'gleicht ab'],
@@ -160,6 +168,29 @@ export function createHealth({
     ];
   }
 
+  /**
+   * Geräte des eigenen Syncs (VCP-123), nur wenn er selbst abgleicht (im
+   * Schattenbetrieb zeigen die Vergleiche die Geräte). Ein Gerät, das sich
+   * über eine Woche nicht gemeldet hat, ist `unknown`: kein Fehler, das
+   * iPad liegt vielleicht nur in der Schublade.
+   */
+  function deviceItems(devices, t) {
+    return devices.map((d) => {
+      const seen = d.seenAt ? Date.parse(d.seenAt) : null;
+      const quiet = !seen || t - seen > DEVICE_QUIET_MS;
+      const client = clientName(d.client);
+      return {
+        id: `sync-device-${d.id}`,
+        name: `Gerät ${d.name ?? d.id}`,
+        state: quiet ? 'unknown' : 'ok',
+        summary: [client, !seen ? 'noch nie verbunden' : quiet ? 'seit über einer Woche nicht gesehen' : null].filter(Boolean).join(', ') || null,
+        lastOkAt: d.lastSyncAt ?? null,
+        lastErrorAt: null,
+        lastError: null,
+      };
+    });
+  }
+
   function syncService() {
     const s = sync?.status() ?? { adapter: 'none', state: 'disabled' };
     const [ownState, summary] = SYNC_STATE[s.state] ?? ['unknown', s.state];
@@ -167,11 +198,14 @@ export function createHealth({
     // Vergleichsberichte der Geräte (Schattenbetrieb, VCP-133); dauerhafte Abweichungen sind eine Störung.
     const shadow = s.shadow ? shadowItems(s.shadow, now()) : null;
     const state = shadow?.some((i) => i.state === 'error') ? 'error' : ownState;
+    const devices = s.adapter === 'cockpit' && Array.isArray(s.devices) ? deviceItems(s.devices, now()) : null;
+    const items = shadow || devices ? [...(devices ?? []), ...(shadow ?? [])] : null;
     return {
       id: 'sync',
       name: 'Sync',
       state,
-      ...(shadow ? { items: shadow, links: [{ href: '/zustand/sync-bericht.md', label: 'Abweichungsbericht (Markdown)' }, { href: '/zustand/sync-bericht.json', label: 'JSON' }] } : {}),
+      ...(items ? { items } : {}),
+      ...(shadow ? { links: [{ href: '/zustand/sync-bericht.md', label: 'Abweichungsbericht (Markdown)' }, { href: '/zustand/sync-bericht.json', label: 'JSON' }] } : {}),
       summary: s.state === 'unknown' && s.reason ? s.reason : summary,
       lastOkAt: s.lastSyncAt ?? null,
       // Ohne eigenen Fehlertext gilt beim Stillstand das letzte Lebenszeichen.
@@ -182,6 +216,7 @@ export function createHealth({
         ...(s.heartbeatAt ? [{ label: 'Letztes Lebenszeichen', at: s.heartbeatAt }] : []),
         { label: 'Dateibeobachtung', value: s.watching ? 'an' : 'aus, nur periodischer Neuaufbau' },
         ...(s.clientVersion ? [{ label: 'Client', value: s.clientVersion }] : []),
+        ...(devices ? [{ label: 'Geräte', value: String(devices.length) }] : []),
       ],
     };
   }

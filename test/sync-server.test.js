@@ -265,6 +265,71 @@ test('ein widerrufener Token kommt sofort nicht mehr durch', async () => {
   assert.equal((await c.call('GET', '/sync/v1/state')).status, 401);
 });
 
+test('ein widerrufenes Gerät bekommt auch aus laufendem Long-Polling nichts mehr (VCP-123)', async () => {
+  const t = tokens.create('Wartet', 'sync');
+  const c = client(t.token);
+  const since = journal.cursor();
+  const waiting = c.call('GET', '/sync/v1/changes', { since, wait: 5 });
+  await new Promise((r) => setTimeout(r, 300));
+  tokens.revoke(t.id);
+  await client(phone).put('projekte/Nach-Widerruf.md', '# neu\n', null);
+  const res = await waiting;
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'unauthorized');
+});
+
+test('Hochladen prüft den Token nach dem Empfang neu (VCP-123)', async () => {
+  const t = tokens.create('Lädt hoch', 'sync');
+  let revokeNow;
+  const body = new ReadableStream({
+    start(ctrl) {
+      ctrl.enqueue(new TextEncoder().encode('# halb\n'));
+      revokeNow = () => {
+        tokens.revoke(t.id);
+        ctrl.close();
+      };
+    },
+  });
+  const pending = fetch(`${base}/sync/v1/file?${new URLSearchParams({ path: 'projekte/Widerrufen.md', base: '' })}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${t.token}` },
+    body,
+    duplex: 'half',
+  });
+  await new Promise((r) => setTimeout(r, 200));
+  revokeNow();
+  const res = await pending;
+  assert.equal(res.status, 401);
+  assert.equal(existsSync(join(vault, 'projekte/Widerrufen.md')), false);
+});
+
+test('Geräte: letzter Abgleich und Vergessen samt Vergleichsberichten (VCP-123)', () => {
+  const dev = { id: 'vergessen', name: 'Altes iPad', client: 'obsidian-plugin/0.3.0' };
+  journal.seen(dev, { pulled: true });
+  journal.report(dev, { compared: 1, diffs: [{ path: 'x.md', kind: 'only_local', since: Date.now() }] });
+  const d = journal.devices().find((x) => x.id === 'vergessen');
+  assert.equal(d.lastSyncAt, d.pullAt);
+  assert.equal(d.client, 'obsidian-plugin/0.3.0');
+  assert.ok(journal.shadow().some((r) => r.device === 'vergessen'));
+  journal.forgetDevice('vergessen');
+  assert.equal(journal.devices().some((x) => x.id === 'vergessen'), false);
+  assert.equal(journal.shadow().some((r) => r.device === 'vergessen'), false);
+});
+
+test('Token-Speicher meldet Widerrufe, Fehler im Empfänger halten ihn nicht auf', () => {
+  const store = createTokenStore({ logger: quiet });
+  const heard = [];
+  store.onRevoke(() => {
+    throw new Error('kaputt');
+  });
+  store.onRevoke((t) => heard.push(t));
+  const t = store.create('Mac', 'sync');
+  assert.equal(store.revoke(t.id), true);
+  assert.deepEqual(heard, [{ id: t.id, name: 'Mac', scope: 'sync' }]);
+  assert.equal(store.revoke(t.id), false);
+  assert.equal(heard.length, 1);
+});
+
 test('Journal überlebt einen Neustart samt Zähler', () => {
   const cursor = journal.cursor();
   const j2 = createSyncJournal({ vaultPath: vault, dbPath: join(data, 'sync.db'), blobDir: join(data, 'blobs'), logger: quiet });
@@ -286,10 +351,24 @@ test('Adapter „cockpit“ liefert Journal und Zustand mit Geräten', () => {
   assert.equal(s.state, 'synced');
   assert.equal(s.devices[0].name, 'Laptop');
   assert.ok(s.lastSyncAt);
+  assert.equal(s.devices[0].lastSyncAt, s.lastSyncAt);
   adapter.notifyWrite('a/b.md');
   adapter.notifyWrite('a/b.png');
   adapter.notifyWrite('a/b.pdf');
   assert.deepEqual(seen, [{ paths: ['a/b.md'] }, { paths: ['a/b.png'] }]);
+  adapter.stop();
+  rmSync(d, { recursive: true, force: true });
+});
+
+test('Adapter „cockpit“ zeigt nur Geräte mit gültigem Token (VCP-123)', () => {
+  const d = mkdtempSync(join(tmpdir(), 'sync-adapter-'));
+  const adapter = createSyncAdapter({ kind: 'cockpit', vaultPath: vault, dataDir: d, logger: quiet, watch: () => ({ close() {}, on() {} }), isDevice: (id) => id === 'gilt' });
+  adapter.journal.seen({ id: 'gilt', name: 'iPhone' }, { pulled: true });
+  adapter.journal.seen({ id: 'weg', name: 'Altes iPad' }, { pulled: true });
+  adapter.journal.report({ id: 'weg', name: 'Altes iPad' }, { compared: 1, diffs: [] });
+  const s = adapter.status();
+  assert.deepEqual(s.devices.map((x) => x.name), ['iPhone']);
+  assert.deepEqual(s.shadow, []);
   adapter.stop();
   rmSync(d, { recursive: true, force: true });
 });
