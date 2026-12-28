@@ -1,4 +1,5 @@
 import { DEFAULT_HIDDEN_EVENTS, MAX_CALENDARS, SettingsError } from '../cockpit/settings.js';
+import { DEFAULT_SYNC_EXCLUDE } from '../sync/exclude.js';
 import { MIN_PASSPHRASE } from '../cockpit/backup.js';
 import { maskSecrets } from '../health/mask.js';
 import { calendarChoice } from '../sheet/lichtung.js';
@@ -22,6 +23,8 @@ export const SYNC_LABELS = { 'obsidian-headless': 'Obsidian Sync (Sidecar)', coc
 export const SYNC_INTRO = 'Wer den Vault-Ordner auf dem Server abgleicht. Es darf nur ein Sync pro Ordner laufen: Vor dem Wechsel auf den eigenen Sync den Sidecar vault-sync stoppen. Der Wechsel wirkt sofort, ohne Neustart. Geräte des eigenen Syncs brauchen einen API-Token mit dem Recht „Sync“.';
 /** Hinweis zum Schattenbetrieb (VCP-133). */
 export const SHADOW_HINT = 'neben Obsidian Sync nur vergleichen, Abweichungen unter Zustand';
+/** Ausschlussliste des eigenen Syncs (VCP-139). */
+export const EXCLUDE_HINT = 'Muster mit Komma, z. B. __pycache__/, *.pyc, ordner/datei.xml; gilt für Cockpit und Geräte; leer = alles außer versteckten Pfaden';
 export const syncOptions = (d) => [
   { value: '', label: `Standard (${SYNC_LABELS[d.syncAdapter ?? 'obsidian-headless'] ?? d.syncAdapter})` },
   ...Object.entries(SYNC_LABELS).map(([value, label]) => ({ value, label })),
@@ -162,6 +165,7 @@ function formSections(stored, d, flameCalendars) {
       fields: [
         field('sync.adapter', 'Sync', { kind: 'select', value: stored.sync?.adapter ?? '', options: syncOptions(d) }),
         field('sync.shadow', 'Schattenbetrieb', { kind: 'select', hint: SHADOW_HINT, value: choice(stored.sync?.shadow ?? null), options: onOff(d.syncShadow ?? false) }),
+        field('sync.exclude', 'Nicht synchronisieren', { kind: 'list', hint: EXCLUDE_HINT, value: (stored.sync?.exclude ?? DEFAULT_SYNC_EXCLUDE).join(', ') }),
       ],
     },
     mail: {
@@ -335,7 +339,7 @@ export function settingsJson({ stored, defaults, checks = {}, tokens = null, cur
 const FIELDS = new Set([
   'tz', 'vaultName', 'inboxFolder',
   'zunder.url', 'zunder.token', 'zunder.clear',
-  'bridge.enabled', 'bridge.tag', 'flameNote.enabled', 'readingNotes.folder', 'readingNotes.trashDays', 'sync.adapter', 'sync.shadow',
+  'bridge.enabled', 'bridge.tag', 'flameNote.enabled', 'readingNotes.folder', 'readingNotes.trashDays', 'sync.adapter', 'sync.shadow', 'sync.exclude',
   'mail.token', 'mail.clear', 'mail.senders', 'mail.mailbox', 'mail.doneMailbox', 'mail.pollMinutes',
   'embed.url', 'embed.model',
   'episodes.model',

@@ -854,7 +854,12 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       bridge: { enabled: choice('bridge.enabled'), tag: field('bridge.tag') },
       flameNote: { enabled: choice('flameNote.enabled') },
       readingNotes: { folder: field('readingNotes.folder'), trashDays: field('readingNotes.trashDays') },
-      sync: { adapter: SYNC_ADAPTERS.includes(field('sync.adapter')) ? field('sync.adapter') : null, shadow: choice('sync.shadow') },
+      sync: {
+        adapter: SYNC_ADAPTERS.includes(field('sync.adapter')) ? field('sync.adapter') : null,
+        shadow: choice('sync.shadow'),
+        // Fehlt das Feld (App-JSON, Teilformular), bleibt die gespeicherte Liste.
+        exclude: form.has('sync.exclude') ? field('sync.exclude').split(/[,\n]/) : (stored.sync?.exclude ?? null),
+      },
       mail: {
         token: form.get('mail.clear') ? null : field('mail.token') || stored.mail.token,
         senders: list('mail.senders'),

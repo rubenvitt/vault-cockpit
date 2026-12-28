@@ -6,6 +6,7 @@ import {
 } from 'node:fs';
 import { join, dirname, resolve, sep } from 'node:path';
 import { mergeFile, conflictName } from './merge.js';
+import { compileExclude } from '../exclude.js';
 
 /**
  * Journal des eigenen Syncs (VCP-120): Der Vault-Ordner auf dem Server bleibt
@@ -30,9 +31,14 @@ import { mergeFile, conflictName } from './merge.js';
  * Cockpit selbst (Bearbeiten, Capture, Brücke) schreibt am Journal vorbei.
  *
  * Synchronisiert wird jede Datei des Vaults außer versteckten Pfaden (ein
- * Teil beginnt mit „.“: `.obsidian`, `.trash`, `.git`). Die Ausschlüsse der
- * Policy gelten bewusst nicht, sie regeln den Index, nicht welche Dateien
- * zum Vault gehören.
+ * Teil beginnt mit „.“: `.obsidian`, `.trash`, `.git`) und der
+ * Ausschlussliste aus den Einstellungen (`exclude`, VCP-139, siehe
+ * ../exclude.js). Ausgeschlossenes führt das Journal nicht (der Nachscan
+ * macht vorher Bekanntes zum Grabstein), `snapshot` und `changes` lassen es
+ * auch als Grabstein weg: Geräte behalten ihre Kopie, nichts wird gelöscht.
+ * Fällt ein Muster weg, findet der nächste Scan die Dateien neu. Die
+ * Ausschlüsse der Policy gelten bewusst nicht, sie regeln den Index, nicht
+ * welche Dateien zum Vault gehören.
  */
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -125,7 +131,15 @@ export function createSyncJournal({
   logger = console,
   // Schattenbetrieb (VCP-133): neben einem anderen Sync nur lesen, nie schreiben.
   readOnly = false,
+  // Ausschlussmuster (VCP-139), änderbar mit setExclude.
+  exclude = [],
 }) {
+  let excludeList = [...exclude];
+  let excluded = compileExclude(excludeList);
+  const checkIncluded = (rel) => {
+    if (excluded(rel)) throw new SyncPathError('Pfad ist vom Sync ausgeschlossen (Einstellungen → Sync)');
+    return rel;
+  };
   const root = resolve(vaultPath);
   mkdirSync(blobDir, { recursive: true });
   const db = new DatabaseSync(dbPath);
@@ -287,8 +301,10 @@ export function createSyncJournal({
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
       const full = join(dir, e.name);
+      const rel = toPosix(full.slice(root.length + 1));
+      if (excluded(rel, e.isDirectory())) continue;
       if (e.isDirectory()) yield* walk(full, unreadable);
-      else if (e.isFile()) yield toPosix(full.slice(root.length + 1));
+      else if (e.isFile()) yield rel;
     }
   }
 
@@ -321,24 +337,40 @@ export function createSyncJournal({
       return changed;
     },
 
-    refresh: (rel, opts) => refresh(checkSyncPath(rel), opts).entry,
+    refresh: (rel, opts) => (excluded(checkSyncPath(rel)) ? null : refresh(rel, opts).entry),
 
     cursor: () => seq,
 
-    /** Aktuelle Fassung aller vorhandenen Dateien, für den ersten Abgleich eines Geräts. */
-    snapshot: () => ({ cursor: seq, files: stmt.live.all().map(row) }),
+    /** Die geltende Ausschlussliste (Muster wie in den Einstellungen). */
+    exclude: () => [...excludeList],
 
-    /** Alles mit seq > since, älteste zuerst; Grabsteine haben `hash: null`. */
+    /** Neue Ausschlussliste; `true`, wenn sie sich geändert hat (dann `scan` aufrufen). */
+    setExclude(list) {
+      const next = [...(list ?? [])];
+      if (JSON.stringify(next) === JSON.stringify(excludeList)) return false;
+      excludeList = next;
+      excluded = compileExclude(next);
+      return true;
+    },
+
+    /** Aktuelle Fassung aller vorhandenen Dateien, für den ersten Abgleich eines Geräts. */
+    snapshot: () => ({ cursor: seq, files: stmt.live.all().filter((r) => !excluded(r.path)).map(row) }),
+
+    /**
+     * Alles mit seq > since, älteste zuerst; Grabsteine haben `hash: null`.
+     * Ausgeschlossenes fehlt, zählt aber für den Cursor mit.
+     */
     changes(since = 0, limit = 1000) {
       const rows = stmt.since.all(since, limit + 1).map(row);
       const more = rows.length > limit;
       const list = more ? rows.slice(0, limit) : rows;
-      return { cursor: more ? list[list.length - 1].seq : seq, changes: list, more };
+      return { cursor: more ? list[list.length - 1].seq : seq, changes: list.filter((r) => !excluded(r.path)), more };
     },
 
     /** Aktueller Inhalt einer Datei samt Eintrag, oder null. */
     read(rel) {
-      const entry = refresh(checkSyncPath(rel)).entry;
+      if (excluded(checkSyncPath(rel))) return null;
+      const entry = refresh(rel).entry;
       if (!entry?.hash) return null;
       const data = readFileSync(abs(rel));
       // Zwischen Ansehen und Lesen geändert: dann zählt, was gelesen wurde.
@@ -360,7 +392,7 @@ export function createSyncJournal({
      *   Geräts liegt als Konfliktkopie (`copy`) daneben.
      */
     put(rel, data, { base = null, mtime = null, device = null, deviceName = null } = {}) {
-      checkSyncPath(rel);
+      checkIncluded(checkSyncPath(rel));
       if (readOnly) return { ok: false, reason: 'read_only' };
       if (data.length > maxFileBytes) return { ok: false, reason: 'too_large' };
       const hash = sha256(data);
@@ -400,7 +432,7 @@ export function createSyncJournal({
 
     /** Löscht eine Datei, wenn `base` der aktuelle Hash ist. Schon weg gilt als Erfolg. */
     remove(rel, { base = null, device = null } = {}) {
-      checkSyncPath(rel);
+      checkIncluded(checkSyncPath(rel));
       if (readOnly) return { ok: false, reason: 'read_only' };
       const seen = refresh(rel);
       if (seen.tooLarge) return { ok: false, reason: 'too_large' };
@@ -449,7 +481,8 @@ export function createSyncJournal({
     report(dev, { compared = 0, diffs = [], truncated = false }) {
       const t = now();
       const key = (d) => `${d.kind}\u0000${d.path}`;
-      const current = new Map(diffs.map((d) => [key(d), d]));
+      // Ausgeschlossenes ist keine Abweichung (auch nicht von Geräten, die die Liste noch nicht kennen).
+      const current = new Map(diffs.filter((d) => !excluded(d.path)).map((d) => [key(d), d]));
       db.exec('BEGIN');
       try {
         if (!truncated) {
@@ -473,7 +506,8 @@ export function createSyncJournal({
     /** Letzter Bericht je Gerät, mit den offenen und den aufgelösten Abweichungen (bis `since`, ms). */
     shadow({ since = now() - 30 * 86_400_000 } = {}) {
       const iso = (ms) => (ms == null ? null : new Date(Number(ms)).toISOString());
-      const all = stmt.diffs.all(since);
+      // Offenes auf inzwischen ausgeschlossenen Pfaden zählt nicht mehr, auch vor dem nächsten Bericht.
+      const all = stmt.diffs.all(since).filter((d) => d.resolved_at != null || !excluded(d.path));
       return stmt.reports.all().map((r) => ({
         device: r.device,
         name: r.name,

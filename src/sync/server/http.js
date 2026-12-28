@@ -42,6 +42,13 @@ const WAIT_POLL_MS = 250;
  * Die Kopfzeile `x-sync-client` (z. B. `obsidian-plugin/0.1.0`) landet in der
  * Geräteliste.
  *
+ * Ausschlussliste (VCP-139): `state` und `changes` tragen `exclude`, die
+ * Glob-Muster aus Einstellungen → Sync (siehe ../exclude.js). Was sie
+ * treffen, fehlt in `state` und `changes`; Geräte schicken es nicht und
+ * vergleichen es nicht. Schreiben und Löschen solcher Pfade antworten mit
+ * 400, Lesen mit 404. Ändert sich die Liste, gleicht ein Gerät einmal
+ * komplett ab.
+ *
  * Schattenbetrieb (VCP-133): Läuft daneben noch Obsidian Sync, ist das Journal
  * nur lesend; `state` und `changes` tragen dann `readOnly: true`, Schreiben und
  * Löschen antworten mit 403 `read_only`. Geräte vergleichen nur und melden das
@@ -117,7 +124,7 @@ export function createSyncHttp({ tokens, journal: journalOf, onWrite = () => {},
 
   const routes = {
     'GET /sync/v1/state': (req, res, url, dev, journal) => {
-      const snap = journal.snapshot();
+      const snap = { ...journal.snapshot(), exclude: journal.exclude() };
       journal.seen(dev, { pulled: true, cursor: snap.cursor });
       return json(res, 200, journal.readOnly ? { ...snap, readOnly: true } : snap);
     },
@@ -128,7 +135,7 @@ export function createSyncHttp({ tokens, journal: journalOf, onWrite = () => {},
       const wait = intParam(url.searchParams.get('wait'), 0);
       if (since === null || limit === null || limit < 1 || wait === null) return json(res, 400, { error: '„since“, „limit“ und „wait“ müssen ganze Zahlen ab 0 bzw. 1 sein' });
       if (wait && journal.cursor() === since) await changeAfter(req, journal, since, Math.min(wait, MAX_WAIT_S) * 1000);
-      const out = journal.changes(since, Math.min(limit, 1000));
+      const out = { ...journal.changes(since, Math.min(limit, 1000)), exclude: journal.exclude() };
       // Long-Polling (limit 1) ist kein Abgleich: nur „gesehen“, Zeitpunkt und Cursor des Abgleichs bleiben.
       journal.seen(dev, wait ? {} : { pulled: true, cursor: out.cursor });
       return json(res, 200, journal.readOnly ? { ...out, readOnly: true } : out);

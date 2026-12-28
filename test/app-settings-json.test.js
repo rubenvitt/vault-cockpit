@@ -278,6 +278,22 @@ test('Traum-Einstellungen überstehen den Weg über die Einstellungs-Route', asy
   });
 });
 
+test('Ausschlussliste des Syncs: über die Einstellungs-Route speichern, ohne Feld bleibt sie (VCP-139)', async () => {
+  await withSettingsApp(async ({ post, settings }) => {
+    assert.deepEqual(settings.get().sync.exclude, ['__pycache__/', '*.pyc']);
+    assert.equal((await post('/api/einstellungen', { 'sync.exclude': '__pycache__/, *.pyc,\n20-lebensbereiche/repomix-output.xml' })).status, 200);
+    assert.deepEqual(settings.stored().sync.exclude, ['__pycache__/', '*.pyc', '20-lebensbereiche/repomix-output.xml']);
+    await post('/api/einstellungen', { tz: 'UTC' });
+    assert.equal(settings.stored().sync.exclude.length, 3);
+    const bad = await post('/api/einstellungen', { 'sync.exclude': '**' });
+    assert.equal(bad.status, 400);
+    assert.equal(settings.stored().sync.exclude.length, 3);
+    // Leer heißt: nichts ausschließen.
+    await post('/api/einstellungen', { 'sync.exclude': '' });
+    assert.deepEqual(settings.get().sync.exclude, []);
+  });
+});
+
 test('Einstellungen speichern: einzelne Felder, Geheimnisse bleiben, löschen nur mit Haken, Kalender anlegen und entfernen', async () => {
   await withSettingsApp(async ({ post, settings }) => {
     settings.save(FULL);

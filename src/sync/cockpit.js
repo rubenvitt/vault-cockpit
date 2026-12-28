@@ -37,11 +37,13 @@ export function createCockpitSyncAdapter({
   logger = console,
   journal: givenJournal = null,
   readOnly = false,
+  // Ausschlussliste aus den Einstellungen (VCP-139).
+  exclude = [],
 }) {
   let journal = givenJournal;
   if (!journal) {
     mkdirSync(dataDir, { recursive: true });
-    journal = createSyncJournal({ vaultPath, dbPath: join(dataDir, 'sync.db'), blobDir: join(dataDir, 'sync-blobs'), logger, readOnly });
+    journal = createSyncJournal({ vaultPath, dbPath: join(dataDir, 'sync.db'), blobDir: join(dataDir, 'sync-blobs'), logger, readOnly, exclude });
   }
   let watcher = null;
   let timer = null;
@@ -92,6 +94,11 @@ export function createCockpitSyncAdapter({
         if (paths.length) notify({ paths });
       }, rescanMs);
       timer.unref?.();
+    },
+
+    /** Neue Ausschlussliste: gleich nachscannen, damit Geräte den neuen Stand sehen. */
+    setExclude(list) {
+      if (journal.setExclude(list)) setImmediate(scan);
     },
 
     /** Ein Gerät hat über die API geschrieben oder gelöscht. */

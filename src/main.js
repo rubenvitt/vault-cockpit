@@ -171,12 +171,14 @@ const cockpitSettings = createSettingsStore({
 const sync = createSyncSwitch({
   kind: cockpitSettings.get().sync.adapter,
   shadow: cockpitSettings.get().sync.shadow,
+  exclude: cockpitSettings.get().sync.exclude,
   vaultPath: VAULT_PATH,
   statusFile: process.env.SYNC_STATUS_FILE || null,
   dataDir: dirname(INDEX_DB),
 });
 cockpitSettings.onChange(() => {
   try {
+    sync.setExclude(cockpitSettings.get().sync.exclude);
     sync.switchTo(cockpitSettings.get().sync.adapter, { shadow: cockpitSettings.get().sync.shadow });
   } catch (err) {
     console.error(`Sync: Wechsel fehlgeschlagen, es läuft weiter ${sync.name}: ${err.message}`);
