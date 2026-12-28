@@ -73,9 +73,10 @@ versionAssets(VERSION);
 const MANIFEST = JSON.stringify({
   name: 'Laterne',
   short_name: 'Laterne',
-  description: 'Woche führen, Gedanken festhalten, Vault durchsuchen.',
+  description: 'Den Tag führen, Gedanken festhalten, Vault durchsuchen.',
   lang: 'de',
-  start_url: '/',
+  // Wie die App beginnt das Cockpit mit „Heute“; ohne Tagesbogen leitet `/heute` zur Woche.
+  start_url: '/heute',
   scope: '/',
   display: 'standalone',
   background_color: THEME.light,
@@ -321,6 +322,8 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   const takeDraft = (req, res, fits) => (filling(req) ? null : sessions.takeDraft(req, res, fits));
 
   /** Nur Pfade dieser Seite als Rücksprungziel, damit der Login kein offener Redirect ist. */
+  // Nach dem Login ohne Ziel wie in der App „Heute“, ohne Tagesbogen die Woche.
+  const START = sheets ? '/heute' : '/';
   const safeNext = (n) => (typeof n === 'string' && /^\/(?!\/)[^\\\s]*$/.test(n) ? n : '/');
 
   async function login(req, res, url) {
@@ -330,7 +333,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
     // App-Login immer mit erneuter Anmeldung bei Pocket ID (`prompt=login`): Sonst könnte eine fremde
     // App, solange Pocket ID im gemeinsamen Safari-Speicher angemeldet ist, ohne Rückfrage einen Login starten.
     const { url: target, pending } = await oidc.start(app ? { prompt: 'login' } : {});
-    const value = signer.seal({ ...pending, ...(app ? { app } : { next: safeNext(url.searchParams.get('next')) }), exp: Math.floor(now() / 1000) + 600 });
+    const value = signer.seal({ ...pending, ...(app ? { app } : { next: safeNext(url.searchParams.get('next') ?? START) }), exp: Math.floor(now() / 1000) + 600 });
     redirect(res, target, [cookie(LOGIN, value, { secure, maxAge: 600 })]);
   }
 
@@ -1312,7 +1315,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   const BACKUP_ROUTES = backup ? { '/einstellungen/sicherung': downloadBackup, '/einstellungen/sicherung/wiederherstellen': restoreBackup } : {};
   const ACTION_ROUTES = new Set(Object.keys(ACTIONS));
   const SHORTCUT_ROUTES = new Map(shortcuts.map((s) => [`/kurzbefehle/${s.slug}.shortcut`, s]));
-  const ROUTES = new Set([...ACTION_ROUTES, ...SHORTCUT_ROUTES.keys(), ...Object.keys(SETTINGS_API), ...PUBLIC.keys(), '/', '/api/woche', '/api/rueckblick', ...(plan ? ['/api/planen'] : []), '/api/sitzung', '/api/suche', ...(actions ? ['/api/erfassen/vorschau'] : []), '/rueckblick', ...(notes ? ['/notiz', '/notiz/bild'] : []), ...(plan ? ['/planen'] : []), '/graph', '/api/graph', ...(wholeGraph ? ['/graph/alles', '/api/graph/alles'] : []), ...Object.keys(READING_PAGES), '/einstellungen', ...(health ? ['/zustand'] : []), ...(syncReport ? ['/zustand/sync-bericht.md', '/zustand/sync-bericht.json'] : []), ...(tokens ? Object.keys(TOKEN_ROUTES) : []), ...Object.keys(BACKUP_ROUTES), '/einstellungen/abmelden', '/login', '/auth/callback', '/logout']);
+  const ROUTES = new Set([...ACTION_ROUTES, ...SHORTCUT_ROUTES.keys(), ...Object.keys(SETTINGS_API), ...PUBLIC.keys(), '/', '/api/woche', '/api/rueckblick', ...(plan ? ['/api/planen'] : []), '/api/sitzung', '/api/suche', ...(actions ? ['/api/erfassen/vorschau'] : []), '/rueckblick', ...(notes ? ['/notiz', '/notiz/bild'] : []), ...(plan ? ['/planen'] : []), '/graph', '/api/graph', ...(wholeGraph ? ['/graph/alles', '/api/graph/alles'] : []), ...Object.keys(READING_PAGES), '/einstellungen', ...(health ? ['/zustand'] : []), ...(syncReport ? ['/zustand/sync-bericht.md', '/zustand/sync-bericht.json'] : []), ...(tokens ? Object.keys(TOKEN_ROUTES) : []), ...Object.keys(BACKUP_ROUTES), '/einstellungen/abmelden', '/login', '/auth/callback', '/logout', '/heute']);
   if (notes) for (const p of ['/wissen', '/api/wissen', '/api/notiz']) ROUTES.add(p);
   if (health) ROUTES.add('/api/zustand');
   if (sheets) ROUTES.add(sheets.path);
@@ -1478,11 +1481,12 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       if (path === '/api/wissen') return json(res, 200, await wissenView({ notes, search, evidence }, wissenQuery(url)));
       if (path === '/api/zustand') return json(res, 200, await healthApi());
       // `capture`: Die Woche hat eine Schnelleingabe, die Palette darf Text dorthin geben.
-      if (path === '/api/palette') return json(res, 200, { ok: true, urls: PALETTE_PAGES.filter((p) => ROUTES.has(p)), capture: Boolean(actions) });
+      if (path === '/api/palette') return json(res, 200, { ok: true, urls: PALETTE_PAGES.filter((p) => ROUTES.has(p) && (p !== '/heute' || sheets)), capture: Boolean(actions) });
       if (!session) return redirect(res, `/login?next=${encodeURIComponent(url.pathname + url.search)}`);
       if (path === '/graph') return graphPage(req, res, url, session);
       if (path === '/graph/alles' && wholeGraph) return send(res, 200, renderWholeGraph({ user: session.name ?? session.sub, notes: Boolean(notes), focus: url.searchParams.get('pfad') || null }));
       if (READING_PAGES[path]) return readingPage(req, res, url, session);
+      if (path === '/heute') return redirect(res, '/');
       // Einzelner Traum-Bericht (`/traeume/<Name>`): der Name wird in src/traum/http.js streng geprüft.
       if (traum && method === 'GET' && path.startsWith(traum.prefix)) return readingPage(req, res, url, session, (ctx) => traum.detail(ctx, path.slice(traum.prefix.length)));
       if (path === '/notiz') return notePage(req, res, url, session);

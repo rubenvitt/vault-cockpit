@@ -103,7 +103,8 @@ async function navigate(event, req, url) {
   try {
     res = await fetch(req);
   } catch {
-    return (key && (await saved(key))) || offlinePage();
+    // „Heute“ liegt nicht offline (es hängt an Claude und Zunder); ohne Netz zeigt der Start die gespeicherte Woche.
+    return (key && (await saved(key))) || (url.pathname === '/heute' && (await saved(WEEK))) || offlinePage();
   }
   if (key) {
     // Die Woche wird hier gespeichert, Leseseiten nur aufgefrischt: Welche es gibt, bestimmt `fill`.

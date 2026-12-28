@@ -440,6 +440,9 @@ Linien statt Schatten, Rot nur als Signal; `ios/Cockpit/Native/Theme.swift` und
 **Heute · Lesen · Fragen**. Rechts in der Kopfzeile stehen wie in der App
 Hinzufügen und Einstellungen, dazu **Mehr** mit Woche, Träume, Dokumenten,
 Vault (Suche und Graph) und Zustand; gesucht wird über die Befehlspalette (⌘K).
+Wie die App startet das Cockpit mit Heute: nach dem Login ohne Ziel und als
+Web-App vom Home-Bildschirm (`start_url`). Ohne Netz zeigt der Start die
+gespeicherte Woche, die weiter unter `/` liegt.
 
 **Heute** (`/heute`, `src/sheet/page.js`) ist das Blatt wie in der App: worum es
 diese Woche geht, der Bogen, der gerade dran ist (ab `reviewHour` der
