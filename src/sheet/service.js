@@ -64,6 +64,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
       // Interview: Abschnitte, wie weit Ruben ist, Claudes Überleitungen und die Antworten bis hierher.
       interview: sheet.interview ? { steps: sheet.interview.steps, at: sheet.interview.at, bridges: sheet.interview.bridges, refining: sheet.interview.refining } : null,
       draft: sheet.interview ? sheet.draft ?? {} : null,
+      remarks: sheet.remarks ?? {},
       sources: sheet.day?.sources ?? {},
       events: sheet.day?.events ?? [],
       entries: sheet.entries.map((e) => ({ id: e.id, kind: e.kind, title: e.title, state: e.state, message: e.error ?? e.after?.hint ?? null, path: e.before?.path ?? null })),

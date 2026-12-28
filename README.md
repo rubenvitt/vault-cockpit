@@ -450,9 +450,13 @@ Abschluss, sonntags und montags die Wochenbögen oben, anstehende Rituale),
 Eingang mit den Zielen Notiz, Aufgabe und Erlebtes, Aufgaben in der Reihenfolge
 aus Zunder zum Abhaken, Termine und eine Schnelleingabe in den Eingang. Mit
 `?datum=` blättert man eine Woche vor und zurück. Ein Bogen (`/heute/bogen?art=…&datum=…`)
-ist ein Formular mit allen Bausteinen auf einer Seite (Interviews wie in einer
-App ohne Interview), mit Claudes Vorschlag vorbelegt; `/aktion/blatt/formular`
-übersetzt die Felder in die Antworten der App. Danach stehen Auswertung,
+ist ein Formular, mit Claudes Vorschlag vorbelegt; `/aktion/blatt/formular`
+übersetzt die Felder in die Antworten der App, jede Frage mit Optionen hat ein
+Feld für eigene Worte. Tagesbögen stehen auf einer Seite. Interviews
+(Wochenbögen, große Rituale) laufen wie in der App Abschnitt für Abschnitt
+(`&abschnitt=n`): Weiter sichert den Abschnitt (`/aktion/blatt/formular-abschnitt`),
+Claude passt den nächsten an, die Seite wartet darauf mit Neuladen (oder „Nicht
+warten“), und wie viele Abschnitte es werden, entscheidet Claude unterwegs. Danach stehen Auswertung,
 Rückfrage, vorgeschlagene Aufgaben und alles Eingetragene mit Rückgängig da.
 Ohne JavaScript ist alles ein Formular; solange Claude vorbereitet oder
 auswertet, lädt die Seite von selbst neu.

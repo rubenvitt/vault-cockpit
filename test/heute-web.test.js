@@ -168,3 +168,62 @@ test('Seiten: ausgeschaltet als ruhige Seite, unbekannte Art zurück zu Heute, F
   assert.equal(r.message, 'Angekommen');
   assert.deepEqual(calls.at(-1), { id: 's1', revision: '3', sendId: 'abcdefgh-1', answers: { free: { confirmed: true, value: { text: 'Hallo' } } } });
 });
+
+// --- Interview im Web, wie in der App ---
+
+const FLIGHT = [
+  { id: 'kurs', kind: 'text', use: 'course', question: 'Worum geht es 2027?', reason: '' },
+  { id: 'q1', kind: 'choice', use: 'q1', question: 'Thema für Q1?', reason: '', options: [{ id: 'a', text: 'Beratung' }, { id: 'b', text: 'Schreiben' }], suggestion: ['a'] },
+  { id: 'q2', kind: 'checks', use: 'q2', question: 'Was trägt Q2?', reason: '', options: [{ id: 'x', text: 'Vorträge' }], suggestion: [] },
+  { id: 'nach', kind: 'text', use: 'note', question: 'Was heißt „trägt“?', reason: '' },
+];
+const flightDay = (interview, extra = {}) => day({
+  rituals: [{ kind: 'flightPlan', date: '2026-12-28', title: 'Flug 2027', ok: true, busy: false, sheet: { ...sheet({ id: '2026-12-28-flightPlan', kind: 'flightPlan', blocks: FLIGHT, situation: 'Das Jahr beginnt.' }), interview, draft: { kurs: { text: 'Beratung, weil sie trägt' } }, remarks: { q2: 'eher im Sommer' }, ...extra } }],
+});
+const HREF = '/heute/bogen?art=flightPlan&datum=2026-12-28';
+
+test('Interview: ein Abschnitt nach dem anderen, ohne feste Zahl, mit dem Bisherigen', () => {
+  const iv = { steps: [['kurs'], ['nach'], ['q1', 'q2']], at: 1, bridges: { 1: 'Du sagst „trägt“.' }, refining: null };
+  const html = renderSheet(flightDay(iv), 'flightPlan', ctx(HREF));
+  assert.match(html, /Abschnitt 2</, 'ohne Gesamtzahl');
+  assert.match(html, /Du sagst „trägt“\./);
+  assert.doesNotMatch(html, /Das Jahr beginnt\./);
+  assert.match(html, /Bisher 1 beantwortet[^]*Worum geht es 2027\?[^]*Beratung, weil sie trägt/);
+  assert.match(html, /action="\/aktion\/blatt\/formular-abschnitt"[^]*name="abschnitt" value="1"[^]*name="art" value="flightPlan"/);
+  assert.match(html, /name="b:nach:text"/);
+  assert.doesNotMatch(html, /name="b:q1:option"/, 'nur die Fragen dieses Abschnitts');
+  assert.match(html, /href="\/heute\/bogen\?art=flightPlan&amp;datum=2026-12-28&amp;abschnitt=0" class="btn">Zurück/);
+  assert.match(html, /Weiter<\/button>/);
+
+  // Der letzte schickt ab; eigene Worte stehen bei Fragen mit Optionen, nicht beim Text.
+  const last = renderSheet(flightDay({ ...iv, at: 2 }), 'flightPlan', ctx(`${HREF}&abschnitt=2`));
+  assert.match(last, /Abschnitt 3, der letzte/);
+  assert.match(last, /action="\/aktion\/blatt\/formular"/);
+  assert.match(last, /Flug festlegen/);
+  assert.match(last, /name="b:q2:remark"[^>]*>eher im Sommer<\/textarea>/);
+  assert.doesNotMatch(last, /b:q1:remark|b:kurs:remark/);
+  // Vorspringen geht nicht über den ersten offenen hinaus.
+  assert.match(renderSheet(flightDay(iv), 'flightPlan', ctx(`${HREF}&abschnitt=2`)), /Abschnitt 2</);
+});
+
+test('Interview: solange Claude den Abschnitt anpasst, wartet die Seite mit Neuladen', () => {
+  const iv = { steps: [['kurs'], ['q1', 'q2']], at: 1, bridges: {}, refining: 1 };
+  const wait = renderSheet(flightDay(iv), 'flightPlan', ctx(HREF));
+  assert.match(wait, /http-equiv="refresh"/);
+  assert.match(wait, /Claude liest deine Antworten/);
+  assert.doesNotMatch(wait, /<form method="post" action="\/aktion\/blatt\/formular/);
+  const skip = renderSheet(flightDay(iv), 'flightPlan', ctx(`${HREF}&abschnitt=1&warten=0`));
+  assert.doesNotMatch(skip, /http-equiv="refresh"/);
+  assert.match(skip, /name="b:q1:option"/);
+});
+
+test('Interview: Weiter sichert den Abschnitt und führt zum nächsten; eigene Worte allein bestätigen nichts', async () => {
+  const calls = [];
+  const sheets = { async step(input) { calls.push(input); return { interview: { steps: [['kurs'], ['nach'], ['q1', 'q2']] } }; } };
+  const { actions } = sheetPages({ sheets });
+  const r = await actions['/aktion/blatt/formular-abschnitt'](new URLSearchParams([['id', 's1'], ['fassung', '3'], ['abschnitt', '0'], ['art', 'flightPlan'], ['datum', '2026-12-28'], ['b:kurs:text', 'Beratung'], ['b:q2:remark', 'eher im Sommer']]));
+  assert.deepEqual(calls[0], { id: 's1', revision: '3', step: 0, answers: { kurs: { confirmed: true, value: { text: 'Beratung' } }, q2: { confirmed: false, value: { remark: 'eher im Sommer' } } } });
+  assert.equal(r.redirect, `${HREF}&abschnitt=1`);
+  const odd = await actions['/aktion/blatt/formular-abschnitt'](new URLSearchParams([['abschnitt', '0'], ['art', 'quatsch']]));
+  assert.equal(odd.redirect, '/heute');
+});
