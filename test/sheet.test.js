@@ -1414,16 +1414,20 @@ test('storm plan: own sentence first, the note in the format the week reads, the
     [byUse.updrafts.id]: said('- Vortrag gliedern\n* Probe mit Alisa\n3. Einreichen'),
     t: { confirmed: true, value: { options: ['t1'], remark: '- ## 2.–5.2.: Dienst' } },
     [byUse.later.id]: said('Lifeline Hub'),
+    [byUse.load.id]: { confirmed: true, value: { option: 'fits' } },
     f: { confirmed: true, value: { option: 'm1' } },
+    [byUse.firstTask.id]: { confirmed: true, value: { options: ['task'] } },
   }, 'send-0002');
   await s.sheets.idle();
   const done = s.sheets.get(sheet.id);
-  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualTable', 'applied']]);
+  assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualTable', 'applied'], ['ritualTask', 'applied']]);
+  const first = s.zunder.all.get(s.store.get(sheet.id).entries[2].after.task);
+  assert.deepEqual([first.title, first.due, first.status], ['Michael fragen', '2027-01-04', 'open'], 'fällig zum Beginn des Feuersturms');
   assert.equal(s.asked.length, 1, 'keine Auswertung');
   const path = '20-phoenix/feuerstürme/Feuersturm 2027-Q1.md';
   const note = s.note(path);
   assert.match(note, /^---\ntype: feuersturm\nstatus: aktiv\nzeitraum: "04\.01\.2027 – 28\.03\.2027"\nstart: 2027-01-04\nende: 2027-03-28\nflug: "\[\[Flug 2027\]\]"\nära: "\[\[Ära 1\]\]"\ntags:\n  - phönix-progression\n  - feuersturm\n---\n/);
-  assert.match(note, /## Richtung\n\nBis Ende März will ich als Berater einen Vortrag halten, weil er mich sichtbar macht\.\n\n## Woran man es sieht\n\n## Aufwinde\n\n- Vortrag gliedern\n- Probe mit Alisa\n- Einreichen\n\n## Reisewochen\n\n- 11\.–17\.1\.: Bruchsal\n- \\## 2\.–5\.2\.: Dienst\n\n## Außerdem\n\n## Bewusst später\n\n- Lifeline Hub\n\n## Erster Zug\n\nMichael fragen\n/);
+  assert.match(note, /## Richtung\n\nBis Ende März will ich als Berater einen Vortrag halten, weil er mich sichtbar macht\.\n\n## Woran man es sieht\n\n## Aufwinde\n\n- Vortrag gliedern\n- Probe mit Alisa\n- Einreichen\n\n## Reisewochen\n\n- 11\.–17\.1\.: Bruchsal\n- \\## 2\.–5\.2\.: Dienst\n\n## Außerdem\n\n## Bewusst später\n\n- Lifeline Hub\n\n## Erster Zug\n\nMichael fragen\n\n## Notizen\n\n- Ist das zu viel für zwölf Wochen\? Passt so\n/);
   assert.match(s.note(FLIGHT_2027), /\| 2027-Q1 \| Beratung sichtbar \| 🔥 geplant → \[\[Feuersturm 2027-Q1\]\] \|/);
   const storm = findFeuersturm(s.index, '2027-01-04');
   assert.deepEqual([storm.title, storm.number, storm.feuerFolder, storm.reviewFolder], ['Feuersturm 2027-Q1', 1, '20-phoenix/feuer', '20-phoenix/reviews']);
@@ -1433,7 +1437,32 @@ test('storm plan: own sentence first, the note in the format the week reads, the
   assert.deepEqual((await s.sheets.today(null, '2')).rituals.filter((r) => r.kind === 'stormPlan').map((r) => r.ok), [false]);
   for (const e of [...done.entries].reverse()) await s.sheets.undo(sheet.id, e.id);
   assert.equal(s.hasNote(path), false);
+  assert.equal(first.status, 'dropped', 'die Aufgabe geht mit zurück');
   assert.match(s.note(FLIGHT_2027), /\| 2027-Q1 \| Beratung sichtbar \| festgelegt \|/);
+});
+
+test('storm plan: the first move becomes a task only when ticked; the load question always comes, once', async () => {
+  const s = setup({ now: PRE_XMAS, notes: { ...PLANNING, [FLIGHT_2027]: FLIGHT_NOTE }, claude: [{
+    situation: '',
+    blocks: [
+      { id: 'd', kind: 'choice', use: 'direction', question: 'Wohin?', reason: '', options: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }] },
+      { id: 'l1', kind: 'choice', use: 'load', question: 'Zu viel für zwölf Wochen?', reason: 'Fünf Aufwinde und drei Reisewochen.', options: [{ id: 'x', text: 'erfunden' }, { id: 'y', text: 'auch' }], suggestion: ['fits'] },
+      { id: 'l2', kind: 'choice', use: 'load', question: 'Noch einmal?', reason: '', options: [{ id: 'x', text: 'a' }, { id: 'y', text: 'b' }] },
+      { id: 'ft', kind: 'checks', use: 'firstTask', question: 'Anders gefragt', reason: '', options: [{ id: 'z', text: 'erfunden' }], suggestion: ['task'] },
+    ],
+  }] });
+  const sheet = await s.sheets.create({ date: '2026-12-23', kind: 'stormPlan' });
+  const load = sheet.blocks.filter((b) => b.use === 'load');
+  assert.equal(load.length, 1, 'einmal');
+  assert.deepEqual([load[0].reason, load[0].options.map((o) => o.id), load[0].suggestion], ['Fünf Aufwinde und drei Reisewochen.', ['fits', 'less'], []], 'Optionen setzt der Server, nichts vorgewählt');
+  const tick = sheet.blocks.find((b) => b.use === 'firstTask');
+  assert.deepEqual([tick.question, tick.options.map((o) => o.id), tick.suggestion], ['Soll der erste Zug in Zunder stehen?', ['task'], []]);
+  const steps = sheet.interview.steps.map((ids) => ids.map((id) => sheet.blocks.find((b) => b.id === id).use));
+  assert.deepEqual(steps.at(-1), ['load', 'firstMove', 'firstTask'], 'erst wenn der Rahmen steht');
+  await send(s, sheet, { d: said('Bis Ende März will ich …'), [sheet.blocks.find((b) => b.use === 'firstMove').id]: said('Michael fragen'), ft: { confirmed: true, value: { options: [] } } });
+  await s.sheets.idle();
+  assert.deepEqual(s.sheets.get(sheet.id).entries.map((e) => e.kind), ['ritualNote', 'ritualTable'], 'nicht angehakt: keine Aufgabe');
+  assert.equal([...s.zunder.all.values()].some((t) => t.title === 'Michael fragen'), false);
 });
 
 test('storm plan: not while a storm runs or before its review, and never on the day of the review', async () => {
@@ -1477,9 +1506,10 @@ test('flight plan: after the Ära-Blick, a note with course and four storms, the
   assert.deepEqual((await offered()).map((r) => [r.date, r.title, r.ok]), [['2027-01-01', 'Flug 2027', true]]);
 
   const sheet = await s.sheets.create({ date: '2026-12-23', kind: 'flightPlan' });
-  assert.deepEqual(sheet.blocks.map((b) => b.use), ['course', 'q1', 'q2', 'q3', 'q4', 'dates', 'outside']);
+  assert.deepEqual(sheet.blocks.map((b) => b.use), ['course', 'q1', 'q2', 'q3', 'q4', 'dates', 'outside', 'load']);
+  assert.equal(sheet.blocks.at(-1).question, 'Ist das zu viel für ein Jahr?');
   await assert.rejects(send(s, sheet, { q1: said('Beratung') }), /Kurs/);
-  await send(s, sheet, { course: said('2027 geht es um Beratung | Sichtbarkeit, weil sie trägt.'), q1: said('Beratung sichtbar'), q3: said('Umzug?'), dates: said('1.–14.8. Urlaub\nKonferenz im Mai'), outside: said('Software mit Michael') }, 'send-0003');
+  await send(s, sheet, { course: said('2027 geht es um Beratung | Sichtbarkeit, weil sie trägt.'), q1: said('Beratung sichtbar'), q3: said('Umzug?'), dates: said('1.–14.8. Urlaub\nKonferenz im Mai'), outside: said('Software mit Michael'), load: said('Q3 und Q4 zusammen sind zu viel, Umzug fällt weg') }, 'send-0003');
   await s.sheets.idle();
   const done = s.sheets.get(sheet.id);
   assert.deepEqual(done.entries.map((e) => [e.kind, e.state]), [['ritualNote', 'applied'], ['ritualTable', 'applied']]);
@@ -1487,7 +1517,7 @@ test('flight plan: after the Ära-Blick, a note with course and four storms, the
   assert.match(note, /^---\ntype: flug\nstatus: aktiv\nzeitraum: "2027"\nstart: 2027-01-01\nende: 2027-12-31\nära: "\[\[Ära 1\]\]"\n/);
   assert.match(note, /## Kurs\n\n2027 geht es um Beratung \| Sichtbarkeit, weil sie trägt\.\n/);
   assert.match(note, /\| 2027-Q1 \| Beratung sichtbar \| festgelegt \|\n\| 2027-Q2 \| – \| Vermutung \|\n\| 2027-Q3 \| Umzug\? \| Vermutung \|/);
-  assert.match(note, /## Feste Termine\n\n- 1\.–14\.8\. Urlaub\n- Konferenz im Mai\n\n## Was draußen bleibt\n\n- Software mit Michael\n\n## Ära-Blick\n$/);
+  assert.match(note, /## Feste Termine\n\n- 1\.–14\.8\. Urlaub\n- Konferenz im Mai\n\n## Was draußen bleibt\n\n- Software mit Michael\n\n## Notizen\n\n- Ist das zu viel für ein Jahr\? Q3 und Q4 zusammen sind zu viel, Umzug fällt weg\n\n## Ära-Blick\n$/);
   assert.match(s.note(ERA), /\| 3 \| 2027 \| 2027 geht es um Beratung \/ Sichtbarkeit, weil sie trägt\. \| 🔲 Geplant \| \[\[Flug 2027\]\] \|/);
   assert.deepEqual((await offered()).map((r) => r.ok), [false]);
 

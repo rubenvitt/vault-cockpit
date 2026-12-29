@@ -23,8 +23,9 @@ export const STEPS = {
   ashes: [['energy', 'moment'], ['learned', 'keep', 'letGo'], ['recovery', 'avoid', 'outlook']],
   eraReview: [['real'], ['notMore', 'reachable'], ['course', 'note']],
   // Woran man den Sturm erkennt, hängt an der Richtung: erst die Richtung allein.
-  stormPlan: [['start', 'direction'], ['evidence', 'updrafts', 'travel'], ['also', 'later', 'firstMove', 'note']],
-  flightPlan: [['course'], ['q1', 'q2', 'q3', 'q4'], ['dates', 'outside', 'note']],
+  // Ob es zu viel ist, lässt sich erst sagen, wenn der Rahmen steht (VCP-170).
+  stormPlan: [['start', 'direction'], ['evidence', 'updrafts', 'travel'], ['also', 'later'], ['load', 'firstMove', 'firstTask', 'note']],
+  flightPlan: [['course'], ['q1', 'q2', 'q3', 'q4'], ['dates', 'outside'], ['load', 'note']],
 };
 export const INTERVIEW_KINDS = Object.keys(STEPS);
 

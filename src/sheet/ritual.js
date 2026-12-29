@@ -289,7 +289,22 @@ export function ritualEntries(sheet, add) {
   if (heading) add('ritualLink', `Link in „${sheet.ritual.title}“`);
   if (sheet.ritual.table) add('ritualTable', `${sheet.kind === 'flightPlan' ? 'Kurs' : 'Status'} in „${baseName(sheet.ritual.table)}“`);
   if (sheet.kind === 'eraReview' && sheet.ritual.table) add('ritualYear', `Jahresbilanz in „${baseName(sheet.ritual.table)}“`);
+  const task = firstTaskOf(sheet);
+  if (task) add('ritualTask', `Erster Zug als Aufgabe: ${task.name}`, task);
   if (closes) add('ritualClose', closes);
+}
+
+/**
+ * Der erste Zug als Aufgabe für Zunder, wenn Ruben es angehakt hat (VCP-170): Titel aus der Antwort,
+ * fällig zum Beginn des Feuersturms.
+ */
+export function firstTaskOf(sheet) {
+  if (sheet.kind !== 'stormPlan') return null;
+  const { blocks, answers } = sheet;
+  const ticked = blocks.find((b) => b.use === 'firstTask' && answers[b.id]?.options?.includes('task'));
+  const move = blocks.find((b) => b.use === 'firstMove' && answers[b.id]);
+  const name = move ? line(answerText(move, answers[move.id]), 500) : '';
+  return ticked && name ? { name, due: stormOf(sheet).start } : null;
 }
 
 /** Beginn, Ende und Name des geplanten Feuersturms aus der Antwort; ohne Antwort der erste Vorschlag. */
@@ -445,7 +460,7 @@ export function ritualNote(sheet) {
     return b ? answerText(b, answers[b.id], plain).trim().replace(/^(#{1,6}\s)/gm, '\\$1') : '';
   };
   const section = (heading, body, level = '##') => (body ? ['', `${level} ${heading}`, '', body] : []);
-  const notes = [...blocks.filter((b) => b.use === 'note' && answers[b.id]).map((b) => `- ${plain(b.question)} ${answerText(b, answers[b.id], plain).replace(/\s*\n\s*/g, ' ')}`), ...remarkLines(sheet, LIST_USES)].join('\n');
+  const notes = [...blocks.filter((b) => ['note', 'load'].includes(b.use) && answers[b.id]).map((b) => `- ${plain(b.question)} ${answerText(b, answers[b.id], plain).replace(/\s*\n\s*/g, ' ')}`), ...remarkLines(sheet, LIST_USES)].join('\n');
   const type = NOTE_TYPE[kind];
   const name = nameOf(sheet);
   const link = (t) => `[[${t}]]`;
