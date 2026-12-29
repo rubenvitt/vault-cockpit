@@ -73,7 +73,9 @@ export const USES = {
     travel: ['checks', 'text'],
     also: ['text', 'checks'],
     later: ['text', 'checks'],
+    load: ['choice'],
     firstMove: ['choice', 'text'],
+    firstTask: ['checks'],
     note: ['choice', 'checks', 'scale', 'text'],
   },
   flightPlan: {
@@ -84,6 +86,7 @@ export const USES = {
     q4: ['choice', 'text'],
     dates: ['checks', 'text'],
     outside: ['choice', 'text'],
+    load: ['choice'],
     note: ['choice', 'checks', 'scale', 'text'],
   },
 };
@@ -104,7 +107,16 @@ const RITUAL_QUESTIONS = {
 };
 /** Entscheidung am Ende der Woche: Was wird aus dem Fokus? */
 export const DECISIONS = [{ id: 'keep', text: 'Weiter' }, { id: 'change', text: 'Ändern' }, { id: 'drop', text: 'Lassen' }];
-const FIXED = { goalStatus: RESULTS, decision: DECISIONS };
+/**
+ * Planungen fragen einmal kurz, ob es zu viel ist (VCP-170). Die Antwort steht in den Notizen; was
+ * wegfällt, schreibt Ruben als eigenen Satz.
+ */
+export const LOAD = [{ id: 'fits', text: 'Passt so' }, { id: 'less', text: 'Zu viel, ich nehme etwas heraus' }];
+export const LOAD_QUESTION = { stormPlan: 'Ist das zu viel für zwölf Wochen?', flightPlan: 'Ist das zu viel für ein Jahr?' };
+/** Den ersten Zug auch als Aufgabe in Zunder; nur wer es anhakt, bekommt sie. */
+export const FIRST_TASK = [{ id: 'task', text: 'Als Aufgabe in Zunder anlegen' }];
+export const FIRST_TASK_QUESTION = 'Soll der erste Zug in Zunder stehen?';
+const FIXED = { goalStatus: RESULTS, decision: DECISIONS, load: LOAD, firstTask: FIRST_TASK };
 const LATER_QUESTION = 'Was von „Bewusst später“ ist jetzt dran?';
 
 /**
@@ -122,7 +134,7 @@ const ownFirst = (mode, use) => Boolean(OWN_FIRST[mode]?.includes(use));
 
 const UPWIND_QUESTION = 'Auf welchen Aufwind zahlt das ein?';
 
-const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 11, weekReview: 9, stormReview: 8, ashes: 8, eraReview: 6, stormPlan: 10, flightPlan: 9 };
+const MAX_BLOCKS = { plan: 6, review: 6, free: 2, weekPlan: 11, weekReview: 9, stormReview: 8, ashes: 8, eraReview: 6, stormPlan: 12, flightPlan: 10 };
 const MAX_FLAMES = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -235,7 +247,12 @@ export function cleanBlock(raw, mode, ctx) {
   if (use === 'alignment' && ctx.upwinds) base.question = UPWIND_QUESTION;
   // „Bewusst später“ ist eine Liste aus der Feuer-Notiz; abgehakt heißt: jetzt dran.
   if (mode === 'weekReview' && use === 'later') base.question = LATER_QUESTION;
-  if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, kind === 'choice' ? 1 : 6) } : null;
+  // Ohne Zunder keine Aufgabe; angelegt wird sie nur, wenn Ruben es selbst anhakt.
+  if (use === 'firstTask') {
+    if (!ctx.zunder) return null;
+    return { ...base, question: FIRST_TASK_QUESTION, kind, use, options: FIRST_TASK, suggestion: [] };
+  }
+  if (fixed) return fixed.length && (use !== 'goalStatus' || ctx.goal) ? { ...base, kind, use, options: fixed, suggestion: use === 'load' ? [] : (raw.suggestion ?? []).map(String).filter((id) => fixed.some((o) => o.id === id)).slice(0, kind === 'choice' ? 1 : 6) } : null;
   if (kind === 'timeslot') {
     if (mode === 'plan' && ctx.hasFlame) return null;
     if (mode === 'weekPlan' && (!ctx.days.includes(raw.date) || (raw.date === ctx.today && raw.from < ctx.now))) return null;
@@ -325,7 +342,9 @@ function required(mode, ctx) {
       text('travel', 'Welche Wochen bist du unterwegs oder im Dienst?'),
       text('also', 'Was läuft außerdem, ohne Ziel?'),
       text('later', 'Was kommt bewusst später?'),
+      { id: 'load', kind: 'choice', use: 'load', question: LOAD_QUESTION.stormPlan, reason: '', options: LOAD, suggestion: [] },
       text('firstMove', 'Was ist der erste Zug?'),
+      ...(ctx.zunder ? [{ id: 'firstTask', kind: 'checks', use: 'firstTask', question: FIRST_TASK_QUESTION, reason: '', options: FIRST_TASK, suggestion: [] }] : []),
     ];
   }
   if (mode === 'flightPlan') {
@@ -337,6 +356,7 @@ function required(mode, ctx) {
       text('q4', 'Im vierten? (Vermutung)'),
       text('dates', 'Welche festen Termine hat das Jahr? Einer je Zeile.'),
       text('outside', 'Was bleibt in diesem Jahr bewusst draußen?'),
+      { id: 'load', kind: 'choice', use: 'load', question: LOAD_QUESTION.flightPlan, reason: '', options: LOAD, suggestion: [] },
     ];
   }
   if (RITUAL_QUESTIONS[mode]) {

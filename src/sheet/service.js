@@ -166,7 +166,7 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
     // `free`: Aschezeit und Planungen werden nicht ausgewertet.
     const sheet = { id, date, kind, revision, free: kind === 'ashes' || PLAN_KINDS.includes(kind), state: 'open', createdAt: stamp(), day: { date, goal: null, events: [], tasks: [], sources }, ritual, log: null, top, answers: {}, entries: [], submittedAt: null, evaluation: null };
     // Der Beginn eines Feuersturms steht fest, deshalb keine Auswahl (`starts` leer).
-    const ctx = { top, updrafts: ritual.updrafts ?? [], starts: [] };
+    const ctx = { top, updrafts: ritual.updrafts ?? [], starts: [], zunder: kind === 'stormPlan' && Boolean(zunder()) };
     const req = ritualRequest(kind, { sheet, material, today: today() });
     let made = null;
     if (claude.available()) {

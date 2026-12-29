@@ -380,6 +380,26 @@ export function createApplier({ collector, editor, settings, zunder, flameCalend
       run: async (e) => ({ ...(await KIND.note.run(e)), hint: e.before.sections.length ? null : `In der Ära-Notiz fehlt der Abschnitt „${YEAR_HEADING}“.` }),
       undo: (e) => KIND.note.undo(e),
     },
+    /** Erster Zug der Feuersturm-Planung als Aufgabe, mit Link auf die neue Notiz. */
+    ritualTask: {
+      prepare: async () => ({}),
+      async run(e, sheet) {
+        needsNote(sheet);
+        const path = sheet.entries.find((x) => x.kind === 'ritualNote').before.path;
+        const today = localDate(now(), tz());
+        const t = await z().createTask({
+          title: e.name, due: e.due > today ? e.due : today, description: `Erster Zug aus ${linkTo(path)}.\n\n_Angelegt in Laterne_`,
+          vaultLinks: [path], clientRef: `sheet:${sheet.id}:${sheet.revision}:firstTask`,
+        });
+        // Zurückgenommen und noch einmal übernommen: dieselbe Aufgabe wieder öffnen.
+        if (t.existing && t.task?.status === 'dropped') await z().setStatus(t.id, 'open');
+        return { task: t.id, ref: t.ref ?? null };
+      },
+      async undo(e) {
+        if (CLOSED.includes((await taskOf(e.after.task)).status)) throw new Error('Die Aufgabe ist in Zunder schon abgeschlossen und bleibt, wie sie ist');
+        await z().setStatus(e.after.task, 'dropped');
+      },
+    },
     ritualClose: {
       async prepare(e, sheet) {
         needsNote(sheet);
