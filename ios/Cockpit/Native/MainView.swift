@@ -237,6 +237,8 @@ struct PageView: View {
                 .navigationBarTitleDisplayMode(.inline)
         case .health:
             HealthScreen()
+        case .phoenix:
+            PhoenixScreen()
         case .settings(let section):
             if let section {
                 SettingsSectionScreen(sectionID: section)

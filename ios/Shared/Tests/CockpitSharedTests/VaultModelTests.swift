@@ -572,7 +572,7 @@ final class VaultModelTests: XCTestCase {
         XCTAssertEqual(PageRoute.note(path: "00-inbox/Idee.md", anchor: nil).webPath, "/notiz?pfad=00-inbox%2FIdee.md")
         XCTAssertEqual(PageRoute.wissen(WissenQuery(q: "a b", lesen: true)).webPath, "/wissen?q=a%20b&lesen=1")
         XCTAssertEqual(PageRoute.settings(section: "sicherung").webPath, "/einstellungen#sicherung")
-        for route in [PageRoute.note(path: "a/b c.md", anchor: "h-x"), .graph(path: "a.md"), .search("Hund"), .health, .feeds, .wissen(WissenQuery(q: "C++"))] {
+        for route in [PageRoute.note(path: "a/b c.md", anchor: "h-x"), .graph(path: "a.md"), .search("Hund"), .health, .phoenix, .feeds, .wissen(WissenQuery(q: "C++"))] {
             XCTAssertEqual(PageRoute(webPath: route.webPath), route, route.webPath)
         }
     }

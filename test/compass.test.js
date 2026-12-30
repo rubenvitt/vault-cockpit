@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { findCompass } from '../src/cockpit/compass.js';
+import { phoenixOverview } from '../src/cockpit/phoenix.js';
 import { buildIndex, openIndex } from '../src/vault/index.js';
 import { compilePolicy } from '../src/vault/policy.js';
-import { compassBlock } from '../src/sheet/page.js';
+import { compassBlock, renderPhoenix } from '../src/sheet/page.js';
 
 const quiet = { info() {}, warn() {}, error() {} };
 
@@ -63,4 +64,46 @@ test('compass block: one summary line, rows link to their notes, missing levels 
   const stormOnly = compassBlock({ flight: null, storm: { path: 'x.md', title: 'Feuersturm X', label: 'X', direction: null, upwinds: [], number: null, weeks: 12, startsOn: '2030-01-07' } });
   assert.match(stormOnly, /X · beginnt am 7\. Januar/);
   assert.doesNotMatch(stormOnly, /Kurs/);
+});
+
+// --- Phönix-Übersicht --------------------------------------------------------
+
+
+const ERA = '---\ntype: phönix-ära\n---\n# Ära 9\n\n## Langzeitvision\n\n> *Stand: gestern*\n\nIch lebe **ruhig**.\n\n## Kernwerte\n';
+const FLIGHT_FULL = `${FLIGHT.replace('---\n# Flug', 'ära: "[[Ära 9]]"\n---\n# Flug')}\n| Sturm | Thema | Status |\n|-------|-------|--------|\n| 2030-Q1 | Laufen | 🔥 geplant |\n| 2030-Q2 | Schwimmen | Vermutung |\n\n## Feste Termine\n\n- 01.05. Fest\n\n## Was draußen bleibt\n\n- Marathon\n`;
+const WEEK = (n, start, goal) => `---\ntype: 1-wochen-feuer\nfeuersturm: "[[Feuersturm 2030-Q1]]"\nwoche: W${n}\nzeitraum: "${start} – x"\n---\n# W${n}\n\n## Feuer-Ziel\n\n${goal}\n`;
+const WEEK_REVIEW = '---\ntype: feuer-review\nfeuersturm: "[[Feuersturm 2030-Q1]]"\nfeuer: "[[Feuer W1 - 2030-Q1]]"\nwoche: W1\nentscheidung: weiter\n---\n# R\n';
+const OLD_REVIEW = '---\ntype: feuersturm-review\nfeuersturm: "[[Feuersturm 2029-Q4]]"\n---\n# R\n';
+const FULL = {
+  ...NOTES,
+  'p/flüge/Flug 2030.md': FLIGHT_FULL,
+  'p/Ära 9.md': ERA,
+  'p/feuer/Feuer W2 - 2030-Q1.md': WEEK(2, '14.01.2030', 'Zweiter Lauf'),
+  'p/feuer/Feuer W1 - 2030-Q1.md': WEEK(1, '07.01.2030', 'Schuhe **kaufen**'),
+  'p/reviews/Feuer-Review W1 - 2030-Q1.md': WEEK_REVIEW,
+  'p/_archiv/Feuersturm-Review Feuersturm 2029-Q4.md': OLD_REVIEW,
+};
+
+test('phoenix overview: era vision without the quote, flight themes and dates, storm weeks with decisions, past storms', () => {
+  const o = phoenixOverview(indexOf(FULL), { date: '2030-01-16', monday: '2030-01-14' });
+  assert.deepEqual(o.era, { path: 'p/Ära 9.md', title: 'Ära 9', vision: 'Ich lebe ruhig.' });
+  assert.deepEqual(o.flight.themes, [{ storm: '2030-Q1', theme: 'Laufen', status: '🔥 geplant' }, { storm: '2030-Q2', theme: 'Schwimmen', status: 'Vermutung' }]);
+  assert.deepEqual([o.flight.dates, o.flight.outside], [['01.05. Fest'], ['Marathon']]);
+  assert.equal(o.storm.number, 2);
+  assert.equal(o.storm.sign, 'Zwei Läufe.');
+  assert.deepEqual(o.storm.travel, ['keine']);
+  assert.deepEqual(o.storm.fires.map((w) => [w.number, w.start, w.goal, w.review?.decision ?? null]), [[1, '2030-01-07', 'Schuhe kaufen', 'weiter'], [2, '2030-01-14', 'Zweiter Lauf', null]]);
+  assert.deepEqual(o.past.map((p) => [p.label, p.start, p.end, p.review?.path]), [['2029-Q4', '2029-09-24', '2029-12-16', 'p/_archiv/Feuersturm-Review Feuersturm 2029-Q4.md']]);
+});
+
+test('phoenix page: levels top down, current week bold, past storm links its review; empty vault says so', () => {
+  const ctx = { url: new URL('https://vault.test/phoenix'), user: 'r', tz: 'Europe/Berlin', write: { csrf: 'c', back: '/phoenix' }, flash: null, alert: '' };
+  const html = renderPhoenix(phoenixOverview(indexOf(FULL), { date: '2030-01-16', monday: '2030-01-14' }), ctx);
+  assert.ok(html.indexOf('Feuersturm 2030-Q1') < html.indexOf('>Flug 2030<') && html.indexOf('>Flug 2030<') < html.indexOf('Ära 9'));
+  assert.match(html, /Woche 2 von 12<\/span>/);
+  assert.match(html, /class="phoenix-row is-current"[^>]*><span><b>W2<\/b> Zweiter Lauf/);
+  assert.match(html, /<b>W1<\/b> Schuhe kaufen<\/span><span class="meta">7\.1\. · weiter/);
+  assert.match(html, /href="\/notiz\?pfad=p%2F_archiv%2FFeuersturm-Review%20Feuersturm%202029-Q4\.md"/);
+  const empty = renderPhoenix({ date: '2030-01-16', era: null, flight: null, storm: null, past: [] }, ctx);
+  assert.match(empty, /noch keine Notizen/);
 });

@@ -74,7 +74,7 @@ export const icon = (name, cls) => svg(ICONS[name], cls);
 /**
  * Hauptnavigation wie die Reiter der App (ios/Cockpit/Native/MainView.swift): Heute (das Blatt mit
  * den Bögen), Lesen und Fragen, oben und als Leiste unten. Alles Weitere steht wie in der App
- * hinter Knöpfen: Suche (Befehlspalette), Hinzufügen, Einstellungen und „Mehr“ mit Woche,
+ * hinter Knöpfen: Suche (Befehlspalette), Hinzufügen, Einstellungen und „Mehr“ mit Woche, Phönix,
  * Träume, Dokumenten, Vault, Papierkorb und Zustand (`MORE`).
  */
 const NAV = [
@@ -86,6 +86,7 @@ const NAV = [
 /** Hinter „Mehr“; `current` dieser Seiten markiert den Knopf. Rückblick und Planen sind Ansichten der Woche. */
 const MORE = [
   ['woche', '/', 'Woche', 'week'],
+  ['phoenix', '/phoenix', 'Phönix', 'flame'],
   ['traeume', '/traeume', 'Träume', 'moon'],
   ['dokumente', '/dokumente', 'Dokumente', 'doc'],
   ['graph', '/graph', 'Vault und Graph', 'graph'],

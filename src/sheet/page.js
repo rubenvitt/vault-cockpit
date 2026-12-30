@@ -18,6 +18,7 @@ import { fullAnswer, hasRemark, takesItems } from './blocks.js';
 
 export const PAGE = '/heute';
 export const SHEET_PAGE = '/heute/bogen';
+export const PHOENIX_PAGE = '/phoenix';
 
 export const TITLES = {
   plan: 'Tagesplanung',
@@ -255,7 +256,7 @@ export function compassBlock(compass) {
     flight ? row('Kurs', flight.path, flight.title, flight.course, flight.startsOn ? `<span class="meta">beginnt am ${esc(dayAndMonth(flight.startsOn))}</span>` : '') : '',
     storm ? row('Richtung', storm.path, storm.label, storm.direction, `${storm.upwinds.length ? `<div class="blatt-focus-list"><span class="meta">Aufwinde</span><ul>${storm.upwinds.map((u) => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}`) : '',
   ].join('');
-  return `<details class="blatt-compass"><summary><span class="meta">Phönix</span> <span>${esc(summary)}</span></summary><div class="blatt-compass-body">${rows}</div></details>`;
+  return `<details class="blatt-compass"><summary><span class="meta">Phönix</span> <span>${esc(summary)}</span></summary><div class="blatt-compass-body">${rows}<a class="meta" href="${PHOENIX_PAGE}">Ganze Übersicht</a></div></details>`;
 }
 
 /** `now`: Ab `reviewHour` ist am heutigen Tag der Abschluss dran statt der Planung. */
@@ -277,6 +278,49 @@ export function renderToday(day, ctx, { canToggle = false, now = new Date() } = 
   ${eventsSection(day)}
   ${ctx.write.csrf ? captureForm(ctx) : ''}
 </main>`,
+  });
+}
+
+// --- Phönix -----------------------------------------------------------------
+
+const dmyShort = (iso) => (iso ? `${utc(iso).getUTCDate()}.${utc(iso).getUTCMonth() + 1}.` : '');
+const plainList = (label, list) => (list?.length ? `<div class="blatt-focus-list"><span class="meta">${esc(label)}</span><ul>${list.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>` : '');
+const para = (label, text) => (text ? `<div class="phoenix-field"><span class="meta">${esc(label)}</span><p>${esc(text)}</p></div>` : '');
+const noteRow = (path, main, side = '', current = false) => `<li><a class="phoenix-row${current ? ' is-current' : ''}" href="/notiz?pfad=${encodeURIComponent(path)}"><span>${main}</span>${side ? `<span class="meta">${side}</span>` : ''}</a></li>`;
+
+/**
+ * Phönix-Übersicht (`/phoenix`, unter „Mehr“): von oben nach unten Ära, Flug, Feuersturm mit
+ * seinen Wochen, vergangene Stürme. Jede Ebene verlinkt ihre Notiz; was fehlt, fällt weg.
+ */
+export function renderPhoenix(data, ctx) {
+  const { era, flight, storm, past } = data;
+  const thisWeek = storm?.number ?? null;
+  const parts = [];
+  if (storm) {
+    const weeks = storm.fires.length
+      ? `<h3 class="blatt-sub">Wochen</h3><ul class="blatt-list">${storm.fires.map((w) => noteRow(w.path, `${w.number ? `<b>W${w.number}</b> ` : ''}${esc(w.goal ?? 'ohne Fokus')}`, [w.start && dmyShort(w.start), w.review && (w.review.decision ?? 'Rückblick')].filter(Boolean).map(esc).join(' · '), w.number === thisWeek)).join('')}</ul>`
+      : '';
+    parts.push(section(`Feuersturm ${storm.label}`, storm.number ? `Woche ${storm.number} von ${storm.weeks}` : storm.startsOn ? `beginnt am ${dmyShort(storm.startsOn)}` : '', `<div class="phoenix-level">
+      ${para('Richtung', storm.direction)}${para('Woran man es sieht', storm.sign)}
+      ${plainList('Aufwinde', storm.upwinds)}${plainList('Reisewochen', storm.travel)}${plainList('Außerdem', storm.also)}${plainList('Bewusst später', storm.later)}
+      ${para('Erster Zug', storm.firstMove)}
+      <a class="meta" href="/notiz?pfad=${encodeURIComponent(storm.path)}">Notiz öffnen</a>
+      ${weeks}</div>`));
+  }
+  if (flight) {
+    const themes = flight.themes.length ? `<h3 class="blatt-sub">Themen je Sturm</h3><ul class="blatt-list">${flight.themes.map((t) => `<li class="phoenix-row${storm && t.storm === storm.label ? ' is-current' : ''}"><span><b>${esc(t.storm)}</b> ${esc(t.theme ?? '')}</span>${t.status ? `<span class="meta">${esc(t.status)}</span>` : ''}</li>`).join('')}</ul>` : '';
+    parts.push(section(flight.title, flight.startsOn ? `beginnt am ${dmyShort(flight.startsOn)}` : '', `<div class="phoenix-level">${para('Kurs', flight.course)}${themes}${plainList('Feste Termine', flight.dates)}${plainList('Was draußen bleibt', flight.outside)}<a class="meta" href="/notiz?pfad=${encodeURIComponent(flight.path)}">Notiz öffnen</a></div>`));
+  }
+  if (era) parts.push(section(era.title, '', `<div class="phoenix-level">${para('Langzeitvision', era.vision)}<a class="meta" href="/notiz?pfad=${encodeURIComponent(era.path)}">Notiz öffnen</a></div>`));
+  if (past.length) {
+    parts.push(section('Vergangene Stürme', String(past.length), `<ul class="blatt-list">${past.map((p) => noteRow(p.review?.path ?? p.path, `<b>${esc(p.label)}</b>${p.direction ? ` ${esc(p.direction)}` : ''}`, [p.start && p.end ? `${dmyShort(p.start)}–${dmyShort(p.end)}` : '', p.review ? 'Rückblick' : ''].filter(Boolean).map(esc).join(' · '))).join('')}</ul>`));
+  }
+  const empty = !parts.length ? '<p class="meta">Im Vault gibt es noch keine Notizen zu Ära, Flug oder Feuersturm.</p>' : '';
+  return shell(ctx, {
+    title: 'Phönix',
+    current: 'phoenix',
+    body: `<div class="page-head blatt-head"><div><h1>Phönix</h1>${storm || flight ? `<span class="meta">${esc([flight?.title, storm && `${storm.label}${storm.number ? ` · Woche ${storm.number} von ${storm.weeks}` : ''}`].filter(Boolean).join(' → '))}</span>` : ''}</div></div>
+<main class="blatt phoenix">${parts.join('')}${empty}</main>`,
   });
 }
 
@@ -520,6 +564,9 @@ export function sheetPages({ sheets }) {
       async [PAGE](ctx) {
         const { day, error } = await load(ctx);
         return { html: error ? offPage(ctx, error) : renderToday(day, ctx, { canToggle: ctx.canToggle }) };
+      },
+      async [PHOENIX_PAGE](ctx) {
+        return { html: renderPhoenix(sheets.phoenix(dateOf(ctx.url)), ctx) };
       },
       async [SHEET_PAGE](ctx) {
         const kind = ctx.url.searchParams.get('art');

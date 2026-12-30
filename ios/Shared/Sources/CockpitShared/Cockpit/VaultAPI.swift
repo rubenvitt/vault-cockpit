@@ -45,6 +45,11 @@ extension CockpitAPI {
         try await get("api/zustand")
     }
 
+    /// Phönix-Übersicht (`/api/phoenix`) für die Woche von heute.
+    public func phoenix() async throws -> PhoenixOverview {
+        try await get("api/phoenix")
+    }
+
     // MARK: Query
 
     static func pathQuery(_ path: String) -> [URLQueryItem] {
@@ -85,6 +90,8 @@ public enum PageRoute: Equatable, Hashable, Sendable {
     case wissen(WissenQuery)
     /// `/zustand`
     case health
+    /// `/phoenix`: Ära, Flug, Feuersturm mit Wochen, vergangene Stürme.
+    case phoenix
     /// `/einstellungen#abschnitt` (`kalender`, `tokens`, `sicherung` …), nil = oben.
     case settings(section: String?)
     /// `/lesen/feeds`
@@ -120,6 +127,8 @@ public enum PageRoute: Equatable, Hashable, Sendable {
             self = .wissen(WissenQuery(q: value("q"), art: value("art"), status: value("status"), lesen: value("lesen") == "1"))
         case "/zustand":
             self = .health
+        case "/phoenix":
+            self = .phoenix
         case "/einstellungen":
             self = .settings(section: fragment)
         case "/lesen/feeds":
@@ -154,6 +163,8 @@ public enum PageRoute: Equatable, Hashable, Sendable {
             items = CockpitAPI.wissenQuery(query)
         case .health:
             components.path = "/zustand"
+        case .phoenix:
+            components.path = "/phoenix"
         case .settings(let section):
             components.path = "/einstellungen"
             components.fragment = section

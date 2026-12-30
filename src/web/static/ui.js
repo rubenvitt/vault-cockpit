@@ -139,6 +139,7 @@
     { href: '/graph', label: 'Suche', hint: 'Vault durchsuchen, Graph', words: 'Vault Graph Notizen finden' },
     { href: '/wissen', label: 'Wissen', area: 'Suche', hint: 'Synthesen', words: 'Synthesen Thesen' },
     { href: '/fragen', label: 'Fragen', hint: 'Gespräch mit Claude', words: 'Gespräch Claude Chat', optional: true },
+    { href: '/phoenix', label: 'Phönix', hint: 'Ära, Flug, Feuersturm, Wochen', words: 'Phönix Progression Ära Flug Kurs Feuersturm Richtung Aufwinde', optional: true },
     { href: '/dokumente', label: 'Dokumente', hint: 'Verträge, Nachweise, Fristen', words: 'Verträge Versicherung Gehalt Nachweise Fristen Ablage Upload Passkey verschlüsselt', optional: true },
     { href: '/traeume', label: 'Träume', hint: 'Nächtliche Konsolidierung, Berichte', words: 'Traum Träume Mycel Bericht Nacht Konsolidierung', optional: true },
     { href: '/papierkorb', label: 'Papierkorb', hint: 'Gelöschte Dateien zurückholen', words: 'Gelöscht Löschen Verlauf Versionen Fassungen Trash', optional: true },

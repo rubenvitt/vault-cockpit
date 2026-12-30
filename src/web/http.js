@@ -1389,6 +1389,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
   if (notes) for (const p of ['/wissen', '/api/wissen', '/api/notiz']) ROUTES.add(p);
   if (health) ROUTES.add('/api/zustand');
   if (sheets) ROUTES.add(sheets.path);
+  if (sheets?.phoenixPath) ROUTES.add(sheets.phoenixPath);
   if (notes || reading) ROUTES.add('/api/lesen/offline');
   for (const p of appAccess ? [...appAccess.paths, SITE_ASSOCIATION_PATH, APP_CALLBACK_PATH] : []) ROUTES.add(p);
 
@@ -1397,7 +1398,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
    * steht nur, welche davon es in dieser Installation gibt. Planen (ohne Zunder),
    * Ingest, Fragen und Zustand sind eigene Routen und fehlen sonst.
    */
-  const PALETTE_PAGES = ['/heute', '/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/dokumente', '/traeume', '/papierkorb', '/einstellungen', '/zustand'];
+  const PALETTE_PAGES = ['/heute', '/', '/planen', '/rueckblick', '/lesen/weiter', '/lesen/eingang', '/lesen/stapel', '/lesen/ingest', '/lesen/feeds', '/graph', '/wissen', '/fragen', '/phoenix', '/dokumente', '/traeume', '/papierkorb', '/einstellungen', '/zustand'];
   ROUTES.add('/api/palette');
 
   return {
@@ -1503,6 +1504,15 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
         } catch (err) {
           if (!(err instanceof ActionError)) throw err;
           return json(res, err.status, { error: 'sheet_unavailable', message: err.message });
+        }
+      }
+      if (sheets?.phoenixPath && path === sheets.phoenixPath) {
+        if (!session) return json(res, 401, { error: 'unauthorized', error_description: 'Anmeldung unter /login nötig' });
+        try {
+          return json(res, 200, await sheets.phoenix(url.searchParams.get('datum')));
+        } catch (err) {
+          if (!(err instanceof ActionError)) throw err;
+          return json(res, err.status, { error: 'phoenix_unavailable', message: err.message });
         }
       }
       if (path === '/api/rueckblick' || (path === '/api/planen' && plan)) {

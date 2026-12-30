@@ -16,6 +16,9 @@ export function sheetRoutes({ sheets, inbox = null }) {
   const free = (v) => (v === '1' ? true : v === '0' ? false : null);
   return {
     path: '/api/blatt',
+    /** `GET /api/phoenix?datum=`: Ära, Flug, Sturm mit Wochen, vergangene Stürme (src/cockpit/phoenix.js). */
+    phoenixPath: '/api/phoenix',
+    phoenix: (date) => sheets.phoenix(date),
     pages: web.pages,
     async today(date, kinds) {
       const day = await sheets.today(date, kinds);
