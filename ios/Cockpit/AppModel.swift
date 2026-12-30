@@ -223,7 +223,7 @@ final class AppModel {
             closePageSheet()
             tab = .ask
             askPath = thread.map { [.thread($0)] } ?? []
-        case .note, .graph, .wholeGraph, .search, .health:
+        case .note, .graph, .wholeGraph, .search, .health, .phoenix:
             if let sheet = pageSheet {
                 if (pageSheetPath.last ?? sheet.root) != route { pageSheetPath.append(route) }
             } else {

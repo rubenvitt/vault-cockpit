@@ -385,6 +385,9 @@ export function createSheets({ store, collector, claude, editor, settings, zunde
 
     get: (id) => view(sheetOrFail(id)),
 
+    /** Phönix-Übersicht (Ära, Flug, Sturm mit Wochen, vergangene Stürme); auch ohne Tagesbogen. */
+    phoenix: (date = null) => ({ ...collector.phoenix(checkDate(date ?? today())), today: today() }),
+
     /** Tagesansicht: was heute zählt, dazu die Bögen des Tages. */
     /** `kinds` = "2": Die App kennt die Rituale ab 2027; ältere Apps scheitern an unbekannten Arten. */
     async today(date = null, kinds = null) {

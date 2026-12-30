@@ -76,4 +76,20 @@ final class GlanceTests: XCTestCase {
         XCTAssertNil(out.day)
         XCTAssertNil(snapshots.load("blatt"))
     }
+
+    func testPhoenixOverviewDecodes() throws {
+        let o = try JSONDecoder().decode(PhoenixOverview.self, from: json(#"""
+        {"date":"2027-01-20","today":"2027-01-20","era":{"path":"e.md","title":"Ära 1","vision":"Ruhe"},
+         "flight":{"path":"f.md","title":"Flug 2027","course":"Fundament","startsOn":null,"themes":[{"storm":"2027-Q1","theme":"Sport","status":"geplant"}],"dates":["31.05. Konferenz"],"outside":[]},
+         "storm":{"path":"s.md","title":"Feuersturm 2027-Q1","label":"2027-Q1","direction":"Sport","upwinds":[],"number":3,"weeks":12,"startsOn":null,"sign":null,"travel":[],"also":[],"later":[],"firstMove":null,
+                  "fires":[{"number":1,"path":"w1.md","start":"2027-01-04","goal":"Start","review":{"path":"r1.md","decision":"weiter"}}]},
+         "past":[{"path":"p.md","title":"Feuersturm 2026-Q4","label":"2026-Q4","start":"2026-09-28","end":"2026-12-20","direction":null,"review":{"path":"pr.md"}}]}
+        """#))
+        XCTAssertEqual(o.storm?.when, "Woche 3 von 12")
+        XCTAssertEqual(o.storm?.fires.first?.review?.decision, "weiter")
+        XCTAssertEqual(o.past.first?.span, "28.9.–20.12.")
+        XCTAssertEqual(o.flight?.themes.first?.storm, "2027-Q1")
+        XCTAssertFalse(o.isEmpty)
+        XCTAssertEqual(PageRoute(webPath: "/phoenix"), .phoenix)
+    }
 }

@@ -1,5 +1,6 @@
 import { addDays, describeWeek, localDate, weekOf, zonedParts, zonedToUtc } from '../cockpit/week.js';
 import { findCompass } from '../cockpit/compass.js';
+import { phoenixOverview } from '../cockpit/phoenix.js';
 import { findFeuer, sectionItems } from '../cockpit/feuer.js';
 import { line } from './blocks.js';
 
@@ -134,6 +135,12 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
     /** Termine ab `date` für so viele Tage. */
     events: async (date, days) => (await rawEvents(date, days)).map(event),
     feuer: feuerOf,
+    /** Phönix-Übersicht für die Woche, in der `date` liegt (src/cockpit/phoenix.js). */
+    phoenix(date) {
+      const { tz } = settings.get();
+      const week = describeWeek(weekOf(dayStart(date, tz), tz), tz);
+      return phoenixOverview(index, { date, monday: week.monday });
+    },
     notePath,
     noteOf,
     rawTasks,

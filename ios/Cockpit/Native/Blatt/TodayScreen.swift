@@ -83,6 +83,7 @@ struct TodayScreen: View {
                         Task { _ = await store.create(.plan, free: false, renew: store.day?.plan != nil) }
                     }
                 }
+                Button("Phönix", systemImage: "flame") { model.open(page: .phoenix) }
                 Button("Suche", systemImage: "magnifyingglass") { model.open(page: .search("")) }
                 Button("Hinzufügen", systemImage: "plus") { model.showsAdd = true }
                 Button("Einstellungen", systemImage: "gearshape") { model.open(page: .settings(section: nil)) }
@@ -162,6 +163,8 @@ struct TodayScreen: View {
                     compassRow("Richtung", storm.label, path: storm.path, text: storm.direction, extra: [])
                     focusList("Aufwinde", storm.upwinds)
                 }
+                Button("Ganze Übersicht") { model.open(page: .phoenix) }
+                    .font(.subheadline).foregroundStyle(Ink.muted).underline().buttonStyle(.plain)
             }
             Divider().overlay(Ink.line)
         }

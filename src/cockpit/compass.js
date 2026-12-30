@@ -13,11 +13,11 @@ const AHEAD_DAYS = 14;
 const DAY_MS = 86_400_000;
 
 const plusDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
-const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v ?? '')) ? String(v).slice(0, 10) : null);
-const baseName = (path) => path.split('/').pop().replace(/\.md$/i, '');
+export const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v ?? '')) ? String(v).slice(0, 10) : null);
+export const baseName = (path) => path.split('/').pop().replace(/\.md$/i, '');
 const closed = (n) => String(n.status ?? '').toLowerCase() === 'abgeschlossen';
 /** Schlichter Text: ohne Fettdruck, Wikilinks werden ihr Name. */
-const plain = (t) => String(t ?? '')
+export const plain = (t) => String(t ?? '')
   .replace(/\*\*/g, '')
   .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
   .replace(/\[\[([^\]]+)\]\]/g, '$1')
@@ -78,7 +78,7 @@ function findStorm(index, monday) {
 }
 
 /** Abschnitt `## <name>` bis zur nächsten Überschrift, Kommentare entfernt; fehlend: ''. */
-function sectionBodyLoose(text, name) {
+export function sectionBodyLoose(text, name) {
   const lines = String(text ?? '').split(/\r?\n/);
   const start = lines.findIndex((l) => l.trim().toLowerCase() === `## ${name}`.toLowerCase());
   if (start === -1) return '';
