@@ -269,8 +269,11 @@ Einstellungen → Sync „Schattenbetrieb“ einschalten, der Sync bleibt Obsidi
 Headless. Das Cockpit führt das Journal dann nur lesend mit (`/sync/v1` lehnt
 Schreiben mit 403 ab), das Plugin im Modus „Nur vergleichen“ vergleicht den
 Vault jedes Geräts mit dem Stand im Cockpit und meldet Abweichungen. Unter
-**Zustand → Sync** steht je Gerät, was abweicht; länger als 10 Minuten offen
-gilt als Störung. Der Bericht mit offenen und in den letzten 30 Tagen
+**Zustand → Sync** steht je Gerät, was abweicht; was über mehr als 10 Minuten
+in mehreren Vergleichen auftaucht, gilt als Störung. Gemessen wird vom ersten
+bis zum letzten Vergleich, der die Abweichung enthielt, nicht bis jetzt: Eine
+Abweichung aus einem einzigen Vergleich, nach dem das Gerät schlief, ist keine
+Störung. Der Bericht mit offenen und in den letzten 30 Tagen
 aufgelösten Abweichungen lädt sich als Markdown oder JSON herunter
 (`/zustand/sync-bericht.md`, `.json`), etwa um ihn vor dem Umstieg von Claude
 auswerten zu lassen. Markdown zeigt je Gerät höchstens 500 aufgelöste

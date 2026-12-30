@@ -300,7 +300,7 @@ test('Schattenbetrieb: vergleichen schreibt nichts und meldet Abweichungen mit D
   const [item] = shadowItems(shadow, clock);
   assert.equal(shadowItems(shadow, clock + 2 * 24 * 60 * 60_000)[0].state, 'unknown', 'ein alter Vergleich ist keine Störung mehr');
   assert.equal(item.state, 'error');
-  assert.match(item.summary, /2 Abweichungen länger als 10 min: Anders\.md \(Inhalt verschieden, seit 20 min\)/);
+  assert.match(item.summary, /2 Abweichungen länger als 10 min: Anders\.md \(Inhalt verschieden, 20 min lang gesehen\)/);
   const md = shadowMarkdown(shadow, { now: clock });
   assert.match(md, /## iPhone-Schatten/);
   assert.match(md, /\| `NurServer\.md` \| only_server \|/);
