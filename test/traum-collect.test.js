@@ -243,3 +243,34 @@ test('open active list keeps the 100 newest plus every due point', async () => {
   assert.equal(pkg.openActive.length, 105);
   assert.equal(pkg.openActive.filter((o) => o.day === '2026-11-01').length, 5);
 });
+
+test('classify: unclassified points and due ones go to „Einordnen“; unclear ones stay active and are never due', async () => {
+  day('privat', '2026-12-17', block('09:00', 'Heute', { open: 'Neuer Punkt' }));
+  build();
+  const item = (id, d, text, extra = {}) => ({ id, entryId: 'x', sphere: 'privat', day: d, text, status: 'offen', ...extra });
+  state.upsertOpen([
+    item('privat/2026-11-01/a/09:00#o0', '2026-11-01', 'Fällig ohne Einordnung'),
+    item('privat/2026-11-02/b/09:00#o0', '2026-11-02', 'Alt und unklar', { einordnung: 'unklar' }),
+    item('privat/2026-12-12/c/09:00#o0', '2026-12-12', 'Läuft', { status: 'laeuft', einordnung: 'laeuft' }),
+  ]);
+  const pkg = await run({ classify: true });
+  assert.deepEqual(pkg.toClassify.map((o) => o.text), ['Neuer Punkt', 'Fällig ohne Einordnung']);
+  assert.equal(pkg.toClassify[0].title, 'Heute', 'Titel des Eintrags kommt mit');
+  assert.deepEqual(pkg.openDue.map((o) => o.text), ['Fällig ohne Einordnung'], 'unklare Punkte werden nie bloß gemeldet');
+  assert.deepEqual(pkg.unclear.map((o) => o.text), ['Alt und unklar']);
+  assert.ok(pkg.openActive.some((o) => o.text === 'Alt und unklar'), 'bleibt im Abgleich');
+  const text = renderPackage({ ...pkg, candidates: { [pkg.toClassify[0].id]: [{ ref: 'ZUN-3', status: 'done', title: 'Erledigt' }] } });
+  assert.match(text, /## Offene Punkte zum Einordnen\n.*\n- privat\/2026-12-17\/s1\/09:00#o0: Neuer Punkt \(2026-12-17, Eintrag „Heute“\)\n  - Zunder: ZUN-3 \[done\] Erledigt/);
+  assert.match(text, /Alt und unklar \(2026-11-02\) \[unklar\]/);
+  assert.doesNotMatch(text, /## Fällige offene Punkte/, 'fällige nur unter Einordnen');
+  assert.equal(text.split('Fällig ohne Einordnung').length - 1, 1);
+  assert.doesNotMatch(text, /Läuft/);
+});
+
+test('classify off: package as before', async () => {
+  day('privat', '2026-12-17', block('09:00', 'Heute', { open: 'Neuer Punkt' }));
+  build();
+  const pkg = await run();
+  assert.deepEqual([pkg.toClassify, pkg.nachlauf], [[], []]);
+  assert.doesNotMatch(renderPackage(pkg), /Einordnen|Nachlauf/);
+});

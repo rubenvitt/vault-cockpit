@@ -7,6 +7,9 @@ const OPEN_AFTER_DAYS = 14;
 const MAX_DRAFTS = 10;
 const MAX_CONFLICTS = 10;
 const MAX_OPEN_ACTIVE = 100;
+// VCP-173: höchstens so viele Punkte je Nacht einordnen, dazu eine Rate aus dem Nachlauf (`gemeldet`).
+export const MAX_CLASSIFY = 40;
+export const NACHLAUF_PER_NIGHT = 15;
 const IDEA_DIR = '00-inbox/Ideen';
 
 const dayMinus = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
@@ -43,7 +46,7 @@ async function collectIdeas({ index, search, entries, lastRun }) {
 
 /** Deterministische Vorarbeit: wählt aus, was der Agent heute Nacht bekommt. */
 export async function collectInput({
-  vaultPath, index, search, state, rules, today, quota, includeConflicts = false, lint = lintConflictsAndDrafts,
+  vaultPath, index, search, state, rules, today, quota, includeConflicts = false, lint = lintConflictsAndDrafts, classify = false,
 }) {
   if (!state.firstRunDay()) state.setFirstRunDay(today);
   const firstRunDay = state.firstRunDay();
@@ -82,16 +85,30 @@ export async function collectInput({
   // Offene Punkte
   const legacyBefore = dayMinus(firstRunDay, OPEN_AFTER_DAYS); // schon beim ersten Lauf über 14 Tage alt
   state.upsertOpen(entries.flatMap((e) => e.open.map((text, i) => ({
-    id: `${e.id}#o${i}`, entryId: e.id, sphere: e.sphere, day: e.day, text,
+    id: `${e.id}#o${i}`, entryId: e.id, sphere: e.sphere, day: e.day, text, title: e.title,
     status: e.day < legacyBefore ? 'altbestand' : 'offen', by: null,
   }))));
   const all = state.openItems();
   const dueBefore = dayMinus(today, OPEN_AFTER_DAYS);
-  const openDue = all.filter((o) => o.status === 'offen' && o.day <= dueBefore);
+  // Unklare Punkte (VCP-173) stehen jede Nacht im Bericht, sie werden nie bloß einmal „gemeldet“.
+  const openDue = all.filter((o) => o.status === 'offen' && !o.einordnung && o.day <= dueBefore);
   // Abgleich jede Nacht: die neuesten noch offenen Punkte und alle fälligen.
-  const notDue = all.filter((o) => o.status === 'offen' && o.day > dueBefore).sort((a, b) => b.day.localeCompare(a.day));
+  const notDue = all.filter((o) => o.status === 'offen' && (o.einordnung || o.day > dueBefore)).sort((a, b) => b.day.localeCompare(a.day));
   const openActive = [...notDue.slice(0, MAX_OPEN_ACTIVE), ...openDue];
   const legacyOpen = all.filter((o) => o.status === 'altbestand' && !o.legacyEmitted).slice(0, quota);
+
+  // Einordnen (VCP-173, nur mit Zunder-Aufgaben): offene Punkte ohne Einordnung, neueste zuerst, alle
+  // fälligen dazu; der Nachlauf bietet je Nacht eine Rate der früher nur gemeldeten Punkte an.
+  let toClassify = [];
+  let nachlauf = [];
+  if (classify) {
+    const unsorted = all.filter((o) => o.status === 'offen' && !o.einordnung && o.day > dueBefore).sort((a, b) => b.day.localeCompare(a.day));
+    toClassify = [...unsorted.slice(0, Math.max(0, MAX_CLASSIFY - openDue.length)), ...openDue];
+    nachlauf = all.filter((o) => o.status === 'gemeldet')
+      .sort((a, b) => (a.offered ?? 0) - (b.offered ?? 0) || a.day.localeCompare(b.day) || a.id.localeCompare(b.id))
+      .slice(0, NACHLAUF_PER_NIGHT);
+    state.noteOffered(nachlauf.map((o) => o.id));
+  }
 
   // Nachbarn und Cluster
   const neighbours = {};
@@ -117,6 +134,9 @@ export async function collectInput({
     openDue,
     openActive,
     legacyOpen,
+    toClassify,
+    nachlauf,
+    unclear: all.filter((o) => o.status === 'offen' && o.einordnung === 'unklar').sort((a, b) => a.day.localeCompare(b.day)),
     denied,
     ideas: await collectIdeas({ index, search, entries, lastRun }),
     stats,
@@ -137,10 +157,22 @@ export function renderPackage(pkg) {
   if (pkg.clusters.length) out.push('', '## Cluster (gleiche Wiki-Seite als nächster Nachbar)', ...pkg.clusters.map((c) => bullet(c.join(', '))));
   if (pkg.drafts.length) out.push('', '## Entwürfe ohne Entscheidung', ...pkg.drafts.map((d) => bullet(`${d.page} (${d.tage ?? '?'} Tage)`)));
   if (pkg.conflicts.length) out.push('', '## Widersprüche', ...pkg.conflicts.map((c) => bullet(`${c.page}${c.other ? ` ↔ ${c.other}` : ''}${c.vorschlag ? ` – ${c.vorschlag}` : ''}`)));
-  const due = new Set(pkg.openDue.map((o) => o.id));
+  const classifying = pkg.toClassify?.length || pkg.nachlauf?.length;
+  // Beim Einordnen stehen die fälligen Punkte unter „Einordnen“, nicht doppelt.
+  const due = new Set([...pkg.openDue, ...(pkg.toClassify ?? [])].map((o) => o.id));
   const active = (pkg.openActive ?? []).filter((o) => !due.has(o.id)); // fällige stehen unten
-  if (active.length) out.push('', '## Noch offene Punkte – erledigt einer davon sich durch einen Eintrag?', ...active.map((o) => bullet(`${o.id}: ${o.text} (${o.day})`)));
-  if (pkg.openDue.length) out.push('', '## Fällige offene Punkte', ...pkg.openDue.map((o) => bullet(`${o.id}: ${o.text} (${o.day})`)));
+  if (active.length) out.push('', '## Noch offene Punkte – erledigt einer davon sich durch einen Eintrag?', ...active.map((o) => bullet(`${o.id}: ${o.text} (${o.day})${o.einordnung === 'unklar' ? ' [unklar]' : ''}`)));
+  const dueOnly = pkg.openDue.filter((o) => !(pkg.toClassify ?? []).some((c) => c.id === o.id));
+  if (dueOnly.length) out.push('', '## Fällige offene Punkte', ...dueOnly.map((o) => bullet(`${o.id}: ${o.text} (${o.day})`)));
+  if (classifying) {
+    const cand = pkg.candidates ?? {};
+    const point = (o) => [
+      bullet(`${o.id}: ${o.text} (${o.day}${o.title ? `, Eintrag „${o.title}“` : ''})`),
+      ...(cand[o.id] ?? []).map((c) => `  - Zunder: ${c.ref} [${c.status}] ${c.title}`),
+    ];
+    if (pkg.toClassify?.length) out.push('', '## Offene Punkte zum Einordnen', 'Ordne jeden unter „einordnung“ ein, wie der Skill es beschreibt.', ...pkg.toClassify.flatMap(point));
+    if (pkg.nachlauf?.length) out.push('', '## Nachlauf: früher nur gemeldete Punkte', 'Ebenso einordnen; neue Punkte gehen bei der Höchstzahl vor.', ...pkg.nachlauf.flatMap(point));
+  }
   if (pkg.legacyOpen.length) out.push('', '## Altbestand offener Punkte', ...pkg.legacyOpen.map((o) => bullet(`${o.id}: ${o.text} (${o.day})`)));
   if (pkg.ideas.length) {
     out.push('', '## Ideen mit Anknüpfung');

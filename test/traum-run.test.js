@@ -1377,3 +1377,261 @@ test('aufgaben: undo forgets tasks that never reached Zunder', async () => {
   assert.equal(out.tasks.forgotten, 1);
   assert.equal(state.pendingTasks().length, 0, 'wird nach Rückgängig nicht mehr nachgeholt');
 });
+
+// ---------------------------------------------------------------------------
+// Einordnung offener Punkte (VCP-173): aus jedem Punkt wird eine Entscheidung.
+
+/**
+ * Testfall nach den 30 Punkten aus dem Bericht vom 29.12.2026: gleiche Verteilung, Themen und
+ * Wortlaut-Muster (viele „PR wartet auf Merge/CI“), aber neutral nachgebildet, ohne Inhalte aus dem
+ * Journal. `art` ist die Einordnung, die der (gefälschte) Agent liefert, `task` gruppiert Punkte zu
+ * einer Aufgabe, `link` verknüpft mit einer bestehenden.
+ */
+const SAMPLE = [
+  ['2026-12-12', 'Die schwere Testsuite lief lokal nicht durch, weil der Speicher nicht reichte; der Code ist unverändert. Der PR wartet noch auf den Merge.', 'laeuft'],
+  ['2026-12-12', 'Admin-Einrichtung der neuen Git-Instanz (Registrierung aus, Standard privat), Import der Repos und ggf. fehlende Datenbank-Erweiterung nachrüsten', 'aufgabe', 'git'],
+  ['2026-12-12', 'Platzhalter eins: Unterlagen sortieren', 'erledigt'],
+  ['2026-12-12', 'Review und Merge des PR stehen aus. Die volle Testsuite lief nicht lokal.', 'laeuft'],
+  ['2026-12-13', 'PR-Review und Merge stehen aus; mit einer parallelen Aufgabe am selben Panel abgleichen, wer zuerst merged.', 'laeuft'],
+  ['2026-12-13', 'CI-Lauf auf dem PR abwarten; Merge per Auto-Merge', 'laeuft'],
+  ['2026-12-13', 'Auto-Merge des PR wartet, bis der Fix für den roten Integrationszweig gemergt ist.', 'laeuft'],
+  ['2026-12-13', 'Ausgang des Store-Laufs steht aus; die Übersetzungen der Neuigkeiten hat niemand gegengelesen.', 'aufgabe', 'store'],
+  ['2026-12-13', 'Lokal laufen noch die e2e-Tests und zwei angepasste Unit-Tests. Den PR muss jemand anderes mergen.', 'laeuft'],
+  ['2026-12-13', 'Store-Freigabe steht aus; der Screenshot-Workflow bricht nach mehreren Sprachen ab und muss repariert werden.', 'aufgabe', 'screenshots'],
+  ['2026-12-13', 'Merge, sobald die CI grün ist, danach die Aufgabe auf erledigt setzen', 'laeuft'],
+  ['2026-12-13', 'CI abwarten, PR danach selbst mit Merge-Commit mergen und die Aufgabe auf erledigt setzen.', 'laeuft'],
+  ['2026-12-13', 'Freigabe des Entwurfs steht aus; danach folgen Umsetzung mit Tests, Bilder und der PR.', 'laeuft'],
+  ['2026-12-13', 'Freigabe des Entwurfs steht aus; danach Umsetzung mit Tests, Bilder der Änderung und PR.', 'laeuft'],
+  ['2026-12-14', 'Ablauf mit fehlgeschlagener Prüfung (Warnung, gesperrtes Einreichen) ist nicht mit einem echten Agentenlauf getestet.', 'aufgabe', 'pruefung'],
+  ['2026-12-14', 'Den Ablauf mit fehlgeschlagener Prüfung in einem echten Agentenlauf testen; echte Merge Requests sind noch ungetestet.', 'aufgabe', 'pruefung'],
+  ['2026-12-14', 'Sammel-PR wartet auf CI und Merge; der Umbau der Release-Plugins auf semantic-release-core ist als eigene Aufgabe angelegt.', 'aufgabe', null, 'ZUN-90'],
+  ['2026-12-14', 'Nicht geprüft: ob in den Einstellungen noch ein älterer Token steht, der Vorrang hätte.', 'unklar'],
+  ['2026-12-14', 'Platzhalter zwei: Termin verschieben', 'hinfaellig'],
+  ['2026-12-14', 'Platzhalter drei: Rückruf erledigen', 'erledigt'],
+  ['2026-12-14', 'Rückmeldung zum Browser steht aus, danach Anmeldeschritte trennen; Backup einrichten.', 'unklar'],
+  ['2026-12-15', 'In das eingebundene Wiki kann der Dienst noch nicht schreiben, weil sein Inhaltsordner mehrere Ebenen tief liegt.', 'aufgabe', 'wiki'],
+  ['2026-12-15', 'Tests und Build liefen nicht. Der Fix ist nicht im Browser geprüft.', 'erledigt'],
+  ['2026-12-15', 'Ins zweite Wiki kann der Dienst wegen des verschachtelten Inhaltsordners nicht schreiben. Anpassung des Schreibschutzes angeboten, Antwort steht aus.', 'aufgabe', 'wiki'],
+  ['2026-12-15', 'Noch nicht committet. Noch kein echter Traum-Lauf, der zeigt, ob der Agent die neuen Regeln umsetzt.', 'erledigt'],
+  ['2026-12-15', 'Eine Bibliothek muss als neue Version veröffentlicht werden, bevor das Projekt dagegen baut; nichts committet.', 'hinfaellig'],
+  ['2026-12-15', 'Einen echten Traum-Lauf mit den neuen Regeln testen und das CI-Ergebnis des Pushes prüfen.', 'erledigt'],
+  ['2026-12-15', 'Workshop-Länge beim Veranstalter klären, Co-Speaker einladen, Bios ins Profil übernehmen und einreichen.', 'aufgabe', 'workshop'],
+  ['2026-12-15', 'Dauer des Workshops klären, Co-Speaker hinzufügen, Bios ins Profil übernehmen', 'aufgabe', 'workshop'],
+  ['2026-12-15', 'Workshop-Länge klären, Co-Speaker und Bios in der Einreichung prüfen.', 'aufgabe', 'workshop'],
+];
+const SAMPLE_TITLES = {
+  git: 'Neue Git-Instanz als Admin einrichten und Repos importieren',
+  store: 'Übersetzungen der Store-Neuigkeiten gegenlesen',
+  screenshots: 'Screenshot-Workflow für mehrere Sprachen reparieren',
+  pruefung: 'Fehlgeschlagene Wiki-Prüfung in einem echten Agentenlauf testen',
+  wiki: 'Schreibschutz für verschachtelte Wiki-Ordner anpassen',
+  workshop: 'Workshop-Länge klären und Einreichung mit Co-Speaker abschließen',
+};
+const sampleId = (i) => `privat/${SAMPLE[i][0]}/s${i}/09:00#o0`;
+
+function sampleJournal() {
+  const byDay = new Map();
+  SAMPLE.forEach(([day, text], i) => byDay.set(day, `${byDay.get(day) ?? '# Journal\n\n'}${entry('09:00', `Sitzung ${i}`, { session: `s${i}`, open: text })}`));
+  for (const [day, text] of byDay) put(`_System/journal/privat/${day}.md`, text);
+  reindex();
+}
+
+/** Fake-Agent: ordnet ein, was das Paket anbietet, und schlägt je Thema eine Aufgabe vor. */
+function sampleAgent(job) {
+  const offered = new Set([...job.input.matchAll(/^- (privat\/\S+#o0):/gm)].map((m) => m[1]));
+  const ids = SAMPLE.map((_, i) => sampleId(i)).filter((id) => offered.has(id));
+  const einordnung = [];
+  const groups = new Map();
+  for (const id of ids) {
+    const [, , art, task, link] = SAMPLE[SAMPLE.findIndex((_, i) => sampleId(i) === id)];
+    einordnung.push({ id, art, beleg: art === 'unklar' ? 'Braucht deine Prüfung' : art === 'aufgabe' ? '' : `Beleg für ${art}`, aufgabe: link ?? '' });
+    if (task) groups.set(task, [...(groups.get(task) ?? []), id]);
+  }
+  const aufgaben = [...groups].map(([key, [herkunft, ...punkte]]) => ({ herkunft, punkte, titel: SAMPLE_TITLES[key], beschreibung: 'Aus dem Journal.', ort: 'p1' }));
+  return result({ verarbeitet: SAMPLE.map((_, i) => `privat/${SAMPLE[i][0]}/s${i}/09:00`), einordnung, aufgaben });
+}
+
+function zunderWithSearch() {
+  const z = fakeZunder();
+  const existing = { id: 'old90', ref: 'ZUN-90', title: 'Release-Plugins auf semantic-release-core umbauen', status: 'open', updated_at: '2026-12-14T10:00:00Z' };
+  z.tasks.set(existing.id, existing);
+  const getById = z.getTask;
+  z.getTask = async (id) => (id === 'ZUN-90' ? { ...existing } : getById(id));
+  z.search = async (q) => {
+    z.calls.push(['search', q]);
+    return /semantic-release-core|Release-Plugins/i.test(q) ? [{ ...existing, entity: 'task' }] : [];
+  };
+  return z;
+}
+
+test('einordnung: the 30 points of 29.12. become decisions; PR waits make no task, one topic makes one task', async () => {
+  sampleJournal();
+  const z = zunderWithSearch();
+  agentRun = async (job) => sampleAgent(job);
+  const settingsSix = { get: () => ({ ...TASKS_ON, traum: { ...TASKS_ON.traum, maxTasks: 6 } }) };
+  const r = await make({ zunder: () => z, settings: settingsSix }).runNow();
+  assert.equal(r.failed, null);
+
+  const job = agentCalls[0];
+  assert.ok(job.schema.required.includes('einordnung'));
+  assert.match(job.input, /## Offene Punkte zum Einordnen/);
+  assert.match(job.input, /  - Zunder: ZUN-90 \[open\] Release-Plugins auf semantic-release-core umbauen/, 'echter Stand aus Zunder im Paket');
+  assert.doesNotMatch(job.input, /## Noch offene Punkte/, 'nicht doppelt angeboten');
+
+  // Sechs Themen, sechs Aufgaben; drei Workshop-Punkte ergeben eine.
+  const made = creates(z).map(([, a]) => a.title);
+  assert.equal(made.length, 6);
+  assert.equal(made.filter((t) => /Workshop/.test(t)).length, 1);
+  assert.ok(!made.some((t) => /Merge|CI/.test(t)), '„PR wartet auf Merge“ erzeugt keine Aufgabe');
+
+  const byId = Object.fromEntries(state.openItems().map((o) => [o.id, o]));
+  const statusOf = (i) => byId[sampleId(i)].status;
+  const workshop = [27, 28, 29].map((i) => byId[sampleId(i)]);
+  assert.deepEqual(workshop.map((o) => o.status), ['uebernommen', 'uebernommen', 'uebernommen']);
+  assert.equal(new Set(workshop.map((o) => o.ref)).size, 1, 'eine Kennung für alle drei');
+  assert.match(workshop[0].ref, /^ZUN-\d+$/);
+  assert.equal(byId[sampleId(16)].ref, 'ZUN-90', 'mit der bestehenden Aufgabe verknüpft');
+  assert.equal(statusOf(0), 'laeuft');
+  assert.equal(statusOf(2), 'erledigt');
+  assert.equal(statusOf(18), 'hinfaellig');
+
+  // Kein Punkt verschwindet ohne Entscheidung.
+  const decided = ['erledigt', 'hinfaellig', 'laeuft', 'uebernommen'];
+  const report = read(REPORT);
+  for (let i = 0; i < SAMPLE.length; i += 1) {
+    const o = byId[sampleId(i)];
+    if (decided.includes(o.status)) continue;
+    assert.equal(o.status, 'offen');
+    assert.equal(o.einordnung, 'unklar');
+    assert.ok(report.includes(o.text), `unklarer Punkt ${i} steht im Bericht`);
+  }
+  const count = (st) => SAMPLE.filter((_, i) => statusOf(i) === st).length;
+  assert.deepEqual([count('erledigt'), count('hinfaellig'), count('laeuft'), count('uebernommen'), count('offen')], [5, 2, 10, 11, 2]);
+  assert.match(report, /## 📥 Offene Punkte eingeordnet\n11 übernommen · 10 laufen von selbst · 5 erledigt · 2 hinfällig · 2 unklar/);
+  assert.match(report, /Mit bestehenden Aufgaben verknüpft: ZUN-90/);
+  assert.match(report, /## ❓ Offen, bis du entscheidest\n- 14\.12\. · Nicht geprüft: .* — Braucht deine Prüfung/);
+  assert.match(report, /## ✅ In Zunder angelegt/);
+});
+
+test('einordnung: over the nightly maximum new points go first; the rest waits and comes back the next night', async () => {
+  sampleJournal();
+  const z = zunderWithSearch();
+  agentRun = async (job) => sampleAgent(job);
+  const traum = make({ zunder: () => z, settings: { get: () => TASKS_ON } }); // höchstens 3
+  await traum.runNow();
+  assert.equal(creates(z).length, 3);
+  const report = read(REPORT);
+  assert.match(report, /7 Punkte brauchen eine Aufgabe, die heute keinen Platz hatte \(höchstens 3 je Nacht\)/);
+  const waiting = state.openItems().filter((o) => o.status === 'offen' && !o.einordnung);
+  assert.equal(waiting.length, 7, 'drei Themen ohne Platz: Prüfung (2), Wiki (2), Workshop (3)');
+  assert.ok(!report.includes('Seit über 14 Tagen'));
+
+  clock = new Date(NOW.getTime() + 86_400_000);
+  await traum.runNow();
+  assert.match(agentCalls[1].input, /## Offene Punkte zum Einordnen/, 'die Wartenden kommen wieder');
+  for (const o of waiting) assert.ok(agentCalls[1].input.includes(o.id));
+  assert.equal(creates(z).length, 6);
+  assert.equal(state.openItems().filter((o) => o.status === 'offen' && !o.einordnung).length, 0);
+});
+
+test('einordnung: an origin the agent called laeuft gets no task even if proposed', async () => {
+  journal();
+  const z = fakeZunder();
+  agentRun = async () => result({
+    verarbeitet: [ID],
+    einordnung: [{ id: OPEN_ID, art: 'laeuft', beleg: 'PR wartet auf Merge', aufgabe: '' }],
+    aufgaben: [{ ...proposal(), punkte: [] }],
+  });
+  await make({ zunder: () => z, settings: { get: () => TASKS_ON } }).runNow();
+  assert.equal(creates(z).length, 0);
+  assert.equal(state.openItem(OPEN_ID).status, 'laeuft');
+  assert.match(make().worklog(RUN).map((s) => s.text).join('\n'), /schon eingeordnet/);
+});
+
+test('einordnung: invalid items are ignored: unknown point, missing proof, link to a ref not in the package', async () => {
+  journal();
+  const z = fakeZunder();
+  agentRun = async () => result({
+    verarbeitet: [ID],
+    einordnung: [
+      { id: 'privat/2026-01-01/x/09:00#o0', art: 'erledigt', beleg: 'x', aufgabe: '' },
+      { id: OPEN_ID, art: 'erledigt', beleg: '', aufgabe: '' },
+      { id: OPEN_ID, art: 'aufgabe', beleg: '', aufgabe: 'ZUN-4711' },
+    ],
+    aufgaben: [],
+  });
+  await make({ zunder: () => z, settings: { get: () => TASKS_ON } }).runNow();
+  const o = state.openItem(OPEN_ID);
+  assert.equal(o.status, 'offen');
+  assert.equal(o.einordnung, undefined);
+  const log = make().worklog(RUN).map((s) => s.text).join('\n');
+  assert.match(log, /Punkt nicht im Paket/);
+  assert.match(log, /ohne Beleg/);
+  assert.match(log, /Kennung ZUN-4711 nicht im Paket/);
+});
+
+test('einordnung: a deny hit in the proposal makes its points unclear and visible, not lost', async () => {
+  journal();
+  const z = fakeZunder();
+  agentRun = async () => result({
+    verarbeitet: [ID],
+    einordnung: [{ id: OPEN_ID, art: 'aufgabe', beleg: '', aufgabe: '' }],
+    aufgaben: [{ ...proposal({ titel: 'Workshop bei Geheimkunde' }), punkte: [] }],
+  });
+  await make({ zunder: () => z, settings: { get: () => TASKS_ON } }).runNow();
+  assert.equal(creates(z).length, 0);
+  assert.equal(state.openItem(OPEN_ID).einordnung, 'unklar');
+  assert.match(read(REPORT), /## ❓ Offen, bis du entscheidest\n- 17\.12\. · Doku nachziehen — Aufgabe wegen Datenschutz/);
+});
+
+test('einordnung: the Nachlauf offers reported points in rates, least offered first', async () => {
+  journal();
+  const z = fakeZunder();
+  const old = Array.from({ length: 20 }, (_, i) => ({
+    id: `privat/2026-11-${String(i + 1).padStart(2, '0')}/n${i}/09:00#o0`, entryId: 'e', sphere: 'privat',
+    day: `2026-11-${String(i + 1).padStart(2, '0')}`, text: `Alter Punkt ${i}`, status: 'gemeldet', by: null,
+  }));
+  state.upsertOpen(old);
+  agentRun = async (job) => {
+    const nach = job.input.split('## Nachlauf')[1] ?? '';
+    const ids = [...nach.matchAll(/^- (privat\/\S+#o0):/gm)].map((m) => m[1]);
+    // Den ersten Nachlauf-Punkt lässt der Agent aus: er kommt später wieder.
+    return result({ verarbeitet: [ID], einordnung: ids.slice(1).map((id) => ({ id, art: 'erledigt', beleg: 'erledigt laut Zunder', aufgabe: '' })), aufgaben: [] });
+  };
+  const traum = make({ zunder: () => z, settings: { get: () => TASKS_ON } });
+  await traum.runNow();
+  assert.equal((agentCalls[0].input.split('## Nachlauf')[1].match(/^- privat/gm) ?? []).length, 15);
+  assert.equal(state.openItems().filter((o) => o.status === 'gemeldet').length, 6);
+  clock = new Date(NOW.getTime() + 86_400_000);
+  await traum.runNow();
+  const second = agentCalls[1].input.split('## Nachlauf')[1];
+  assert.equal((second.match(/^- privat/gm) ?? []).length, 6);
+  assert.ok(second.indexOf('Alter Punkt 15') < second.indexOf('Alter Punkt 0'), 'nie angebotene zuerst');
+});
+
+test('einordnung: undo restores the points of the run', async () => {
+  journal();
+  const z = fakeZunder();
+  agentRun = async () => result({
+    verarbeitet: [ID],
+    einordnung: [{ id: OPEN_ID, art: 'aufgabe', beleg: '', aufgabe: '' }],
+    aufgaben: [{ ...proposal(), punkte: [] }],
+  });
+  const traum = make({ zunder: () => z, settings: { get: () => TASKS_ON } });
+  await traum.runNow();
+  assert.equal(state.openItem(OPEN_ID).status, 'uebernommen');
+  assert.equal(state.openItem(OPEN_ID).ref, 'ZUN-1');
+  await traum.undo(RUN);
+  const o = state.openItem(OPEN_ID);
+  assert.equal(o.status, 'offen');
+  assert.equal(o.einordnung, undefined);
+  assert.equal(o.ref, undefined);
+  assert.equal(z.tasks.get('t1').status, 'dropped');
+});
+
+test('einordnung: off without the task switch, the package has no section', async () => {
+  journal();
+  await make({ zunder: () => fakeZunder() }).runNow();
+  assert.doesNotMatch(agentCalls[0].input, /Zum Einordnen|Nachlauf/);
+  assert.equal(agentCalls[0].schema.required.includes('einordnung'), false);
+});

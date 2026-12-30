@@ -75,16 +75,42 @@ Punkt erledigt, melde ihn unter `offen_erledigt` mit der ID des Punkts und der
 Eintrags-ID, die ihn erledigt. Sonst bleibt er offen; du schreibst dafür nichts
 ins Wiki.
 
+### Offene Punkte einordnen (nur wenn das Paket „Offene Punkte zum Einordnen“ oder „Nachlauf“ nennt)
+
+Jeder Punkt aus diesen beiden Abschnitten bekommt unter `einordnung` genau eine
+Entscheidung, damit kein Punkt still verschwindet. Unter einem Punkt stehen
+passende Zunder-Aufgaben (`Zunder: <Kennung> [<Status>] <Titel>`), auch erledigte:
+Das ist der echte Stand, prüfe ihn, bevor du etwas neu vorschlägst.
+
+- **`aufgabe`**: Jemand muss etwas tun, und es ist nicht schon erledigt.
+  - Passt eine genannte Zunder-Aufgabe, trag ihre Kennung unter `aufgabe` ein:
+    Der Punkt wird mit ihr verknüpft, es entsteht nichts Neues.
+  - Sonst `aufgabe` leer lassen und unter `aufgaben` einen Vorschlag machen, der
+    den Punkt trägt (als `herkunft` oder in `punkte`).
+- **`laeuft`**: Wartet nur auf Merge, CI, Review oder eine Freigabe und wird in
+  GitHub oder Zunder schon verfolgt („PR wartet auf Merge“, „CI abwarten“,
+  „Freigabe des Entwurfs steht aus“). **Nie eine Aufgabe.** Beleg: woran du das siehst.
+- **`erledigt`**: Ein späterer Eintrag oder eine erledigte Zunder-Aufgabe zeigt es.
+  Beleg: Eintrags-ID oder Kennung.
+- **`hinfaellig`**: Durch Späteres überholt oder gegenstandslos. Beleg: warum.
+- **`unklar`**: Du kannst es aus dem Paket nicht entscheiden, Ruben muss es prüfen.
+  Beleg: was zu prüfen ist (ein Satz). Der Punkt steht dann jede Nacht im Bericht.
+
+Neue Punkte gehen vor dem Nachlauf. Über der Höchstzahl fallen Nachlauf-Vorschläge
+zuerst weg; ihre Punkte kommen in einer späteren Nacht wieder.
+
 ### Zunder-Aufgabe (nur wenn das Paket „Zunder-Aufgaben“ nennt)
 
 Zunder ist Rubens Aufgabenverwaltung und soll **nicht voller Session-Krümel**
 laufen. Schlage eine Aufgabe nur vor, wenn ein Eintrag oder offener Punkt aus dem
-Paket eine konkrete, eigene Handlung von Ruben verlangt, die nicht schon in der
-Session erledigt ist und die nicht ins Wiki gehört. Im Zweifel keine.
+Paket eine konkrete, eigene Handlung verlangt, die nicht schon erledigt ist, nicht
+nur wartet und nicht ins Wiki gehört. Im Zweifel keine.
 
 - `herkunft`: die ID des Eintrags oder offenen Punkts (wie im Paket), je Herkunft
   höchstens eine Aufgabe.
-- `titel`: ein Verb voran, kurz, ohne Kunden- oder Personennamen.
+- `punkte`: weitere offene Punkte **zum selben Thema** (IDs aus dem Paket). Mehrere
+  Punkte, die dasselbe verlangen, ergeben **eine** Aufgabe, nie mehrere.
+- `titel`: eine konkrete Handlung, ein Verb voran, kurz, ohne Kunden- oder Personennamen.
 - `beschreibung`: 1–3 Sätze Kontext, keine Zugangsdaten, keine Pfade aus `_System/`.
 - `ort`: die ID eines Bereichs oder Projekts aus dem Paket, sonst leer (Inbox).
 
@@ -122,5 +148,8 @@ Exakt nach dem Schema:
 - `verworfen`: Eintrags-IDs, die du bewusst verwirfst, mit Grund.
 - `offen_erledigt`: `{ id, durch }` je erledigtem offenen Punkt.
 - `ideen`: höchstens 2, je `path` und `grund`.
-- `aufgaben` (nur wenn das Schema es verlangt): je Vorschlag `herkunft`, `titel`,
-  `beschreibung`, `ort`; meist leer.
+- `aufgaben` (nur wenn das Schema es verlangt): je Vorschlag `herkunft`, `punkte`,
+  `titel`, `beschreibung`, `ort`.
+- `einordnung` (nur wenn das Schema es verlangt): je Punkt aus „Zum Einordnen“ und
+  „Nachlauf“ `id`, `art` (`aufgabe`, `laeuft`, `erledigt`, `hinfaellig`, `unklar`),
+  `beleg` und `aufgabe` (Kennung einer genannten Zunder-Aufgabe oder leer).

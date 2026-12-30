@@ -10,6 +10,7 @@ import { collectInput, renderPackage } from './collect.js';
 import { guardTraumEditor } from './guard.js';
 import { lintConflictsAndDrafts, runMycel, runMycelScan } from './mycel.js';
 import { DEFAULT_MAX_TASKS, admitTasks, flushTasks, renderTaskSection, undoRunTasks, zunderPlaces } from './aufgaben.js';
+import { applyEinordnung, digestEinordnung, findCandidates } from './einordnung.js';
 import { deniedTerm, fold, parsePolicy } from './policy.js';
 import { renderLegacy, renderReport } from './report.js';
 
@@ -73,11 +74,19 @@ const SCHEMA = obj(['zusammenfassung', 'aenderungen', 'verarbeitet', 'verworfen'
   offen_erledigt: { type: 'array', items: obj(['id', 'durch'], { id: str, durch: str }) },
   ideen: { type: 'array', items: obj(['path', 'grund'], { path: str, grund: str }) },
 });
-/** Mit Zunder-Aufgaben (nur wenn `traum.tasks` an ist): `ort` ist eine ID aus dem Paket oder leer (Inbox). */
+/**
+ * Mit Zunder-Aufgaben (nur wenn `traum.tasks` an ist): `ort` ist eine ID aus dem Paket oder leer (Inbox),
+ * `punkte` weitere offene Punkte derselben Aufgabe. `einordnung` je offenem Punkt (VCP-173):
+ * `aufgabe` ist leer oder die Kennung einer im Paket genannten Zunder-Aufgabe.
+ */
 const SCHEMA_TASKS = {
   ...SCHEMA,
-  required: [...SCHEMA.required, 'aufgaben'],
-  properties: { ...SCHEMA.properties, aufgaben: { type: 'array', items: obj(['herkunft', 'titel', 'beschreibung', 'ort'], { herkunft: str, titel: str, beschreibung: str, ort: str }) } },
+  required: [...SCHEMA.required, 'aufgaben', 'einordnung'],
+  properties: {
+    ...SCHEMA.properties,
+    aufgaben: { type: 'array', items: obj(['herkunft', 'punkte', 'titel', 'beschreibung', 'ort'], { herkunft: str, punkte: { type: 'array', items: str }, titel: str, beschreibung: str, ort: str }) },
+    einordnung: { type: 'array', items: obj(['id', 'art', 'beleg', 'aufgabe'], { id: str, art: { type: 'string', enum: ['aufgabe', 'laeuft', 'erledigt', 'hinfaellig', 'unklar'] }, beleg: str, aufgabe: str }) },
+  },
 };
 
 /** Vorkommen je Deny-Begriff (nicht überlappend), gefaltet wie in deniedTerm. */
@@ -121,6 +130,7 @@ function renderMasked({ result, stats, ...rest }, rules) {
       zurueckgesetzt: (stats.zurueckgesetzt ?? []).map((p) => hideName(p, rules)),
       secretZurueckgesetzt: (stats.secretZurueckgesetzt ?? []).map((p) => hideName(p, rules)),
       openDue: (stats.openDue ?? []).map((o) => openItem(o, rules)),
+      unclear: (stats.unclear ?? []).map((o) => ({ ...openItem(o, rules), by: o.by && mask(o.by, rules, 200) })),
     },
   });
 }
@@ -375,6 +385,7 @@ export function createTraum({
     const maxTasks = cfg.maxTasks ?? DEFAULT_MAX_TASKS;
     let tasks = null;
     let proposals = null;
+    let einordnung = null;
     try {
       logStep(steps, `Traum ${runId} startet`, now());
       // Zuerst die Regeln: ohne sie kann nur loadRules geworfen haben (eigene Meldung ohne Rohtext).
@@ -382,6 +393,7 @@ export function createTraum({
       writeJson(markerFile, marker);
       pkg = await collectInput({
         vaultPath, index, search, state, rules, today: day, quota: cfg.quota ?? 40, includeConflicts: cfg.conflicts === true,
+        classify: Boolean(taskClient),
         lint: async (vp) => {
           // Ohne Zugang arbeitet kein Agent: mycel.py lint (bis 120 s) wäre umsonst.
           if (!claude.available?.()) return { conflicts: [], drafts: [] };
@@ -400,14 +412,15 @@ export function createTraum({
       });
       Object.assign(stats, pkg.stats, { drafts: pkg.drafts.length });
       openDue = pkg.openDue;
-      const quiet = !pkg.entries.length && !pkg.drafts.length && !pkg.conflicts.length && !pkg.ideas.length;
+      const quiet = !pkg.entries.length && !pkg.drafts.length && !pkg.conflicts.length && !pkg.ideas.length
+        && !pkg.toClassify.length && !pkg.nachlauf.length;
       let done = [];
       let resolvable = [];
       if (quiet) {
         logStep(steps, 'Ruhige Nacht: nichts für den Agenten', now());
       } else if (!claude.available?.()) {
         // Ohne Token kein Lauf (kein begin, kein Versiegeln); das Material bleibt für die nächste Nacht liegen.
-        waiting = pkg.entries.length + pkg.drafts.length + pkg.conflicts.length + pkg.ideas.length;
+        waiting = pkg.entries.length + pkg.drafts.length + pkg.conflicts.length + pkg.ideas.length + pkg.toClassify.length + pkg.nachlauf.length;
         logStep(steps, noAccess(waiting), now());
       } else {
         snapshots.begin(runId);
@@ -439,6 +452,13 @@ export function createTraum({
             logStep(steps, `Zunder-Orte nicht abrufbar, neue Aufgaben gehen in die Inbox: ${maskError(err.message, rules)}`, now());
           }
           tasks = { max: maxTasks, places };
+          // Echter Stand vor dem Einordnen (VCP-173): passende Zunder-Aufgaben je Punkt ins Paket.
+          const points = [...pkg.toClassify, ...pkg.nachlauf];
+          if (points.length) {
+            const c = await findCandidates({ zunder: taskClient, points, rules });
+            pkg.candidates = c.candidates;
+            if (c.error) logStep(steps, `Zunder-Suche abgebrochen, ohne weitere Kandidaten: ${maskError(c.error, rules)}`, now());
+          }
         }
         // Von Agent bis Versiegeln unter der Sperre: kein Einpflanzen schreibt dazwischen in die Seiten dieses Laufs.
         await agentLock.run(async () => {
@@ -482,7 +502,10 @@ export function createTraum({
         });
         const kept = new Set([...guarded.touched].filter((p) => !stats.zurueckgesetzt.includes(p)));
         ({ done, result, resolvable } = digest(out, pkg, kept, steps, rules));
-        if (tasks) proposals = list(out?.aufgaben);
+        if (tasks) {
+          proposals = list(out?.aufgaben);
+          einordnung = list(out?.einordnung);
+        }
       }
 
       // Festschreiben, erst nach dem Versiegeln. Zuerst festhalten, was Rückgängig zurücksetzen soll:
@@ -507,13 +530,44 @@ export function createTraum({
       }
       stats.openDue = openDue;
 
-      // Vorschläge erst nach dem Festschreiben zulassen; angelegt wird unten, auch nach einem Abbruch.
-      if (proposals?.length) {
-        const offered = new Set([...pkg.entries.map((e) => e.id), ...pkg.openActive, ...pkg.openDue, ...pkg.legacyOpen].map((x) => (typeof x === 'string' ? x : x.id)));
-        const r = admitTasks({ proposals, offered, places: tasks.places, state, rules, max: maxTasks, runId, now, note: (text) => logStep(steps, text, now()) });
+      // Einordnung und Vorschläge erst nach dem Festschreiben; angelegt wird unten, auch nach einem Abbruch.
+      if (tasks && (proposals?.length || einordnung?.length || pkg.toClassify.length || pkg.nachlauf.length)) {
+        const note = (text) => logStep(steps, text, now());
+        const openPkg = [...pkg.openActive, ...pkg.openDue, ...pkg.legacyOpen, ...pkg.toClassify, ...pkg.nachlauf];
+        const openIds = new Set(openPkg.map((o) => o.id));
+        const prevs = [];
+        const classified = (id, prev) => { if (prev) prevs.push({ id, prev }); };
+        const refs = new Set(Object.values(pkg.candidates ?? {}).flat().map((c) => c.ref));
+        const d = digestEinordnung({
+          raw: einordnung, offered: openIds, refs, note, mask: (text) => mask(text, rules, 200),
+        });
+        const e = applyEinordnung({ items: d.items.filter((it) => !resolved.has(it.id)), state, classified });
+        const offered = new Set([...pkg.entries.map((x) => x.id), ...openIds]);
+        const r = admitTasks({
+          proposals, offered, places: tasks.places, state, rules, max: maxTasks, runId, now, note,
+          openIds, later: new Set(pkg.nachlauf.map((o) => o.id)), classified,
+        });
+        // Aufgabe gewollt, aber kein Platz oder kein Vorschlag: der Punkt bleibt uneingeordnet und kommt wieder.
+        const wanted = d.items.filter((it) => it.art === 'aufgabe' && !it.ref && state.openItem(it.id)?.status === 'offen' && !state.openItem(it.id)?.einordnung).length;
+        if (prevs.length) {
+          try {
+            const file = runStateFile(runId);
+            const rec = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { entries: [], open: [] };
+            writeJson(file, { ...rec, einordnung: prevs });
+          } catch (err) {
+            logger.warn?.(`Traum: Einordnung von ${runId} nicht für Rückgängig festgehalten: ${err.message}`);
+            logStep(steps, `Einordnung nicht für Rückgängig festgehalten: ${maskError(err.message, rules)}`, now());
+          }
+        }
         stats.tasksDenied = r.denied;
+        stats.einordnung = { ...e, uebernommen: r.points.length + d.items.filter((it) => it.ref).length, wartet: wanted, overCap: r.overCap, max: maxTasks };
         logStep(steps, `Zunder-Aufgaben: ${r.admitted} zugelassen, ${r.denied} wegen Datenschutz verworfen, ${r.ignored} ignoriert`, now());
+        logStep(steps, `Offene Punkte eingeordnet: ${stats.einordnung.uebernommen} übernommen, ${e.laeuft} laufen, ${e.erledigt} erledigt, ${e.hinfaellig} hinfällig, ${e.unklar} unklar, ${wanted} warten auf eine Aufgabe${d.ignored ? `, ${d.ignored} ignoriert` : ''}`, now());
+        // Fällige, die jetzt eingeordnet sind, stehen nicht mehr unter „Seit über 14 Tagen offen“.
+        openDue = openDue.filter((o) => { const cur = state.openItem(o.id); return cur?.status === 'offen' && !cur.einordnung; });
+        stats.openDue = openDue;
       }
+      if (tasks) stats.unclear = state.openItems().filter((o) => o.status === 'offen' && o.einordnung === 'unklar').sort((a, b) => a.day.localeCompare(b.day));
 
       if (result) {
         const pages = result.aenderungen.length + result.ideen.length;
@@ -755,6 +809,7 @@ export function createTraum({
     const ids = list(rec.entries).filter((e) => e && state.done(e.id) === e.hash).map((e) => e.id);
     state.unmarkDone(ids);
     state.reopenOpen(list(rec.open));
+    state.restoreOpen(list(rec.einordnung));
     rmSync(file, { force: true });
     return ids.length;
   }
