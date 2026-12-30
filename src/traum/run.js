@@ -9,6 +9,7 @@ import { parseNote } from '../vault/markdown.js';
 import { collectInput, renderPackage } from './collect.js';
 import { guardTraumEditor } from './guard.js';
 import { lintConflictsAndDrafts, runMycel, runMycelScan } from './mycel.js';
+import { DEFAULT_MAX_TASKS, admitTasks, flushTasks, renderTaskSection, undoRunTasks, zunderPlaces } from './aufgaben.js';
 import { deniedTerm, fold, parsePolicy } from './policy.js';
 import { renderLegacy, renderReport } from './report.js';
 
@@ -24,6 +25,9 @@ import { renderLegacy, renderReport } from './report.js';
  * machen ist; scheitert einer dieser Schritte, bleibt er unversiegelt. Ein
  * Neustart mitten im Lauf versiegelt nie. In beiden Fällen rückt der Wasserstand
  * nur für die per Policy verworfenen Arbeitseinträge vor, und der Bericht nennt den Abbruch.
+ *
+ * Zunder-Aufgaben (VCP-172, src/traum/aufgaben.js): Ist `traum.tasks` an, darf der Agent unter
+ * `aufgaben` vorschlagen; Laterne prüft und legt nach dem Lauf an, auch Wartendes früherer Nächte.
  */
 
 const SKILL = parseNote(readFileSync(new URL('./skills/wiki-traum/SKILL.md', import.meta.url), 'utf8')).body.trim();
@@ -69,6 +73,12 @@ const SCHEMA = obj(['zusammenfassung', 'aenderungen', 'verarbeitet', 'verworfen'
   offen_erledigt: { type: 'array', items: obj(['id', 'durch'], { id: str, durch: str }) },
   ideen: { type: 'array', items: obj(['path', 'grund'], { path: str, grund: str }) },
 });
+/** Mit Zunder-Aufgaben (nur wenn `traum.tasks` an ist): `ort` ist eine ID aus dem Paket oder leer (Inbox). */
+const SCHEMA_TASKS = {
+  ...SCHEMA,
+  required: [...SCHEMA.required, 'aufgaben'],
+  properties: { ...SCHEMA.properties, aufgaben: { type: 'array', items: obj(['herkunft', 'titel', 'beschreibung', 'ort'], { herkunft: str, titel: str, beschreibung: str, ort: str }) } },
+};
 
 /** Vorkommen je Deny-Begriff (nicht überlappend), gefaltet wie in deniedTerm. */
 const termCounts = (text, rules) => {
@@ -122,12 +132,13 @@ function renderMasked({ result, stats, ...rest }, rules) {
  * - `search(query, opts)` → `[{ path, title, score }]`; `log(entry)` hängt an `wiki/log.md` an.
  * - `lint(vaultPath)`, `mycel(args)`, `scan(paths)` (Pfade mit Secret-Treffer): mycel.py (src/traum/mycel.js), in Tests Fakes.
  * - `agentLock`: dieselbe Sperre wie beim Einpflanzen.
- * - `settings.get().traum`: `quota`, `maxPages`, `conflicts`, bei jedem Lauf frisch gelesen.
+ * - `settings.get().traum`: `quota`, `maxPages`, `conflicts`, `tasks`, `maxTasks`, bei jedem Lauf frisch gelesen.
+ * - `zunder()` → Zunder-Client (src/capture/zunder.js) oder null; nur Laterne schreibt dort, nie der Agent.
  */
 export function createTraum({
   vaultPath, dataDir, index, search, editor, claude, mcp, settings, log = () => {}, snapshots, state,
   lint = lintConflictsAndDrafts, mycel = (args) => runMycel(args, { vaultPath }), scan = (paths) => runMycelScan(paths, { vaultPath }),
-  agentLock = createAgentLock(),
+  agentLock = createAgentLock(), zunder = () => null,
   now = () => new Date(), logger = console,
 }) {
   const vaultReal = realpathSync(vaultPath);
@@ -274,7 +285,7 @@ export function createTraum({
     return (added.match(/^- \[ \] /gm) ?? []).length;
   }
 
-  async function callAgent({ pkg, guarded, steps }) {
+  async function callAgent({ pkg, guarded, steps, tasks }) {
     const token = randomBytes(32).toString('base64url');
     const principal = { subject: 'cockpit-traum', scopes: ['vault:read', 'vault:edit'], expiresAt: Math.floor(Date.now() / 1000) + 3600 };
     // Die Sperren stehen hier, nicht beim Aufrufer: kein Journal, keine vertraulichen Ordner, keine Dokumente, kein Capture.
@@ -284,8 +295,10 @@ export function createTraum({
     });
     const server = await startLoopback(handler, token, logger);
     try {
+      // Der Abschnitt zu Zunder-Aufgaben steht nur im Paket, wenn sie erlaubt sind.
+      const input = tasks ? renderPackage(pkg).replace(/\n<\/traum>$/, () => `\n${renderTaskSection(tasks).join('\n').trimStart()}\n</traum>`) : renderPackage(pkg);
       return await claude.agent({
-        system: SYSTEM, prompt: PROMPT, input: renderPackage(pkg), schema: SCHEMA,
+        system: SYSTEM, prompt: PROMPT, input, schema: tasks ? SCHEMA_TASKS : SCHEMA,
         mcp: { name: 'vault', url: server.url, token }, tools: [...READ_TOOLS, ...EDIT_TOOLS],
         onTool: (name, args) => logTool(steps, name, args, now()),
       });
@@ -357,6 +370,11 @@ export function createTraum({
     let rules = null;
     let waiting = 0;
     let keepMarker = false;
+    // Zunder-Aufgaben: nur mit Schalter und eingerichtetem Zunder.
+    const taskClient = cfg.tasks === true ? zunder() : null;
+    const maxTasks = cfg.maxTasks ?? DEFAULT_MAX_TASKS;
+    let tasks = null;
+    let proposals = null;
     try {
       logStep(steps, `Traum ${runId} startet`, now());
       // Zuerst die Regeln: ohne sie kann nur loadRules geworfen haben (eigene Meldung ohne Rohtext).
@@ -413,11 +431,20 @@ export function createTraum({
           },
         });
         let out = null;
+        if (taskClient) {
+          let places = [];
+          try {
+            places = zunderPlaces(await taskClient.listStructure(), rules);
+          } catch (err) {
+            logStep(steps, `Zunder-Orte nicht abrufbar, neue Aufgaben gehen in die Inbox: ${maskError(err.message, rules)}`, now());
+          }
+          tasks = { max: maxTasks, places };
+        }
         // Von Agent bis Versiegeln unter der Sperre: kein Einpflanzen schreibt dazwischen in die Seiten dieses Laufs.
         await agentLock.run(async () => {
           let agentError = null;
           try {
-            out = await callAgent({ pkg, guarded, steps });
+            out = await callAgent({ pkg, guarded, steps, tasks });
           } catch (err) {
             agentError = err;
           }
@@ -455,6 +482,7 @@ export function createTraum({
         });
         const kept = new Set([...guarded.touched].filter((p) => !stats.zurueckgesetzt.includes(p)));
         ({ done, result, resolvable } = digest(out, pkg, kept, steps, rules));
+        if (tasks) proposals = list(out?.aufgaben);
       }
 
       // Festschreiben, erst nach dem Versiegeln. Zuerst festhalten, was Rückgängig zurücksetzen soll:
@@ -478,6 +506,14 @@ export function createTraum({
         openDue = openDue.filter((o) => !resolved.has(o.id));
       }
       stats.openDue = openDue;
+
+      // Vorschläge erst nach dem Festschreiben zulassen; angelegt wird unten, auch nach einem Abbruch.
+      if (proposals?.length) {
+        const offered = new Set([...pkg.entries.map((e) => e.id), ...pkg.openActive, ...pkg.openDue, ...pkg.legacyOpen].map((x) => (typeof x === 'string' ? x : x.id)));
+        const r = admitTasks({ proposals, offered, places: tasks.places, state, rules, max: maxTasks, runId, now, note: (text) => logStep(steps, text, now()) });
+        stats.tasksDenied = r.denied;
+        logStep(steps, `Zunder-Aufgaben: ${r.admitted} zugelassen, ${r.denied} wegen Datenschutz verworfen, ${r.ignored} ignoriert`, now());
+      }
 
       if (result) {
         const pages = result.aenderungen.length + result.ideen.length;
@@ -512,6 +548,18 @@ export function createTraum({
       }
       stats.openDue = [];
       result ??= abortedResult(guarded ? [...guarded.touched].filter((p) => !stats.zurueckgesetzt.includes(p)) : []);
+    }
+
+    // Wartende Zunder-Aufgaben anlegen (auch aus früheren Nächten). Zunder weg: der Traum läuft durch, der Bericht nennt es.
+    if (taskClient && state.pendingTasks().length) {
+      try {
+        const f = await flushTasks({ zunder: taskClient, state, now });
+        stats.tasks = { created: f.created, waiting: f.waiting, error: f.error && maskError(f.error, rules) };
+        for (const c of f.created) logStep(steps, `In Zunder angelegt: ${c.ref ?? c.url}`, now());
+        if (f.error) logStep(steps, `Zunder nicht erreichbar, ${f.waiting} Aufgaben warten auf die nächste Nacht: ${stats.tasks.error}`, now());
+      } catch (err) {
+        logger.warn?.(`Traum: Zunder-Aufgaben nicht angelegt: ${err.message}`);
+      }
     }
 
     try {
@@ -717,7 +765,11 @@ export function createTraum({
     const steps = worklog(runId) ?? [];
     const skipped = r.skipped.map((s) => `${maskName(s.path)} (${maskText(s.reason)})`);
     const reopened = r.reopened === null ? 'Wasserstände nicht lesbar, Einträge bleiben erledigt' : `${r.reopened} Einträge wieder offen`;
-    const text = `Rückgängig: ${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}` : ''}; ${reopened}`;
+    const t = r.tasks;
+    const tasks = t && (t.dropped || t.forgotten || t.kept.length)
+      ? `; Zunder: ${t.dropped} Aufgaben verworfen, ${t.forgotten} nicht mehr nötig, ${t.kept.length} behalten${t.kept.length ? ` (${t.kept.map((k) => `${k.ref ?? 'ohne Kennung'}: ${maskText(k.reason)}`).join('; ')})` : ''}`
+      : '';
+    const text = `Rückgängig: ${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}` : ''}; ${reopened}${tasks}`;
     steps.push({ at: now().toISOString(), kind: 'schritt', items: [], text });
     try {
       writeJson(worklogFile(runId), steps);
@@ -773,7 +825,17 @@ export function createTraum({
         busy(); // ein Lauf kann gestartet sein, während Rückgängig auf die Sperre wartete
         const result = snapshots.restore(runId);
         // Wie restoredAt: nach einem fehlgeschlagenen Restore nichts wieder öffnen, die Aufzeichnung bleibt für den nächsten Versuch.
-        result.reopened = result.skipped.some((x) => x.reason.startsWith('Fehler: ')) ? 0 : reopenRun(runId);
+        const restoreFailed = result.skipped.some((x) => x.reason.startsWith('Fehler: '));
+        result.reopened = restoreFailed ? 0 : reopenRun(runId);
+        // Zunder-Aufgaben des Laufs auf dropped, sofern unverändert; nach einem fehlgeschlagenen Restore wie oben nichts.
+        result.tasks = { dropped: 0, forgotten: 0, kept: [] };
+        if (!restoreFailed) {
+          try {
+            result.tasks = await undoRunTasks({ zunder: zunder(), state, runId });
+          } catch (err) {
+            logger.warn?.(`Traum: Zunder-Aufgaben von ${runId} nicht zurückgenommen: ${err.message}`);
+          }
+        }
         noteUndo(runId, result);
         if (result.restored.length || result.removed.length) {
           try {
@@ -831,5 +893,6 @@ export function createTraum({
     worklog,
     SYSTEM,
     SCHEMA,
+    SCHEMA_TASKS,
   };
 }

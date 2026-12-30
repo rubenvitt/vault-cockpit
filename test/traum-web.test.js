@@ -462,3 +462,21 @@ test('Readwise-Ablage ohne Link und Vergleich', async () => {
     assert.doesNotMatch(html, /Änderung ansehen/);
   }, { rawPolicy: { readwise: 'wiki/concepts', sensitive: { 'wiki/geheim': 'privat' } } });
 });
+
+test('Karte zeigt die in Zunder angelegten Aufgaben mit Link (VCP-172)', async () => {
+  const card = `---\ntype: traum\nlauf: ${RUN_D}\ngesehen: null\n---\n# Traum vom 19.12.2026\n\n1 ergänzt · 1 Aufgaben angelegt\n\n## ✅ In Zunder angelegt\n- [Doku nachziehen](https://zunder.test/#/aufgabe/t1) · ZUN-1\n`;
+  await withTraum(async ({ page }) => {
+    const html = await page();
+    assert.match(html, /<span class="pill">1 Aufgaben angelegt<\/span>/);
+    assert.match(html, /<h3>✅ In Zunder angelegt<\/h3>/);
+    assert.match(html, /<a href="https:\/\/zunder\.test\/#\/aufgabe\/t1"[^>]*>Doku nachziehen<\/a> · ZUN-1/);
+  }, { status: { runs: RUNS }, setup: (put) => put('2026-12-19.md', card) });
+});
+
+test('Rückgängig nennt verworfene und behaltene Zunder-Aufgaben', async () => {
+  const undo = async () => ({ restored: [], removed: [], skipped: [], reopened: 0, tasks: { dropped: 1, forgotten: 0, kept: [{ ref: 'ZUN-2', title: 'x', reason: 'seit dem Traum geändert' }] } });
+  await withTraum(async ({ post, page }) => {
+    await post('/aktion/traeume/rueckgaengig', { runId: RUN_B });
+    assert.match(await page(), /Zunder: 1 Aufgaben verworfen, 1 behalten \(ZUN-2: seit dem Traum geändert\)/);
+  }, { extra: { undo } });
+});

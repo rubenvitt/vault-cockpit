@@ -943,6 +943,12 @@ ${backupHint(backup)}
       <option value="an"${stored.traum?.conflicts === true ? ' selected' : ''}>an</option>
       <option value="aus"${stored.traum?.conflicts === false ? ' selected' : ''}>aus</option>
     </select></label>
+    <label><span>Zunder-Aufgaben anlegen <span class="hint">Laterne legt an, was der Traum vorschlägt; braucht Zunder</span></span><select name="traum.tasks">
+      <option value=""${stored.traum?.tasks == null ? ' selected' : ''}>Standard (${(d.traumTasks ?? false) ? 'an' : 'aus'})</option>
+      <option value="an"${stored.traum?.tasks === true ? ' selected' : ''}>an</option>
+      <option value="aus"${stored.traum?.tasks === false ? ' selected' : ''}>aus</option>
+    </select></label>
+    <label><span>Höchstens Aufgaben je Nacht <span class="hint">1–20</span></span><input name="traum.maxTasks" inputmode="numeric" value="${esc(stored.traum?.maxTasks ?? '')}" placeholder="${esc(d.traumMaxTasks ?? 3)}"></label>
   </div>
   <h3>Tagesbogen</h3>
   <p class="meta">Claude bereitet Planung und Abschluss des Tages vor und wertet die Antworten aus. Dafür gehen Aufgaben, Termine und Auszüge der Tagesnotiz an Claude. Ausgefüllt wird in der App. Braucht <code>CLAUDE_CODE_OAUTH_TOKEN</code>, sonst gibt es einen festen Kurzbogen.</p>

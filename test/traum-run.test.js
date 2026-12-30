@@ -1176,3 +1176,204 @@ test('changeOf nach Rückgängig liefert nur restored', async () => {
   await traum.undo(RUN);
   assert.deepEqual(traum.changeOf(RUN, LOOPS), { restored: true });
 });
+
+// ---------------------------------------------------------------------------
+// Zunder-Aufgaben aus dem Traum (VCP-172): der Agent schlägt vor, Laterne legt an.
+
+const OPEN_ID = `${ID}#o0`;
+const TASKS_ON = { tz: 'Europe/Berlin', traum: { quota: 40, maxPages: 30, conflicts: false, tasks: true, maxTasks: 3 } };
+
+/** Zunder als Fake mit echtem `client_ref`-Verhalten: derselbe Schlüssel liefert die zuerst angelegte Aufgabe. */
+function fakeZunder() {
+  const z = {
+    tasks: new Map(), byRef: new Map(), calls: [], down: false, getFails: false, n: 0,
+    async listStructure() {
+      if (z.down) throw new Error('fetch failed');
+      return [{ id: 'a1', name: 'Programmieren', projects: [{ id: 'p1', name: 'Laterne', status: 'active' }, { id: 'p2', name: 'Geheimkunde-Portal', status: 'active' }] }];
+    },
+    async createTask(args) {
+      z.calls.push(['create', args]);
+      if (z.down) throw new Error('Zunder nicht erreichbar: fetch failed');
+      const known = args.clientRef && z.byRef.get(args.clientRef);
+      if (known) return { id: known.id, ref: known.ref, url: `https://zunder.test/#/aufgabe/${known.id}`, existing: true, task: { ...known } };
+      z.n += 1;
+      const t = { id: `t${z.n}`, ref: `ZUN-${z.n}`, status: 'open', updated_at: `2026-12-18T02:3${z.n}:00Z`, ...args };
+      z.tasks.set(t.id, t);
+      if (args.clientRef) z.byRef.set(args.clientRef, t);
+      return { id: t.id, ref: t.ref, url: `https://zunder.test/#/aufgabe/${t.id}` };
+    },
+    async getTask(id) {
+      z.calls.push(['get', id]);
+      if (z.down || z.getFails) throw new Error('fetch failed');
+      const t = z.tasks.get(id);
+      return t ? { ...t } : null;
+    },
+    async setStatus(id, status) {
+      z.calls.push(['status', id, status]);
+      const t = z.tasks.get(id);
+      Object.assign(t, { status, updated_at: new Date().toISOString() });
+      return { ...t };
+    },
+  };
+  return z;
+}
+const creates = (z) => z.calls.filter(([k]) => k === 'create');
+const proposal = (o = {}) => ({ herkunft: OPEN_ID, titel: 'Doku für Loops nachziehen', beschreibung: 'Die Seite zu Loops braucht ein Beispiel.', ort: 'p1', ...o });
+
+test('aufgaben: a run creates a task in Zunder and the report links it', async () => {
+  journal();
+  const z = fakeZunder();
+  agentRun = async () => result({ verarbeitet: [ID], aufgaben: [proposal()] });
+  const r = await make({ zunder: () => z, settings: { get: () => TASKS_ON } }).runNow();
+  assert.equal(r.failed, null);
+  const job = agentCalls[0];
+  assert.ok(job.schema.required.includes('aufgaben'), 'Schema mit Aufgaben');
+  assert.match(job.input, /## Zunder-Aufgaben \(höchstens 3 je Nacht\)/);
+  assert.match(job.input, /- p1: Projekt Programmieren \/ Laterne/);
+  assert.doesNotMatch(job.input, /Geheimkunde/, 'Ort mit Deny-Begriff fehlt im Paket');
+  assert.ok(job.input.endsWith('</traum>'));
+  assert.ok(!job.tools.some((t) => /zunder|task/i.test(t)), 'kein Zunder-Werkzeug für den Agenten');
+
+  const [[, args]] = creates(z);
+  assert.equal(args.title, 'Doku für Loops nachziehen');
+  assert.deepEqual(args.location, { kind: 'project', id: 'p1' });
+  assert.match(args.clientRef, /^laterne-traum:[0-9a-f]{32}$/);
+  assert.match(args.description, /Herkunft `privat\/2026-12-17\/s1\/09:00#o0`/);
+  const report = read(REPORT);
+  assert.match(report, /1 Aufgaben angelegt/);
+  assert.match(report, /## ✅ In Zunder angelegt\n- \[Doku für Loops nachziehen\]\(https:\/\/zunder\.test\/#\/aufgabe\/t1\) · ZUN-1/);
+  assert.equal(state.task(OPEN_ID).status, 'angelegt');
+});
+
+test('aufgaben: off by default, the agent gets neither section nor schema field', async () => {
+  journal();
+  const z = fakeZunder();
+  agentRun = async () => result({ verarbeitet: [ID], aufgaben: [proposal()] });
+  await make({ zunder: () => z }).runNow();
+  assert.equal(agentCalls[0].schema.required.includes('aufgaben'), false);
+  assert.doesNotMatch(agentCalls[0].input, /Zunder-Aufgaben/);
+  assert.equal(z.calls.length, 0);
+});
+
+test('aufgaben: limits in code: origin from the package, one per origin, max per night, unknown place goes to the inbox', async () => {
+  journal();
+  const z = fakeZunder();
+  agentRun = async () => result({
+    verarbeitet: [ID],
+    aufgaben: [
+      proposal({ herkunft: 'privat/2026-01-01/x/09:00', titel: 'Erfunden' }),
+      proposal({ herkunft: ID, titel: 'Ort erfunden', ort: 'p999' }),
+      proposal({ herkunft: ID, titel: 'Doppelt' }),
+      proposal({ titel: '' }),
+      proposal({ titel: 'Zweite' }),
+    ],
+  });
+  await make({ zunder: () => z, settings: { get: () => ({ ...TASKS_ON, traum: { ...TASKS_ON.traum, maxTasks: 1 } }) } }).runNow();
+  assert.equal(creates(z).length, 1);
+  assert.equal(creates(z)[0][1].title, 'Ort erfunden');
+  assert.equal(creates(z)[0][1].location, null, 'unbekannter Ort: Inbox');
+  const log = make().worklog(RUN).map((s) => s.text).join('\n');
+  assert.match(log, /Herkunft nicht im Paket/);
+  assert.match(log, /doppelt/);
+  assert.match(log, /über der Höchstzahl von 1/);
+});
+
+test('aufgaben: a repeated or aborted run creates no duplicate', async () => {
+  journal();
+  const z = fakeZunder();
+  z.getFails = true; // angelegt, aber der Lauf erfährt es nicht: die Aufgabe wartet weiter
+  agentRun = async () => result({ verarbeitet: [ID], aufgaben: [proposal()] });
+  const traum = make({ zunder: () => z, settings: { get: () => TASKS_ON } });
+  await traum.runNow();
+  assert.equal(state.task(OPEN_ID).status, 'wartet');
+  assert.match(read(REPORT), /⚠️ Zunder nicht erreichbar, 1 Aufgaben warten auf die nächste Nacht/);
+  z.getFails = false;
+  clock = new Date(NOW.getTime() + 60_000);
+  await traum.runNow();
+  assert.equal(z.tasks.size, 1, 'derselbe client_ref legt nichts doppelt an');
+  assert.equal(creates(z)[0][1].clientRef, creates(z)[1][1].clientRef);
+  assert.equal(state.task(OPEN_ID).status, 'angelegt');
+  // Der Agent schlägt dieselbe Herkunft erneut vor: nichts Neues.
+  state.unmarkDone([ID]);
+  clock = new Date(NOW.getTime() + 120_000);
+  await traum.runNow();
+  assert.equal(creates(z).length, 2);
+  assert.equal(z.tasks.size, 1);
+});
+
+test('aufgaben: Zunder down does not stop the dream; the task is created the next night', async () => {
+  journal();
+  const z = fakeZunder();
+  z.down = true;
+  agentRun = async (job) => {
+    await mcpCall(job.mcp, 'vault_append', { path: LOOPS, text: '- neu', heading: 'Quellen' });
+    return result({ verarbeitet: [ID], aufgaben: [proposal({ ort: '' })] });
+  };
+  const traum = make({ zunder: () => z, settings: { get: () => TASKS_ON } });
+  const r = await traum.runNow();
+  assert.equal(r.failed, null);
+  assert.equal(manifest().sealed, true);
+  assert.match(read(REPORT), /⚠️ Zunder nicht erreichbar, 1 Aufgaben warten auf die nächste Nacht: Zunder nicht erreichbar: fetch failed/);
+  assert.match(state.done(ID), /^[0-9a-f]{64}$/, 'der Eintrag ist trotzdem entschieden');
+  z.down = false;
+  clock = new Date(NOW.getTime() + 86_400_000); // nächste Nacht, ruhig
+  await traum.runNow();
+  assert.equal(z.tasks.size, 1);
+  const next = read('_System/traeume/2026-12-19.md');
+  assert.match(next, /## ✅ In Zunder angelegt\n- \[Doku für Loops nachziehen\]/);
+  assert.match(next, /^1 Aufgaben angelegt$/m);
+});
+
+test('aufgaben: text with a deny term or a secret never reaches Zunder', async () => {
+  journal();
+  const z = fakeZunder();
+  agentRun = async () => result({
+    verarbeitet: [ID],
+    aufgaben: [
+      proposal({ titel: 'Workshop bei geheimkunde vorbereiten' }),
+      proposal({ herkunft: ID, titel: 'Token rotieren', beschreibung: 'alt: ghp_abcdefghijklmnopqrstuvwxyz0123456789' }),
+    ],
+  });
+  await make({ zunder: () => z, settings: { get: () => TASKS_ON } }).runNow();
+  assert.equal(creates(z).length, 0);
+  const report = read(REPORT);
+  assert.match(report, /2 Aufgaben wegen Datenschutz- oder Secret-Treffer nicht in Zunder angelegt/);
+  assert.doesNotMatch(report, /geheimkunde|ghp_/i);
+  assert.doesNotMatch(make().worklog(RUN).map((s) => s.text).join('\n'), /geheimkunde|ghp_/i);
+});
+
+test('aufgaben: undo drops unchanged tasks and keeps ones changed since', async () => {
+  journal();
+  const z = fakeZunder();
+  agentRun = async () => result({ verarbeitet: [ID], aufgaben: [proposal(), proposal({ herkunft: ID, titel: 'Zweite' })] });
+  const traum = make({ zunder: () => z, settings: { get: () => TASKS_ON } });
+  await traum.runNow();
+  assert.equal(z.tasks.size, 2);
+  z.tasks.get('t2').updated_at = '2026-12-18T09:00:00Z'; // Ruben hat sie inzwischen bearbeitet
+  const out = await traum.undo(RUN);
+  assert.equal(out.tasks.dropped, 1);
+  assert.deepEqual(out.tasks.kept, [{ ref: 'ZUN-2', title: 'Zweite', reason: 'seit dem Traum geändert' }]);
+  assert.equal(z.tasks.get('t1').status, 'dropped');
+  assert.equal(z.tasks.get('t2').status, 'open');
+  assert.equal(state.task(OPEN_ID), null);
+  assert.equal(state.task(ID).status, 'angelegt');
+  assert.match(traum.worklog(RUN).at(-1).text, /Zunder: 1 Aufgaben verworfen, 0 nicht mehr nötig, 1 behalten \(ZUN-2: seit dem Traum geändert\)/);
+  // Die Einträge kommen wieder; dieselbe Herkunft darf danach neu angelegt werden, mit neuem client_ref.
+  clock = new Date(NOW.getTime() + 60_000);
+  await traum.runNow();
+  assert.equal(z.tasks.size, 3);
+  assert.match(creates(z).at(-1)[1].clientRef, /:1$/);
+});
+
+test('aufgaben: undo forgets tasks that never reached Zunder', async () => {
+  journal();
+  const z = fakeZunder();
+  z.down = true;
+  agentRun = async () => result({ verarbeitet: [ID], aufgaben: [proposal()] });
+  const traum = make({ zunder: () => z, settings: { get: () => TASKS_ON } });
+  await traum.runNow();
+  assert.equal(state.task(OPEN_ID).status, 'wartet');
+  const out = await traum.undo(RUN);
+  assert.equal(out.tasks.forgotten, 1);
+  assert.equal(state.pendingTasks().length, 0, 'wird nach Rückgängig nicht mehr nachgeholt');
+});

@@ -204,6 +204,8 @@ function formSections(stored, d, flameCalendars) {
           field('traum.quota', 'Rückstau je Nacht', { kind: 'number', hint: 'Journal-Einträge, 1–200', value: stored.traum?.quota, placeholder: d.traumQuota ?? 40 }),
           field('traum.maxPages', 'Höchstens Seiten je Lauf', { kind: 'number', hint: '1–100', value: stored.traum?.maxPages, placeholder: d.traumMaxPages ?? 30 }),
           field('traum.conflicts', 'Widersprüche bearbeiten', { kind: 'select', hint: 'erst einschalten, wenn das neue mycel.py im Image ist', value: choice(stored.traum?.conflicts ?? null), options: onOff(d.traumConflicts ?? false) }),
+          field('traum.tasks', 'Zunder-Aufgaben anlegen', { kind: 'select', hint: 'Laterne legt an, was der Traum vorschlägt; braucht Zunder', value: choice(stored.traum?.tasks ?? null), options: onOff(d.traumTasks ?? false) }),
+          field('traum.maxTasks', 'Höchstens Aufgaben je Nacht', { kind: 'number', hint: '1–20', value: stored.traum?.maxTasks, placeholder: d.traumMaxTasks ?? 3 }),
         ].map((f) => ({ ...f, group: 'Traum' })),
         ...[
           field('sheet.enabled', 'Tagesbogen', { kind: 'select', hint: 'Planung und Abschluss, von Claude vorbereitet', value: choice(stored.sheet?.enabled ?? null), options: onOff(d.sheetEnabled ?? false) }),
@@ -348,7 +350,7 @@ const FIELDS = new Set([
   'embed.url', 'embed.model',
   'episodes.model',
   'ingest.nightly', 'ingest.hour', 'ingest.model', 'ingest.limit', 'ingest.agent',
-  'traum.nightly', 'traum.hour', 'traum.model', 'traum.quota', 'traum.maxPages', 'traum.conflicts',
+  'traum.nightly', 'traum.hour', 'traum.model', 'traum.quota', 'traum.maxPages', 'traum.conflicts', 'traum.tasks', 'traum.maxTasks',
   'sheet.enabled', 'sheet.planHour', 'sheet.reviewHour', 'sheet.model', 'sheet.notesFolder', 'sheet.lichtungUrl', 'sheet.lichtungToken', 'sheet.clear', 'sheet.flameCalendar',
   'jev.key', 'jev.clear', 'jev.model',
   'hiddenEvents', 'areaOrder', 'session.idleDays', 'session.maxDays', 'cal.auth',
@@ -396,6 +398,8 @@ export function formOfSettings(stored) {
   put('traum.quota', stored.traum?.quota);
   put('traum.maxPages', stored.traum?.maxPages);
   put('traum.conflicts', choice(stored.traum?.conflicts ?? null));
+  put('traum.tasks', choice(stored.traum?.tasks ?? null));
+  put('traum.maxTasks', stored.traum?.maxTasks);
   put('sheet.enabled', choice(stored.sheet?.enabled ?? null));
   put('sheet.planHour', stored.sheet?.planHour);
   put('sheet.reviewHour', stored.sheet?.reviewHour);
