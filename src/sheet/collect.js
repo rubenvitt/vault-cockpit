@@ -1,4 +1,5 @@
 import { addDays, describeWeek, localDate, weekOf, zonedParts, zonedToUtc } from '../cockpit/week.js';
+import { findCompass } from '../cockpit/compass.js';
 import { findFeuer, sectionItems } from '../cockpit/feuer.js';
 import { line } from './blocks.js';
 
@@ -105,6 +106,16 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
     return findFeuer(index, week, { current: week.monday <= today && today <= week.sunday });
   }
 
+  /** Kompass ohne Einfluss auf `sources`: fehlt er, bleibt nur die Zeile weg. */
+  function compassOf(date, week) {
+    try {
+      return findCompass(index, { date, monday: week.monday });
+    } catch (err) {
+      logger.warn?.(`Bogen: Kompass nicht gelesen: ${err.message}`);
+      return null;
+    }
+  }
+
   async function rawEvents(date, days) {
     if (!calendars?.configured()) throw new Error('Kein Kalender eingerichtet');
     const { tz } = settings.get();
@@ -143,6 +154,7 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
         read(sources, 'calendar', () => rawEvents(date, 3), []),
       ]);
       const feuer = free ? null : await read(sources, 'vault', () => feuerOf(date), null);
+      const compass = free ? null : compassOf(date, week);
       const dayEnd = dayStart(addDays(date, 1), tz);
       const order = dayTasks(raw, date);
       return {
@@ -153,6 +165,8 @@ export function createCollector({ index, settings, zunder, calendars, now = () =
         also: sectionItems(feuer?.also).map(plainItem),
         later: sectionItems(feuer?.later).map(plainItem),
         feuer: feuer ? { path: feuer.path, title: feuer.title } : null,
+        // Flug und Feuersturm über der Woche; fehlt beides, null.
+        compass,
         tasks: order.map(slim),
         done: raw.filter((t) => t.planned_on === date && t.status === 'done').sort(byRank).map(slim),
         events: events.filter((e) => new Date(e.start) < dayEnd && new Date(e.end) > start).map(event),

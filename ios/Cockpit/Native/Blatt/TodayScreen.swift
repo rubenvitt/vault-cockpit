@@ -11,6 +11,7 @@ struct TodayScreen: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var captureFocused: Bool
+    @State private var compassOpen = false
 
     private var store: SheetStore { session.sheets }
 
@@ -100,6 +101,7 @@ struct TodayScreen: View {
     @ViewBuilder private func content(_ day: SheetDay) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             status(day)
+            if let compass = day.compass, !day.free { self.compass(compass) }
             if let goal = day.goal, !day.free {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Diese Woche").font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted)
@@ -130,6 +132,50 @@ struct TodayScreen: View {
                 }
             }
             .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Phönix-Kompass: eingeklappt eine Zeile (Flug → Sturm · Woche), aufgeklappt Kurs, Richtung
+    /// und Aufwinde. Fehlt eine Ebene, fällt ihre Zeile weg; der Name öffnet die Notiz.
+    @ViewBuilder private func compass(_ compass: PhoenixCompass) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { compassOpen.toggle() }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Phönix").font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted)
+                    Text(verbatim: compass.summary).font(.subheadline).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Ink.muted)
+                        .rotationEffect(.degrees(compassOpen ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(compassOpen ? "Zuklappen" : "Kurs und Richtung zeigen")
+            if compassOpen {
+                if let flight = compass.flight {
+                    compassRow("Kurs", flight.title, path: flight.path, text: flight.course,
+                               extra: flight.startsOn.flatMap { PhoenixCompass.Storm.day($0) }.map { ["beginnt am \($0)"] } ?? [])
+                }
+                if let storm = compass.storm {
+                    compassRow("Richtung", storm.label, path: storm.path, text: storm.direction, extra: [])
+                    focusList("Aufwinde", storm.upwinds)
+                }
+            }
+            Divider().overlay(Ink.line)
+        }
+    }
+
+    private func compassRow(_ label: String, _ title: String, path: String, text: String?, extra: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button { model.open(page: .note(path: path, anchor: nil)) } label: {
+                Text(verbatim: "\(label) · \(title)").font(.subheadline.weight(.medium)).foregroundStyle(Ink.muted).underline()
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Notiz öffnen")
+            if let text { Text(verbatim: text) }
+            ForEach(extra, id: \.self) { Text(verbatim: $0).font(.footnote).foregroundStyle(Ink.muted) }
         }
     }
 

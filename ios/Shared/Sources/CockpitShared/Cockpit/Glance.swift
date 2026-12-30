@@ -7,6 +7,9 @@ public struct Glance: Equatable, Sendable {
     /// Der Stand ist von heute; sonst sagt eine leere Aufgabenliste nichts.
     public let isCurrent: Bool
     public let goal: String?
+    /// Sturmwoche („W3/12“) und Richtung des Feuersturms, nur in derselben Woche.
+    public let stormWeek: String?
+    public let direction: String?
     public let task: String?
     public let isFlame: Bool
     public let event: SheetEvent?
@@ -18,7 +21,10 @@ public struct Glance: Equatable, Sendable {
         let today = CockpitFormat.dayString(now, in: calendar.timeZone)
         isCurrent = day?.date == today
         isFree = isCurrent && day?.free == true
-        goal = day.flatMap { day in day.goal.flatMap { Self.isSameWeek(day.date, now, calendar) ? $0 : nil } }
+        let sameWeek = day.map { Self.isSameWeek($0.date, now, calendar) } ?? false
+        goal = sameWeek ? day?.goal : nil
+        stormWeek = sameWeek ? day?.compass?.storm?.short : nil
+        direction = sameWeek ? day?.compass?.storm?.direction : nil
         let open = isCurrent && !isFree ? (day?.tasks ?? []).filter { !$0.isDone } : []
         let first = open.first(where: \.running) ?? open.first(where: \.flame) ?? open.first
         task = first?.title

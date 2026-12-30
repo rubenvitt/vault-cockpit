@@ -28,6 +28,8 @@ public struct SheetDay: Decodable, Equatable, Sendable {
     public var inbox: [InboxItem]?
     /// Große Rituale, die gerade anstehen; nur am heutigen Tag, nil bei älteren Servern.
     public var rituals: [SheetRitual]?
+    /// Flug und Feuersturm über der Woche; nil am freien Tag, ohne beides und bei älteren Servern.
+    public var compass: PhoenixCompass?
 
     public func sheet(_ kind: SheetKind) -> DaySheet? {
         switch kind {
@@ -68,6 +70,50 @@ public struct SheetDay: Decodable, Equatable, Sendable {
     public var missingSources: [String] {
         let names = ["zunder": "Zunder", "calendar": "Kalender", "vault": "Fokus der Woche"]
         return sources.filter { !$0.value.ok }.compactMap { names[$0.key] }.sorted()
+    }
+}
+
+/// Wo die Woche in der Phönix-Progression steht: Kurs des Flugs, Richtung des Feuersturms, Sturmwoche.
+public struct PhoenixCompass: Decodable, Equatable, Sendable {
+    public struct Flight: Decodable, Equatable, Sendable {
+        public let path: String
+        public let title: String
+        public let course: String?
+        /// Beginnt bald (JJJJ-MM-TT); nil, wenn der Flug läuft.
+        public let startsOn: String?
+    }
+    public struct Storm: Decodable, Equatable, Sendable {
+        public let path: String
+        public let title: String
+        /// „2027-Q1“
+        public let label: String
+        public let direction: String?
+        public let upwinds: [String]
+        /// Sturmwoche 1…12; nil, solange er erst beginnt.
+        public let number: Int?
+        public let weeks: Int
+        public let startsOn: String?
+
+        /// „Woche 3 von 12“ oder „beginnt am 4.1.“; nil ohne beides.
+        public var when: String? {
+            if let number { return "Woche \(number) von \(weeks)" }
+            return startsOn.flatMap(Self.day).map { "beginnt am \($0)" }
+        }
+        /// „2027-01-04“ → „4.1.“
+        public static func day(_ iso: String) -> String? {
+            let p = iso.split(separator: "-")
+            guard p.count == 3, let d = Int(p[2]), let m = Int(p[1]) else { return nil }
+            return "\(d).\(m)."
+        }
+        /// „W3/12“ für knappe Stellen wie das Widget; nil, solange er erst beginnt.
+        public var short: String? { number.map { "W\($0)/\(weeks)" } }
+    }
+    public let flight: Flight?
+    public let storm: Storm?
+
+    /// Eine Zeile: „Flug 2027 → 2027-Q1 · Woche 3 von 12“.
+    public var summary: String {
+        [flight?.title, storm.map { [$0.label, $0.when].compactMap { $0 }.joined(separator: " · ") }].compactMap { $0 }.joined(separator: " → ")
     }
 }
 

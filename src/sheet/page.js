@@ -238,11 +238,32 @@ function dayPager(day) {
 /** „Außerdem“ oder „Bewusst später“ unter dem Fokus, nur wenn die Feuer-Notiz dort etwas hat. */
 const focusList = (label, items) => (items?.length ? `<div class="blatt-focus-list"><span class="meta">${esc(label)}</span><ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>` : '');
 
+/** „Woche 3 von 12“ oder „beginnt am 4. Januar“; ohne beides ''. */
+const stormWhen = (storm) => (storm.number ? `Woche ${storm.number} von ${storm.weeks}` : storm.startsOn ? `beginnt am ${dayAndMonth(storm.startsOn)}` : '');
+const noteLink = (path, text) => `<a href="/notiz?pfad=${encodeURIComponent(path)}">${esc(text)}</a>`;
+
+/**
+ * Phönix-Kompass über dem Wochenfokus: eingeklappt eine Zeile (Flug, Sturm, Sturmwoche),
+ * aufgeklappt Kurs, Richtung und Aufwinde. Fehlt eine Ebene, fällt ihre Zeile weg.
+ */
+export function compassBlock(compass) {
+  const { flight, storm } = compass ?? {};
+  if (!flight && !storm) return '';
+  const summary = [flight?.title, storm && [storm.label, stormWhen(storm)].filter(Boolean).join(' · ')].filter(Boolean).join(' → ');
+  const row = (label, path, title, text, extra = '') => `<div class="blatt-compass-row"><span class="meta">${esc(label)} · ${noteLink(path, title)}</span>${text ? `<p>${esc(text)}</p>` : ''}${extra}</div>`;
+  const rows = [
+    flight ? row('Kurs', flight.path, flight.title, flight.course, flight.startsOn ? `<span class="meta">beginnt am ${esc(dayAndMonth(flight.startsOn))}</span>` : '') : '',
+    storm ? row('Richtung', storm.path, storm.label, storm.direction, `${storm.upwinds.length ? `<div class="blatt-focus-list"><span class="meta">Aufwinde</span><ul>${storm.upwinds.map((u) => `<li>${esc(u)}</li>`).join('')}</ul></div>` : ''}`) : '',
+  ].join('');
+  return `<details class="blatt-compass"><summary><span class="meta">Phönix</span> <span>${esc(summary)}</span></summary><div class="blatt-compass-body">${rows}</div></details>`;
+}
+
 /** `now`: Ab `reviewHour` ist am heutigen Tag der Abschluss dran statt der Planung. */
 export function renderToday(day, ctx, { canToggle = false, now = new Date() } = {}) {
   const missing = Object.entries(day.sources ?? {}).filter(([, s]) => s && s.ok === false).map(([k]) => ({ zunder: 'Zunder', calendar: 'Kalender', vault: 'Vault' })[k] ?? k);
   const top = [
     missing.length ? `<p class="signal">Gerade nicht erreichbar: ${esc(missing.join(', '))}.</p>` : '',
+    day.free ? '' : compassBlock(day.compass),
     day.goal && !day.free ? `<div class="blatt-focus"><span class="meta">Diese Woche</span><p class="blatt-big">${esc(day.goal)}</p>${focusList('Außerdem', day.also)}${focusList('Bewusst später', day.later)}</div>` : '',
     day.free ? `<p class="blatt-big">${day.date === day.today ? 'Heute ist frei.' : 'Dieser Tag ist frei.'}</p>` : '',
   ].join('');
