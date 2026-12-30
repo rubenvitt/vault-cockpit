@@ -17,6 +17,8 @@ const LABELS = [
 ];
 const MAX_IDEAS = 2;
 const MAX_REASONS = 10;
+const MAX_UNCLEAR = 20;
+const einordnungCount = (e) => (e ? (e.uebernommen ?? 0) + (e.laeuft ?? 0) + (e.erledigt ?? 0) + (e.hinfaellig ?? 0) + (e.unklar ?? 0) : 0);
 
 /** Fremdtext in eine Zeile zwingen: so kann er keine Überschrift oder Frontmatter einschleusen. */
 const oneLine = (s) => String(s ?? '').replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim();
@@ -47,6 +49,8 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
     const erledigt = (result.offen_erledigt ?? []).length;
     if (erledigt) parts.push(`${erledigt} Offen-Punkte erledigt`);
     if (created.length) parts.push(`${created.length} Aufgaben angelegt`);
+    const sorted = einordnungCount(s.einordnung);
+    if (sorted) parts.push(`${sorted} Offen-Punkte eingeordnet`);
     if (parts.length) out.push(parts.join(' · '));
   } else if (created.length) {
     out.push(`${created.length} Aufgaben angelegt`);
@@ -64,6 +68,24 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
 
   const due = s.openDue ?? [];
   if (due.length) out.push('', '## ⏳ Seit über 14 Tagen offen', ...due.map((o) => `- ${shortDate(o.day)} · ${oneLine(o.text)}`));
+
+  // Einordnung offener Punkte (VCP-173): was daraus wurde, und was noch auf Ruben wartet.
+  const e = s.einordnung;
+  if (einordnungCount(e) || e?.wartet) {
+    const parts = [
+      [e.uebernommen, 'übernommen'], [e.laeuft, 'laufen von selbst'], [e.erledigt, 'erledigt'],
+      [e.hinfaellig, 'hinfällig'], [e.unklar, 'unklar'],
+    ].filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`);
+    out.push('', '## 📥 Offene Punkte eingeordnet');
+    if (parts.length) out.push(parts.join(' · '));
+    if (e.verknuepft?.length) out.push(`- Mit bestehenden Aufgaben verknüpft: ${e.verknuepft.map(oneLine).join(', ')}`);
+    if (e.wartet) out.push(`- ${e.wartet} Punkte brauchen eine Aufgabe, die heute keinen Platz hatte (höchstens ${e.max ?? '?'} je Nacht). Sie kommen in der nächsten Nacht wieder.`);
+  }
+  const unclear = s.unclear ?? [];
+  if (unclear.length) {
+    out.push('', '## ❓ Offen, bis du entscheidest', ...unclear.slice(0, MAX_UNCLEAR).map((o) => `- ${shortDate(o.day)} · ${oneLine(o.text)}${o.by ? ` — ${oneLine(o.by)}` : ''}`));
+    if (unclear.length > MAX_UNCLEAR) out.push(`- … und ${unclear.length - MAX_UNCLEAR} weitere`);
+  }
 
   // Titel sind Agenten-Text (vor dem Anlegen auf Deny-Begriffe und Secrets geprüft): eine Zeile, ohne Link-Zeichen.
   if (created.length) {

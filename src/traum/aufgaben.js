@@ -75,16 +75,39 @@ export function renderTaskSection({ max, places }) {
 
 /**
  * Vorschläge des Agenten prüfen und als `wartet` festhalten. `offered`: Herkunfts-IDs aus dem Paket.
- * Liefert `{ admitted, denied, ignored }` (Zahlen); `note(text)` schreibt einen Worklog-Schritt
- * ohne Agenten-Text (der kann Deny-Begriffe tragen).
+ * Liefert `{ admitted, denied, ignored, overCap, points }` (Zahlen, `points`: übernommene Punkt-IDs);
+ * `note(text)` schreibt einen Worklog-Schritt ohne Agenten-Text (der kann Deny-Begriffe tragen).
+ *
+ * VCP-173: `punkte` fasst weitere offene Punkte desselben Themas in die Aufgabe (nur Punkte aus
+ * `openIds`). Jeder zugelassene Punkt wird `uebernommen` (`task` = Herkunft); `classified(id, prev)`
+ * hält den Stand davor für Rückgängig fest. Vorschläge, die nur Punkte aus `later` (Nachlauf) tragen,
+ * kommen bei der Höchstzahl nach den übrigen. Ein Vorschlag mit Datenschutz-Treffer macht seine
+ * Punkte `unklar`: Sie bleiben sichtbar, statt jede Nacht erneut vorgeschlagen zu werden.
  */
-export function admitTasks({ proposals, offered, places, state, rules, max, runId, now, note = () => {} }) {
+export function admitTasks({
+  proposals, offered, places, state, rules, max, runId, now, note = () => {},
+  openIds = new Set(), later = new Set(), classified = () => {},
+}) {
   const byId = new Map(places.map((p) => [p.id, p]));
   const seen = new Set();
+  const claimed = new Set();
+  const points = [];
   let admitted = 0;
   let denied = 0;
   let ignored = 0;
-  for (const raw of Array.isArray(proposals) ? proposals : []) {
+  let overCap = 0;
+  const pointsOf = (raw, herkunft) => {
+    const ids = [herkunft, ...(Array.isArray(raw?.punkte) ? raw.punkte : []).map(String)];
+    return [...new Set(ids)].filter((id) => openIds.has(id) && !claimed.has(id) && !['uebernommen', 'erledigt', 'hinfaellig', 'laeuft'].includes(state.openItem(id)?.status));
+  };
+  const all = Array.isArray(proposals) ? proposals : [];
+  const isLater = (raw) => {
+    const ids = [String(raw?.herkunft ?? ''), ...(Array.isArray(raw?.punkte) ? raw.punkte : []).map(String)].filter((id) => openIds.has(id));
+    return ids.length > 0 && ids.every((id) => later.has(id));
+  };
+  // Stabil: neue Punkte zuerst, der Nachlauf füllt den Rest der Höchstzahl.
+  const ordered = [...all.filter((r) => !isLater(r)), ...all.filter(isLater)];
+  for (const raw of ordered) {
     const herkunft = String(raw?.herkunft ?? '');
     const skip = (why) => {
       ignored += 1;
@@ -96,26 +119,42 @@ export function admitTasks({ proposals, offered, places, state, rules, max, runI
     const title = oneLine(raw?.titel, MAX_TITLE);
     if (!title) { skip(`ohne Titel, Herkunft ${herkunft}`); continue; }
     seen.add(herkunft);
+    const mine = pointsOf(raw, herkunft);
+    if (openIds.has(herkunft) && !mine.length) { skip(`Punkte zu ${herkunft} schon eingeordnet`); continue; }
     const body = block(raw?.beschreibung, MAX_DESCRIPTION);
     if (deniedTerm(`${title}\n${body}`, rules) || hasSecret(`${title}\n${body}`)) {
       denied += 1;
       note(`Aufgabe zu ${herkunft} nicht angelegt: Datenschutz- oder Secret-Treffer`);
+      for (const id of mine) {
+        claimed.add(id);
+        classified(id, state.classifyOpen(id, { status: 'offen', einordnung: 'unklar', by: 'Aufgabe wegen Datenschutz- oder Secret-Treffer nicht angelegt' }));
+      }
       continue;
     }
-    if (admitted >= max) { skip(`über der Höchstzahl von ${max} je Nacht, Herkunft ${herkunft}`); continue; }
+    if (admitted >= max) {
+      overCap += 1;
+      skip(`über der Höchstzahl von ${max} je Nacht, Herkunft ${herkunft}`);
+      continue;
+    }
     const ort = String(raw?.ort ?? '').trim();
     const place = ort ? byId.get(ort) : null;
     if (ort && !place) note(`Unbekannter Ort für die Aufgabe zu ${herkunft}: Inbox`);
-    const description = [body, `---\nVom Traum angelegt (Lauf ${runId}), Herkunft \`${herkunft}\`.`].filter(Boolean).join('\n\n');
+    const covered = mine.length > 1 ? `\n\nAus ${mine.length} offenen Punkten zusammengefasst.` : '';
+    const description = [body, `---\nVom Traum angelegt (Lauf ${runId}), Herkunft \`${herkunft}\`.${covered}`].filter(Boolean).join('\n\n');
     state.queueTask({
-      herkunft, runId, title, description,
+      herkunft, runId, title, description, punkte: mine,
       location: place ? { kind: place.kind, id: place.id } : null,
       clientRef: clientRefFor(herkunft, state.taskGen(herkunft)),
       queuedAt: now().toISOString(),
     });
+    for (const id of mine) {
+      claimed.add(id);
+      points.push(id);
+      classified(id, state.classifyOpen(id, { status: 'uebernommen', einordnung: 'aufgabe', task: herkunft, by: null }));
+    }
     admitted += 1;
   }
-  return { admitted, denied, ignored };
+  return { admitted, denied, ignored, overCap, points };
 }
 
 /**
@@ -134,6 +173,7 @@ export async function flushTasks({ zunder, state, now }) {
       }
       const task = r.task ?? (await zunder.getTask(r.id));
       state.updateTask(t.herkunft, { status: 'angelegt', id: r.id, ref: r.ref, url: r.url, updatedAt: task?.updated_at ?? null, createdAt: now().toISOString(), error: null });
+      state.setOpenRef?.(t.punkte, r.ref ?? null);
       created.push({ title: t.title, ref: r.ref, url: r.url });
     } catch (err) {
       error = oneLine(err.message, 300) || 'unbekannter Fehler';
