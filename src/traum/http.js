@@ -245,8 +245,12 @@ ${history}
         logger.info?.(`Traum: Lauf ${runId} rückgängig gemacht (${session.sub})`);
         const skipped = r.skipped.slice(0, MAX_SKIPPED).map((s) => `${traum.maskName(s.path)} (${traum.maskText(s.reason)})`);
         const more = r.skipped.length - skipped.length;
+        const t = r.tasks;
+        const tasks = t && (t.dropped || t.kept.length)
+          ? `; Zunder: ${t.dropped} Aufgaben verworfen${t.kept.length ? `, ${t.kept.length} behalten (${t.kept.slice(0, MAX_SKIPPED).map((k) => `${k.ref ?? 'ohne Kennung'}: ${traum.maskText(k.reason)}`).join('; ')})` : ''}`
+          : '';
         return {
-          message: `${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}${more > 0 ? ` … und ${more} weitere (vollständig im Protokoll des Laufs)` : ''}` : ''}${r.reopened ? `; ${r.reopened} Einträge wieder offen` : ''}`,
+          message: `${r.restored.length} wiederhergestellt, ${r.removed.length} entfernt, ${r.skipped.length} übersprungen${skipped.length ? `: ${skipped.join('; ')}${more > 0 ? ` … und ${more} weitere (vollständig im Protokoll des Laufs)` : ''}` : ''}${r.reopened ? `; ${r.reopened} Einträge wieder offen` : ''}${tasks}`,
         };
       },
       async [UNBLOCK](form, session) {

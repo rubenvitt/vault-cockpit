@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync, writeFileSync, lstatSync, realpathSync, openSync, closeSync, constants } from 'node:fs';
 import { join, sep } from 'node:path';
 import { parseNote } from '../vault/markdown.js';
+import { linkTitle } from './aufgaben.js';
 
 const DIR = '_System/traeume';
 const LABELS = [
@@ -33,7 +34,10 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
   const out = ['---', 'type: traum', `lauf: ${oneLine(runId)}`, 'gesehen: null', '---', `# Traum vom ${germanDate(day)}`];
   if (failed) out.push(`⚠️ Abgebrochen: ${oneLine(failed)}`);
   if (s.secretScanFailed) out.push('⚠️ Secret-Scan nicht gelaufen: geänderte Seiten sind nur auf Deny-Begriffe geprüft.');
+  const tasks = s.tasks ?? null;
+  if (tasks?.error) out.push(`⚠️ Zunder nicht erreichbar, ${tasks.waiting} Aufgaben warten auf die nächste Nacht: ${oneLine(tasks.error)}`);
   out.push('');
+  const created = tasks?.created ?? [];
 
   if (result) {
     const changes = result.aenderungen ?? [];
@@ -42,7 +46,10 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
       .map(([n, label]) => `${n} ${label}`);
     const erledigt = (result.offen_erledigt ?? []).length;
     if (erledigt) parts.push(`${erledigt} Offen-Punkte erledigt`);
+    if (created.length) parts.push(`${created.length} Aufgaben angelegt`);
     if (parts.length) out.push(parts.join(' · '));
+  } else if (created.length) {
+    out.push(`${created.length} Aufgaben angelegt`);
   } else if (!failed) {
     out.push('Ruhige Nacht – nichts Neues im Journal.');
   }
@@ -58,13 +65,19 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
   const due = s.openDue ?? [];
   if (due.length) out.push('', '## ⏳ Seit über 14 Tagen offen', ...due.map((o) => `- ${shortDate(o.day)} · ${oneLine(o.text)}`));
 
+  // Titel sind Agenten-Text (vor dem Anlegen auf Deny-Begriffe und Secrets geprüft): eine Zeile, ohne Link-Zeichen.
+  if (created.length) {
+    out.push('', '## ✅ In Zunder angelegt', ...created.map((t) => `- [${linkTitle(t.title) || 'Aufgabe'}](${String(t.url).replace(/[\s()]/g, '')})${t.ref ? ` · ${oneLine(t.ref)}` : ''}`));
+  }
+
   const changes = result?.aenderungen ?? [];
   if (changes.length) out.push('', '## Was sich geändert hat', ...changes.map((c) => `- ${oneLine(c.art)} ${link(c.path)} — ${reason(c.grund)}`));
 
   const rejected = result?.verworfen ?? [];
   const reset = s.zurueckgesetzt ?? [];
   const denied = s.deniedWork ?? 0;
-  if (rejected.length || reset.length || denied) {
+  const tasksDenied = s.tasksDenied ?? 0;
+  if (rejected.length || reset.length || denied || tasksDenied) {
     out.push('', '## Verworfen');
     if (rejected.length) {
       out.push(`${rejected.length} Erkenntnisse verworfen`);
@@ -76,6 +89,7 @@ export function renderReport({ runId, day, result, stats = {}, failed = null, un
     if (denyReset.length) out.push(`${denyReset.length} Seiten wegen Datenschutz-Treffer zurückgesetzt: ${denyReset.map(link).join(', ')}`);
     if (secretReset.length) out.push(`${secretReset.length} Seiten wegen Secret-Treffer zurückgesetzt: ${secretReset.map(link).join(', ')}`);
     if (denied) out.push(`${denied} aus \`arbeit/\` per Policy (nur Zahl)`);
+    if (tasksDenied) out.push(`${tasksDenied} Aufgaben wegen Datenschutz- oder Secret-Treffer nicht in Zunder angelegt`);
   }
 
   if (undo) out.push('', `↩️ Rückgängig: Seite „Träume“ in Laterne, Lauf ${oneLine(runId)}`);
@@ -206,7 +220,7 @@ export function markSeen(editor, path, day, { vaultPath } = {}) {
   }
 }
 
-const COUNT_PART = new RegExp(`^\\d+ (?:${[...LABELS.map(([, l]) => l), 'Offen-Punkte erledigt'].join('|')})$`);
+const COUNT_PART = new RegExp(`^\\d+ (?:${[...LABELS.map(([, l]) => l), 'Offen-Punkte erledigt', 'Aufgaben angelegt'].join('|')})$`);
 const CHANGE = /^- (\S+) \[\[([^\]]+)\]\] — (.*)$/;
 
 /**

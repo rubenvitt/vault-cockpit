@@ -75,6 +75,23 @@ Punkt erledigt, melde ihn unter `offen_erledigt` mit der ID des Punkts und der
 Eintrags-ID, die ihn erledigt. Sonst bleibt er offen; du schreibst dafür nichts
 ins Wiki.
 
+### Zunder-Aufgabe (nur wenn das Paket „Zunder-Aufgaben“ nennt)
+
+Zunder ist Rubens Aufgabenverwaltung und soll **nicht voller Session-Krümel**
+laufen. Schlage eine Aufgabe nur vor, wenn ein Eintrag oder offener Punkt aus dem
+Paket eine konkrete, eigene Handlung von Ruben verlangt, die nicht schon in der
+Session erledigt ist und die nicht ins Wiki gehört. Im Zweifel keine.
+
+- `herkunft`: die ID des Eintrags oder offenen Punkts (wie im Paket), je Herkunft
+  höchstens eine Aufgabe.
+- `titel`: ein Verb voran, kurz, ohne Kunden- oder Personennamen.
+- `beschreibung`: 1–3 Sätze Kontext, keine Zugangsdaten, keine Pfade aus `_System/`.
+- `ort`: die ID eines Bereichs oder Projekts aus dem Paket, sonst leer (Inbox).
+
+Anlegen kannst du nicht: Das Cockpit prüft deine Vorschläge und legt sie selbst an.
+Über der Höchstzahl, mit fremder Herkunft oder mit vertraulichem Text fällt ein
+Vorschlag weg.
+
 ### Idee
 
 Höchstens **2** Ideen je Nacht, nur mit Begründung („passt wieder, weil …“).
@@ -105,3 +122,5 @@ Exakt nach dem Schema:
 - `verworfen`: Eintrags-IDs, die du bewusst verwirfst, mit Grund.
 - `offen_erledigt`: `{ id, durch }` je erledigtem offenen Punkt.
 - `ideen`: höchstens 2, je `path` und `grund`.
+- `aufgaben` (nur wenn das Schema es verlangt): je Vorschlag `herkunft`, `titel`,
+  `beschreibung`, `ort`; meist leer.

@@ -1,9 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-/** Laufzustand des Traums: Wasserstand je Eintrag, offene Punkte, erster/letzter Lauf. */
+/**
+ * Laufzustand des Traums: Wasserstand je Eintrag, offene Punkte, erster/letzter Lauf und
+ * die Zunder-Aufgaben des Traums (VCP-172) je Herkunft, samt Zähler für neu Anlegen nach Rückgängig.
+ */
 export function createTraumState({ file }) {
-  let s = { done: {}, open: {}, firstRunDay: null, lastRun: null };
+  let s = { done: {}, open: {}, firstRunDay: null, lastRun: null, tasks: {}, taskGen: {} };
   if (existsSync(file)) {
     try {
       s = { ...s, ...JSON.parse(readFileSync(file, 'utf8')) };
@@ -46,5 +49,26 @@ export function createTraumState({ file }) {
     setFirstRunDay(d) { s.firstRunDay = d; save(); },
     lastRun: () => s.lastRun,
     setLastRun(iso) { s.lastRun = iso; save(); },
+
+    // Zunder-Aufgaben (src/traum/aufgaben.js): `wartet` bis Zunder sie angelegt hat, dann `angelegt`.
+    task: (herkunft) => s.tasks[herkunft] ?? null,
+    tasks: () => Object.values(s.tasks),
+    pendingTasks: () => Object.values(s.tasks).filter((t) => t.status === 'wartet'),
+    tasksOfRun: (runId) => Object.values(s.tasks).filter((t) => t.runId === runId),
+    queueTask(rec) { s.tasks[rec.herkunft] = { ...rec, status: 'wartet', error: null }; save(); },
+    updateTask(herkunft, fields) {
+      if (!s.tasks[herkunft]) return false;
+      Object.assign(s.tasks[herkunft], fields);
+      save();
+      return true;
+    },
+    /** Nach Rückgängig: Aufzeichnung weg, der Zähler macht den nächsten `client_ref` neu. */
+    forgetTask(herkunft) {
+      if (!s.tasks[herkunft]) return;
+      delete s.tasks[herkunft];
+      s.taskGen[herkunft] = (s.taskGen[herkunft] ?? 0) + 1;
+      save();
+    },
+    taskGen: (herkunft) => s.taskGen[herkunft] ?? 0,
   };
 }

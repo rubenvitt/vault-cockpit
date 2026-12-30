@@ -51,7 +51,7 @@ const EMPTY = {
   embed: { url: null, model: null },
   episodes: { model: null },
   ingest: { nightly: null, hour: null, model: null, limit: null, agent: null },
-  traum: { nightly: null, hour: null, model: null, quota: null, maxPages: null, conflicts: null },
+  traum: { nightly: null, hour: null, model: null, quota: null, maxPages: null, conflicts: null, tasks: null, maxTasks: null },
   sheet: { enabled: null, planHour: null, reviewHour: null, model: null, notesFolder: null, lichtungUrl: null, lichtungToken: null, flameCalendar: null },
   jev: { key: null, model: null },
   calendars: [],
@@ -271,6 +271,9 @@ export function validateSettings(input) {
     quota: whole(input.traum?.quota, 1, 200, 'Traum-Rückstau je Nacht', 'traum.quota'),
     maxPages: whole(input.traum?.maxPages, 1, 100, 'Traum-Höchstzahl Seiten je Lauf', 'traum.maxPages'),
     conflicts: typeof input.traum?.conflicts === 'boolean' ? input.traum.conflicts : null,
+    // VCP-172: Zunder-Aufgaben aus dem Traum, ab Werk aus; höchstens `maxTasks` neue je Nacht.
+    tasks: typeof input.traum?.tasks === 'boolean' ? input.traum.tasks : null,
+    maxTasks: whole(input.traum?.maxTasks, 1, 20, 'Traum-Höchstzahl Zunder-Aufgaben je Nacht', 'traum.maxTasks'),
   };
 
   // Tagesbogen (src/sheet): `lichtung*` und `flameCalendar` nur für Flammen im Kalender.
@@ -404,6 +407,8 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
     traumQuota: 40,
     traumMaxPages: 30,
     traumConflicts: false,
+    traumTasks: false,
+    traumMaxTasks: 3,
     sheetEnabled: false,
     sheetPlanHour: 5,
     sheetReviewHour: 18,
@@ -470,6 +475,8 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
           quota: stored.traum?.quota ?? d.traumQuota,
           maxPages: stored.traum?.maxPages ?? d.traumMaxPages,
           conflicts: stored.traum?.conflicts ?? d.traumConflicts,
+          tasks: stored.traum?.tasks ?? d.traumTasks,
+          maxTasks: stored.traum?.maxTasks ?? d.traumMaxTasks,
         },
         // Tagesbogen: Flammen landen nur mit Adresse, Token und Kalender auch in Lichtung.
         sheet: {

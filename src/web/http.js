@@ -912,7 +912,7 @@ export function createWebHttp({ cockpit, settings, actions = null, notes = null,
       tts: stored.tts,
       episodes: { ...stored.episodes, model: field('episodes.model') },
       ingest: { nightly: choice('ingest.nightly'), hour: field('ingest.hour'), model: field('ingest.model'), limit: field('ingest.limit'), agent: choice('ingest.agent') },
-      traum: { nightly: choice('traum.nightly'), hour: field('traum.hour'), model: field('traum.model'), quota: field('traum.quota'), maxPages: field('traum.maxPages'), conflicts: choice('traum.conflicts') },
+      traum: { nightly: choice('traum.nightly'), hour: field('traum.hour'), model: field('traum.model'), quota: field('traum.quota'), maxPages: field('traum.maxPages'), conflicts: choice('traum.conflicts'), tasks: choice('traum.tasks'), maxTasks: field('traum.maxTasks') },
       sheet: {
         enabled: choice('sheet.enabled'), planHour: field('sheet.planHour'), reviewHour: field('sheet.reviewHour'), model: field('sheet.model'), notesFolder: field('sheet.notesFolder'),
         lichtungUrl: field('sheet.lichtungUrl'), flameCalendar: field('sheet.flameCalendar'),

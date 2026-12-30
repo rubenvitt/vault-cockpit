@@ -270,3 +270,18 @@ test('listReports: Nummer nur aus dem Zusatz -N, nicht aus dem Tag', () => {
   const byName = Object.fromEntries(listReports(null, { vaultPath: vault }).map((r) => [r.name, r.n]));
   assert.deepEqual(byName, { '2026-12-18': 1, '2026-12-18-2': 2 });
 });
+
+test('report lists Zunder tasks with links and warns when Zunder was down (VCP-172)', () => {
+  const r = renderReport({
+    ...base,
+    result: res({ aenderungen: ch('ergaenzt') }),
+    stats: { tasks: { created: [{ title: 'Doku [x] (neu)\nnachziehen', ref: 'ZUN-1', url: 'https://zunder.test/#/aufgabe/t1' }], waiting: 2, error: 'fetch failed' }, tasksDenied: 1 },
+  });
+  assert.match(r, /^1 ergänzt · 1 Aufgaben angelegt$/m);
+  assert.match(r, /^⚠️ Zunder nicht erreichbar, 2 Aufgaben warten auf die nächste Nacht: fetch failed$/m);
+  assert.match(r, /## ✅ In Zunder angelegt\n- \[Doku x neu nachziehen\]\(https:\/\/zunder\.test\/#\/aufgabe\/t1\) · ZUN-1\n/);
+  assert.match(r, /1 Aufgaben wegen Datenschutz- oder Secret-Treffer nicht in Zunder angelegt/);
+  const p = parseReport(bodyOf(r));
+  assert.deepEqual(p.counts, ['1 ergänzt', '1 Aufgaben angelegt']);
+  assert.equal(p.sections['✅ In Zunder angelegt'].length, 1);
+});

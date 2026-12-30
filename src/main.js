@@ -570,6 +570,8 @@ try {
     snapshots: traumSnapshots,
     state: createTraumState({ file: join(TRAUM_DIR, 'state.json') }),
     agentLock,
+    // VCP-172: Zunder-Aufgaben legt Laterne nach dem Lauf an, der Agent bekommt kein Zunder-Werkzeug.
+    zunder,
   });
   // Zahl der ungesehenen Berichte am Eintrag „Träume“ der Kopfzeile.
   setNavBadges(() => ({ traeume: countUnseen(VAULT_PATH) }));
@@ -791,7 +793,7 @@ app.listen(PORT, '0.0.0.0', () => {
   const ig = cockpitSettings.get().ingest;
   console.log(`  Ingest      : ${ingest.available().ok ? `Entwürfe per Knopf${ig.nightly ? `, nachts um ${ig.hour} Uhr (höchstens ${ig.limit})` : ''}, Modell ${ig.model}${ig.agent ? ', danach einpflanzen' : ''}` : 'aus (braucht CLAUDE_CODE_OAUTH_TOKEN)'}`);
   const tr = cockpitSettings.get().traum;
-  console.log(`  Traum       : ${!traum ? 'aus (Fehler beim Start, siehe oben)' : !traumClaude.available() ? 'aus (braucht CLAUDE_CODE_OAUTH_TOKEN)' : tr.nightly ? `nachts um ${tr.hour} Uhr, Modell ${tr.model}, höchstens ${tr.maxPages} Seiten, Rückstau ${tr.quota} je Nacht${tr.conflicts ? ', mit Widersprüchen' : ''}` : 'aus (Einstellungen)'}`);
+  console.log(`  Traum       : ${!traum ? 'aus (Fehler beim Start, siehe oben)' : !traumClaude.available() ? 'aus (braucht CLAUDE_CODE_OAUTH_TOKEN)' : tr.nightly ? `nachts um ${tr.hour} Uhr, Modell ${tr.model}, höchstens ${tr.maxPages} Seiten, Rückstau ${tr.quota} je Nacht${tr.conflicts ? ', mit Widersprüchen' : ''}${tr.tasks ? `, höchstens ${tr.maxTasks} Zunder-Aufgaben je Nacht` : ''}` : 'aus (Einstellungen)'}`);
   console.log(`  Fragen      : ${vaultChat.missing() ?? `/fragen, Antworten als Bausteine, Modell ${cockpitSettings.get().episodes.model}`}`);
   console.log(`  Cockpit     : ${webHttp ? `${PUBLIC_URL}/ (${cockpitSettings.get().calendars.length} Kalender, Einstellungen unter /einstellungen)` : 'aus (WEB_CLIENT_ID)'}`);
 });

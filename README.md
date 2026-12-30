@@ -1224,7 +1224,8 @@ Die Roadmap-Ausnahme zu „Kein eigenes LLM im Service“ steht in
 **Einstellungen** (Einstellungen → Traum, Standard in Klammern): nachts laufen
 (**aus**), Uhrzeit (5), Modell (`sonnet`), Rückstau je Nacht (höchstens 40 alte Journal-
 Einträge zusätzlich zu den neuen Tagen, ebenso viele Altbestand-Punkte), höchstens so viele Seiten je Lauf
-(`maxPages`, 30) und Widersprüche bearbeiten (**aus**). Widersprüche bleiben aus,
+(`maxPages`, 30), Widersprüche bearbeiten (**aus**), Zunder-Aufgaben anlegen (**aus**) und
+höchstens so viele Aufgaben je Nacht (`maxTasks`, 3). Widersprüche bleiben aus,
 bis der vault-skills-PR gemergt, die Migration gelaufen ist und das Image das neue
 `mycel.py` enthält; vorher kennt der Lint „bewusst toleriert“ (`tolerates`) noch nicht. Die Uhr prüft
 alle 10 Minuten wie beim Ingest-Nachtlauf (Tag in `/data/traum-nacht.txt`) und
@@ -1254,6 +1255,20 @@ teilt die Agenten-Sperre mit dem Einpflanzen. Manuell startbar auf der Seite
    der Bericht führt sie nicht auf. Im Cockpit setzt das Öffnen eines Berichts auf der Seite
    „Träume“ `gesehen`. Geplant, nach dem Merge im Vault: `/tages-planung` zeigt
    ungesehene Berichte und setzt `gesehen` ebenfalls.
+
+**Zunder-Aufgaben** (VCP-172, `src/traum/aufgaben.js`): Ist der Schalter an und Zunder
+eingerichtet, nennt das Paket die Bereiche und aktiven Projekte aus Zunder (ohne Namen mit
+Deny-Begriff), und der Agent darf unter `aufgaben` Aufgaben vorschlagen (Titel, Beschreibung,
+Ort, Herkunft). Ein Zunder-Werkzeug bekommt er nicht: Laterne legt nach dem Lauf über
+`createTask` an. Im Code geprüft: Herkunft nur als ID eines Eintrags oder offenen Punkts aus
+dem Paket, je Herkunft höchstens eine Aufgabe, höchstens `maxTasks` neue je Nacht, Ort nur
+aus `list_structure` (sonst Inbox), Titel und Beschreibung ohne Deny-Begriff und ohne
+Secret. `client_ref` ist ein Hash der Herkunft, darum legt eine Wiederholung nichts doppelt
+an. Ist Zunder nicht erreichbar, läuft der Traum durch, der Bericht nennt den Fehler, und
+die Aufgabe wartet in `state.json` auf die nächste Nacht. Der Bericht verlinkt angelegte
+Aufgaben unter „✅ In Zunder angelegt“. **Lauf rückgängig** setzt sie auf `dropped`, sofern
+`updated_at` noch der Stand beim Anlegen ist; geänderte bleiben und stehen in der Meldung.
+Welche Punkte zu Aufgaben werden, regelt VCP-173.
 
 Bricht ein Lauf ab (Zeitlimit, CLI-Fehler, Neustart), bleiben die bisherigen
 Änderungen samt Vorher-Ständen stehen, der Bericht nennt den Abbruch, und der
