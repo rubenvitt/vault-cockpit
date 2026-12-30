@@ -2,8 +2,8 @@
  * Abweichungsbericht des Schattenbetriebs (VCP-133): Geräte vergleichen ihren
  * Vault mit dem Stand im Cockpit, während noch Obsidian Sync abgleicht, und
  * melden, was abweicht (journal.report). Kurze Abweichungen sind normal, weil
- * Obsidian Sync etwas hinterherläuft; als Problem gilt erst, was länger als
- * `GRACE_MS` offen ist.
+ * Obsidian Sync etwas hinterherläuft; als Problem gilt erst, was über mehr
+ * als `GRACE_MS` wiederholt gesehen wurde (VCP-150).
  *
  * Hier: die Teile für die Zustandsseite und der Export für die Auswertung
  * (Markdown für Mensch und KI, dazu JSON).
@@ -49,6 +49,13 @@ export function expectedReason(path) {
 }
 
 const age = (iso, now) => now - Date.parse(iso);
+/**
+ * Wie lange eine Abweichung beobachtet wurde: vom ersten bis zum letzten
+ * Bericht, der sie enthielt (VCP-150). Nicht bis jetzt, denn vergleicht das
+ * Gerät nicht mehr (Obsidian zu, Mac schläft), weiß niemand, ob sie noch
+ * besteht. Ohne `lastSeen` (ältere Daten) gilt sie als einmal gesehen.
+ */
+export const observed = (d) => Math.max(0, Date.parse(d.lastSeen ?? d.since) - Date.parse(d.since));
 const minutes = (ms) => {
   const m = Math.round(ms / 60_000);
   return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} Tage`;
@@ -56,14 +63,15 @@ const minutes = (ms) => {
 
 /**
  * Offene Abweichungen eines Geräts: `expected` (Obsidian Sync überträgt die
- * Datei nicht, VCP-140), `counted` (alle übrigen), davon `problems` (länger
- * als `GRACE_MS` offen).
+ * Datei nicht, VCP-140), `counted` (alle übrigen), davon `problems` (über
+ * mehr als `GRACE_MS` wiederholt gesehen, VCP-150). Eine Abweichung aus nur
+ * einem Bericht ist nie ein Problem, wie alt sie auch ist.
  */
-export function openDiffs(device, now = Date.now()) {
+export function openDiffs(device) {
   const open = device.diffs.filter((d) => !d.resolvedAt);
   const expected = open.filter((d) => expectedReason(d.path));
   const counted = open.filter((d) => !expectedReason(d.path));
-  return { open, expected, counted, problems: counted.filter((d) => age(d.since, now) > GRACE_MS) };
+  return { open, expected, counted, problems: counted.filter((d) => observed(d) > GRACE_MS) };
 }
 
 const expectedNote = (n) => (n ? `; ${n} erwartete Abweichung${n === 1 ? '' : 'en'} (Obsidian Sync überträgt die Dateien nicht)` : '');
@@ -71,18 +79,18 @@ const expectedNote = (n) => (n ? `; ${n} erwartete Abweichung${n === 1 ? '' : 'e
 /** Je Gerät ein Teil für die Karte „Sync“ auf der Zustandsseite. */
 export function shadowItems(shadow, now = Date.now()) {
   return (shadow ?? []).map((dev) => {
-    const { counted, expected, problems } = openDiffs(dev, now);
+    const { counted, expected, problems } = openDiffs(dev);
     const stale = age(dev.at, now) > STALE_MS;
     const sample = problems
       .slice(0, 5)
-      .map((d) => `${d.path} (${KIND_LABELS[d.kind] ?? d.kind}, seit ${minutes(age(d.since, now))})`)
+      .map((d) => `${d.path} (${KIND_LABELS[d.kind] ?? d.kind}, ${minutes(observed(d))} lang gesehen)`)
       .join('; ');
     const summary = (problems.length
       ? `${problems.length} Abweichung${problems.length === 1 ? '' : 'en'} länger als ${minutes(GRACE_MS)}: ${sample}${problems.length > 5 ? ' …' : ''}`
       : stale
         ? 'kein Vergleich seit über einem Tag'
         : counted.length
-          ? `${counted.length} frische Abweichung${counted.length === 1 ? '' : 'en'} (Obsidian Sync läuft vermutlich noch), ${dev.compared} Dateien verglichen`
+          ? `${counted.length} Abweichung${counted.length === 1 ? '' : 'en'}, bisher nicht länger als ${minutes(GRACE_MS)} gesehen (Obsidian Sync läuft vermutlich noch), ${dev.compared} Dateien verglichen`
           : `keine Abweichungen, ${dev.compared} Dateien verglichen`) + expectedNote(expected.length);
     return {
       id: `sync-shadow-${dev.device}`,
@@ -108,7 +116,8 @@ export function shadowMarkdown(shadow, { now = Date.now(), adapter = null } = {}
     `Stand: ${new Date(now).toISOString()}${adapter ? ` · Sync im Cockpit: ${adapter}` : ''}`,
     '',
     'Während Obsidian Sync den Vault abgleicht, vergleicht das Plugin „Cockpit Sync“ auf jedem Gerät den lokalen Vault mit dem Stand im Cockpit (SHA-256 je Datei) und meldet Abweichungen.',
-    `Kurze Abweichungen sind normal (Obsidian Sync läuft hinterher); länger als ${minutes(GRACE_MS)} offen gilt als Problem.`,
+    `Kurze Abweichungen sind normal (Obsidian Sync läuft hinterher); als Problem gilt, was über mehr als ${minutes(GRACE_MS)} in mehreren Vergleichen gesehen wurde.`,
+    'Spalte „gesehen“: Zeit vom ersten bis zum letzten Vergleich, der die Abweichung enthielt. Spalte „aufgelöst nach“: Zeit bis zum ersten Vergleich ohne sie; dazwischen lag womöglich eine Pause (Obsidian zu, Gerät im Ruhezustand), aufgelöst war sie also womöglich früher.',
     'Arten: `only_local` = nur auf dem Gerät, `only_server` = nur im Cockpit, `different` = Inhalt verschieden.',
     'Spalte „erwartet“: Obsidian Sync überträgt die Datei nicht (`type` = Dateityp außer Notizen, Canvas, Bases, Bildern, Audio, Video, PDF; `name` = Zeichen wie `:` im Namen; `hidden` = versteckt). Solche Abweichungen zählen nicht als Problem.',
     '',
@@ -116,19 +125,20 @@ export function shadowMarkdown(shadow, { now = Date.now(), adapter = null } = {}
   ];
   if (!shadow?.length) lines.push('', 'Noch kein Gerät hat einen Vergleich gemeldet.');
   for (const dev of shadow ?? []) {
-    const { open, expected, problems } = openDiffs(dev, now);
+    const { open, expected, problems } = openDiffs(dev);
     const resolved = dev.diffs.filter((d) => d.resolvedAt);
     lines.push('', `## ${dev.name ?? dev.device}`, '', `- Client: ${dev.client ?? 'unbekannt'}`, `- Letzter Vergleich: ${dev.at} (${dev.compared} Dateien)`, `- Offen: ${open.length}, davon erwartet: ${expected.length}, Probleme: ${problems.length}`, `- In 30 Tagen aufgelöst: ${resolved.length}`);
     if (open.length) {
       // Erwartete zuletzt, damit die echten oben stehen.
       const sorted = [...open].sort((a, b) => Boolean(expectedReason(a.path)) - Boolean(expectedReason(b.path)));
-      lines.push('', '### Offen', '', '| Pfad | Art | seit | Dauer | erwartet |', '|---|---|---|---|---|');
-      for (const d of sorted) lines.push(`| ${cell(d.path)} | ${d.kind} | ${d.since} | ${minutes(age(d.since, now))} | ${expectedReason(d.path) ?? ''} |`);
+      lines.push('', '### Offen', '', '| Pfad | Art | seit | zuletzt gesehen | gesehen | erwartet |', '|---|---|---|---|---|---|');
+      for (const d of sorted) lines.push(`| ${cell(d.path)} | ${d.kind} | ${d.since} | ${d.lastSeen ?? d.since} | ${minutes(observed(d))} | ${expectedReason(d.path) ?? ''} |`);
     }
     if (resolved.length) {
-      const sorted = [...resolved].sort((a, b) => Date.parse(b.resolvedAt) - Date.parse(b.since) - (Date.parse(a.resolvedAt) - Date.parse(a.since)));
-      lines.push('', '### Aufgelöst (längste zuerst)', '', '| Pfad | Art | seit | aufgelöst | Dauer | erwartet |', '|---|---|---|---|---|---|');
-      for (const d of sorted.slice(0, 500)) lines.push(`| ${cell(d.path)} | ${d.kind} | ${d.since} | ${d.resolvedAt} | ${minutes(Date.parse(d.resolvedAt) - Date.parse(d.since))} | ${expectedReason(d.path) ?? ''} |`);
+      // Nach beobachteter Dauer, nicht nach der bis zur Auflösung: die enthält Pausen zwischen den Vergleichen.
+      const sorted = [...resolved].sort((a, b) => observed(b) - observed(a));
+      lines.push('', '### Aufgelöst (am längsten gesehene zuerst)', '', '| Pfad | Art | seit | zuletzt gesehen | aufgelöst | gesehen | aufgelöst nach | erwartet |', '|---|---|---|---|---|---|---|---|');
+      for (const d of sorted.slice(0, 500)) lines.push(`| ${cell(d.path)} | ${d.kind} | ${d.since} | ${d.lastSeen ?? d.since} | ${d.resolvedAt} | ${minutes(observed(d))} | ≤ ${minutes(Date.parse(d.resolvedAt) - Date.parse(d.since))} | ${expectedReason(d.path) ?? ''} |`);
       if (sorted.length > 500) lines.push('', `… und ${sorted.length - 500} weitere (vollständig im JSON-Export).`);
     }
   }

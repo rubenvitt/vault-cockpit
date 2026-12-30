@@ -609,9 +609,9 @@ test('Schattenbericht: Dateien, die Obsidian Sync nicht überträgt, sind erwart
 
   const md = shadowMarkdown(withProblem, { now });
   assert.match(md, /Offen: 99, davon erwartet: 98, Probleme: 1/);
-  assert.match(md, /\| `Inbox\/Café\.md` \| different \| [^|]+ \| [^|]+ \|  \|\n\| `Journal/, 'echte zuerst, ohne Markierung');
-  assert.match(md, /\| `Journal\/Termin 10:30\.md` \| only_local \| [^|]+ \| [^|]+ \| name \|/);
-  assert.match(md, /\| `Ressourcen\/export-1\.json` \| only_local \| [^|]+ \| [^|]+ \| type \|/);
+  assert.match(md, /\| `Inbox\/Café\.md` \| different \| [^|]+ \| [^|]+ \| [^|]+ \|  \|\n\| `Journal/, 'echte zuerst, ohne Markierung');
+  assert.match(md, /\| `Journal\/Termin 10:30\.md` \| only_local \| [^|]+ \| [^|]+ \| [^|]+ \| name \|/);
+  assert.match(md, /\| `Ressourcen\/export-1\.json` \| only_local \| [^|]+ \| [^|]+ \| [^|]+ \| type \|/);
 
   const json = shadowJson(withProblem);
   assert.equal(json[0].diffs.length, 99, 'Export behält alles');
@@ -633,4 +633,37 @@ test('Zustand: eigener Sync zeigt je Gerät Plugin, letzten Abgleich und Stille 
     ['sync-device-b', 'Gerät iPad', 'unknown', 'Plugin 0.2.0, seit über einer Woche nicht gesehen', devices[1].lastSyncAt],
   ]);
   assert.deepEqual(sync.facts.at(-1), { label: 'Geräte', value: '2' });
+});
+
+test('Schattenbericht: Dauer zählt bis zur letzten Sichtung, nicht bis jetzt (VCP-150)', async () => {
+  const { shadowItems, shadowMarkdown, openDiffs } = await import('../src/sync/shadow-report.js');
+  // Wie am 22.11.: Abweichungen um 18:53 gesehen, danach schlief der Mac.
+  const seen = '2026-11-22T18:53:00.000Z';
+  const once = { path: 'Inbox/Einmal.md', kind: 'different', since: seen, lastSeen: seen, resolvedAt: null };
+  const dev = { device: 'm1', name: 'Mac', client: 'obsidian-plugin/0.3.0', at: seen, compared: 4000, diffs: [once] };
+  const later = Date.parse(seen) + 12 * 3_600_000;
+  assert.equal(openDiffs(dev).problems.length, 0, 'nur in einem Bericht: auch 12 Stunden später kein Problem');
+  const [item] = shadowItems([dev], later);
+  assert.equal(item.state, 'ok');
+  assert.match(item.summary, /^1 Abweichung, bisher nicht länger als 10 min gesehen/);
+
+  // In zwei Berichten 11 Minuten auseinander: ein Problem.
+  const twice = { ...once, path: 'Inbox/Zweimal.md', lastSeen: '2026-11-22T19:04:00.000Z' };
+  const dev2 = { ...dev, at: twice.lastSeen, diffs: [once, twice] };
+  assert.deepEqual(openDiffs(dev2).problems.map((d) => d.path), ['Inbox/Zweimal.md']);
+  const [bad] = shadowItems([dev2], later);
+  assert.equal(bad.state, 'error');
+  assert.match(bad.summary, /^1 Abweichung länger als 10 min: Inbox\/Zweimal\.md \(Inhalt verschieden, 11 min lang gesehen\)/);
+
+  // Genau 10 Minuten reichen nicht.
+  assert.equal(openDiffs({ ...dev, diffs: [{ ...once, lastSeen: '2026-11-22T19:03:00.000Z' }] }).problems.length, 0);
+
+  // Aufgelöst beim nächsten Vergleich am Morgen: gesehen 0 min, aufgelöst nach höchstens 730 min.
+  const resolved = { ...once, resolvedAt: '2026-11-23T07:03:00.000Z' };
+  const md = shadowMarkdown([{ ...dev, at: resolved.resolvedAt, diffs: [resolved] }], { now: later });
+  assert.match(md, /\| `Inbox\/Einmal\.md` \| different \| 2026-11-22T18:53:00\.000Z \| 2026-11-22T18:53:00\.000Z \| 2026-11-23T07:03:00\.000Z \| 0 min \| ≤ 12 h \|  \|/);
+  assert.match(md, /Offen: 0, davon erwartet: 0, Probleme: 0/);
+
+  // Ältere Daten ohne `lastSeen` gelten als einmal gesehen.
+  assert.equal(openDiffs({ ...dev, diffs: [{ path: 'Alt.md', kind: 'only_local', since: seen, resolvedAt: null }] }).problems.length, 0);
 });
