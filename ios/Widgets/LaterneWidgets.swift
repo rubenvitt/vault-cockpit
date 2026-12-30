@@ -30,7 +30,7 @@ struct TodayWidget: Widget {
                 .containerBackground(Color(.systemBackground), for: .widget)
         }
         .configurationDisplayName("Heute")
-        .description("Worum es diese Woche geht, was zuerst dran ist und der nächste Termin.")
+        .description("Sturmwoche, worum es diese Woche geht, was zuerst dran ist und der nächste Termin.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
     }
 }
@@ -108,7 +108,7 @@ struct GlanceView: View {
     private var medium: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
-            if let goal = glance.goal { Text(verbatim: goal).font(.headline).lineLimit(2).minimumScaleFactor(0.85) }
+            if let goal = glance.goal ?? glance.direction { Text(verbatim: goal).font(.headline).lineLimit(2).minimumScaleFactor(0.85) }
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -139,6 +139,7 @@ struct GlanceView: View {
     private var header: some View {
         HStack(spacing: 4) {
             Text(glance.date, format: .dateTime.weekday(.wide))
+            if let week = glance.stormWeek { Text(verbatim: "· \(week)") }
             if let asOf = glance.asOf { Text("Stand \(asOf, format: .dateTime.hour().minute())") }
         }
         .font(.caption)
