@@ -8,6 +8,8 @@ options:
   deploymentTarget:
     # 26.1 für Liquid Glass, VCP-153. (17.4 brauchte schon ASWebAuthenticationSession mit https-Callback.)
     iOS: "26.1"
+    # 26.0 für Steuerungen im Kontrollzentrum der Uhr.
+    watchOS: "26.0"
   createIntermediateGroups: true
 
 settings:
@@ -41,8 +43,11 @@ targets:
     dependencies:
       - package: Shared
         product: CockpitShared
+      - package: Shared
+        product: WatchLink
       - target: ShareExtension
       - target: Widgets
+      - target: Watch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rubeen.cockpit
@@ -190,6 +195,59 @@ targets:
           - group.dev.rubeen.cockpit
         keychain-access-groups:
           - $(AppIdentifierPrefix)dev.rubeen.cockpit.shared
+
+  # Sprechen auf der Apple Watch (VCP-176), in die iPhone-App eingebettet. Die Aufnahme geht ans iPhone,
+  # deshalb braucht die Uhr weder Server-URL noch Token oder Keychain-Gruppe.
+  Watch:
+    type: application
+    platform: watchOS
+    sources:
+      - Watch
+      - Widgets/SpeakIntent.swift
+    dependencies:
+      - package: Shared
+        product: WatchLink
+      - target: WatchWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rubeen.cockpit.watchkitapp
+        PRODUCT_NAME: LaterneWatch
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Laterne
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: dev.rubeen.cockpit
+        NSMicrophoneUsageDescription: Damit du in Laterne sprechen kannst. Die Aufnahme geht nur an dein iPhone und wird gelöscht, sobald der Text gesichert ist.
+        # Sinkt das Handgelenk mitten im Sprechen, nimmt die Uhr weiter auf.
+        UIBackgroundModes: [audio]
+        ITSAppUsesNonExemptEncryption: false
+
+  # Komplikation und Steuerung „Sprechen“ der Uhr.
+  WatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - WatchWidgets
+      - Widgets/SpeakIntent.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rubeen.cockpit.watchkitapp.widgets
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+    info:
+      path: WatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Laterne
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
   CockpitTests:
     type: bundle.unit-test

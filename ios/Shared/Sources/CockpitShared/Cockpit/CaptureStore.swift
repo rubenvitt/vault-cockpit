@@ -260,6 +260,19 @@ public final class CaptureStore {
         return true
     }
 
+    /// Auf der Uhr Gesprochenes: ohne Bedenkzeit, niemand sieht gerade aufs iPhone. Was im Feld
+    /// gewählt ist, gilt dafür nicht. `false`: Das Gerät konnte nichts speichern.
+    public func receive(_ spoken: String, id: String, created: Date) -> Bool {
+        do {
+            try context.outbox.put(CaptureOutbox.Entry(id: id, text: spoken, created: created).moved(to: standard, holdUntil: nil))
+        } catch {
+            return false
+        }
+        released.insert(id)
+        entries = context.outbox.all()
+        return true
+    }
+
     /// Ein Tipp auf ein anderes Ziel; die Bedenkzeit beginnt neu.
     public func move(_ entry: CaptureOutbox.Entry, to place: CapturePlace) {
         guard let current = context.outbox.all().first(where: { $0.id == entry.id }), (current.holdUntil ?? .distantPast) > context.now() else { return }
@@ -276,7 +289,11 @@ public final class CaptureStore {
             try? context.outbox.put(entry)
         }
         entries = context.outbox.all()
-        // Ein laufender Versand kennt diese Einträge noch nicht.
+        await flushAll()
+    }
+
+    /// Wie `flush()`, aber auch für gerade erst Abgelegtes: Ein laufender Versand kennt es noch nicht.
+    public func flushAll() async {
         if let running = flushing { await running.value }
         await flush()
     }
@@ -357,10 +374,11 @@ public final class CaptureStore {
         let run = Task { [weak self] in
             guard let self else { return }
             await self.sendAll(retry: retry)
+            // Hier statt nach dem Warten: Wer mitgewartet hat, darf gleich neu senden.
+            self.flushing = nil
         }
         flushing = run
         await run.value
-        flushing = nil
     }
 
     /// Nach dem Login oder wenn das Netz zurück ist: alles noch einmal versuchen.

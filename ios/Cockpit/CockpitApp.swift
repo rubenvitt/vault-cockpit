@@ -4,8 +4,15 @@ import WidgetKit
 
 @main
 struct CockpitApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let model = AppModel()
+        _model = State(initialValue: model)
+        WatchInbox.shared.onArrival = { memo in Task { await model.receive(memo) } }
+        WatchInbox.shared.activate()
+    }
 
     var body: some Scene {
         WindowGroup {

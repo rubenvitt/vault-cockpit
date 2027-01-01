@@ -305,6 +305,7 @@ Den ersten Build einer Version prüft Apple (meist unter einem Tag), weitere Bui
 | `Shared/` | Lokales Swift Package `CockpitShared`: Konfiguration, Keychain, API-Client. Alles, was App und Extension teilen |
 | `CockpitTests/` | Unit-Tests (laufen in der App als Host) |
 | `ShareExtension/` | Share Extension „Zum Lesestapel“ (VCP-93) |
+| `Watch/`, `WatchWidgets/` | App für die Apple Watch, Komplikation und Steuerung |
 
 Neue Dateien in diesen Ordnern nimmt `make project` automatisch auf. `Cockpit/Info.plist` und
 `Cockpit/Cockpit.entitlements` schreibt xcodegen bei jedem Lauf neu: Änderungen gehören unter
@@ -334,3 +335,26 @@ diesem Gerät geplant wurde (`UsageDays`). Die Zahlen bleiben auf dem Gerät. Da
 nächsten Termin auf Start- und Sperrbildschirm, ohne Netz den letzten Stand mit Uhrzeit. „Sprechen“
 gibt es im mittleren Widget und als Steuerung fürs Kontrollzentrum. Die Aufnahme startet nur über
 `SpeakIntent`, nie über einen Link: Den könnte jede Webseite aufrufen.
+
+## Apple Watch (VCP-176)
+
+`Watch/` (`dev.rubeen.cockpit.watchkitapp`, ab watchOS 26) ist in die iPhone-App eingebettet und kommt mit ihr
+auf die Uhr. Ein Tipp nimmt auf, der nächste schickt ab. Komplikation, Kontrollzentrum und Aktionstaste
+(`WatchWidgets/`) beginnen gleich mit der Aufnahme. Auf watchOS gibt es keine Spracherkennung für Apps (das
+Framework `Speech` fehlt dort), deshalb:
+
+1. Die Uhr legt die Aufnahme ab (`MemoStore` in `WatchLink`) und gibt sie `WCSession.transferFile`. Ist das iPhone
+   nicht da, hält das System sie; gelöscht wird sie erst, wenn sie drüben ist.
+2. iOS weckt die App, `WatchInbox` legt die Aufnahme zu den anderen (`DictationStore.deposit`), auch ohne
+   Anmeldung und bei gesperrtem Gerät.
+3. Der Text entsteht wie beim Diktat am iPhone und geht ohne Bedenkzeit an `/aktion/eingang`; der Server ordnet ein.
+   Die ID der Aufnahme ist die Erfassungs-ID, ein zweiter Versuch legt nichts doppelt an.
+4. Die Uhr zeigt den verstandenen Text oder den Grund, warum die Aufnahme noch auf dem iPhone liegt.
+
+Die Uhr hat keinen Token und spricht nie selbst mit dem Server. `WatchLink` ist alles, was sie aus `Shared/` bekommt.
+
+> Auch diese beiden App-IDs legt der API-Key nicht selbst an: einmalig im Developer-Portal unter „Identifiers“
+> `dev.rubeen.cockpit.watchkitapp` und `dev.rubeen.cockpit.watchkitapp.widgets` anlegen, ohne Capabilities.
+> Ohne sie scheitert der TestFlight-Upload der ganzen App.
+
+Im Simulator kommt `transferFile` nicht verlässlich an, der Weg Uhr → iPhone lässt sich nur mit Geräten prüfen.
