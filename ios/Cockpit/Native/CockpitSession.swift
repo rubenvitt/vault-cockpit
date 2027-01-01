@@ -3,6 +3,7 @@ import CockpitShared
 import Foundation
 import Network
 import Observation
+import WatchLink
 
 /// Was die nativen Bildschirme einer Anmeldung teilen: API mit dem Geräte-Token, Zwischenspeicher,
 /// Meldungen und die Stores. `AppModel` legt sie nach jedem Login neu an; `MainView` gibt sie
@@ -63,7 +64,12 @@ final class CockpitSession {
         dictation.deliver = { [sheets, capture = week.capture] item, text in
             // Ist der Bogen inzwischen abgeschickt, landet das Gesprochene in der Schnelleingabe statt nirgends.
             if let draft = item.draftID, let block = item.blockID, sheets.append(text, recording: item.id, toBlock: block, draftID: draft) { return true }
+            if item.fromWatch == true { return capture.receive(text, id: item.id, created: item.created) }
             return capture.take(text, id: item.id, created: item.created)
+        }
+        dictation.onResult = { item, text in
+            guard item.fromWatch == true else { return }
+            WatchInbox.shared.send(MemoReceipt(id: item.id, text: text, problem: text == nil ? item.error : nil))
         }
     }
 

@@ -442,4 +442,70 @@ final class SheetStoreTests: XCTestCase {
         await store.toggle()
         XCTAssertEqual(store.pending.first?.error, "Nichts verstanden.")
     }
+
+    /// Von der Uhr: abgelegt ohne laufende App, auch zwei kurz nacheinander, mit Rückmeldung.
+    @MainActor
+    func testWatchRecordingsBecomeText() async throws {
+        let directory = try temporaryDirectory()
+        func deposit(_ id: String) throws {
+            let source = directory.appending(path: "eingang-\(id)")
+            try Data("ton".utf8).write(to: source)
+            try DictationStore.deposit(source, id: id, created: Date(timeIntervalSince1970: 10), in: directory.appending(path: "Aufnahmen"))
+        }
+        try deposit("u1")
+        let engine = SlowEngine()
+        let store = DictationStore(engine: engine, directory: directory.appending(path: "Aufnahmen"))
+        store.deliver = { item, _ in item.fromWatch == true }
+        var results: [String] = []
+        store.onResult = { item, text in results.append("\(item.id) \(text ?? item.error ?? "")") }
+        let first = Task { await store.resume() }
+        await waitUntil { store.transcribing == "u1" }
+        try deposit("u2")
+        await store.resume()
+        await first.value
+        XCTAssertEqual(results, ["u1 Hallo", "u2 Hallo"])
+        XCTAssertTrue(store.pending.isEmpty)
+
+        engine.text = ""
+        try deposit("u3")
+        await store.resume()
+        XCTAssertEqual(results.last, "u3 Nichts verstanden.")
+        XCTAssertEqual(store.pending.map(\.id), ["u3"])
+    }
+
+    @MainActor
+    final class SlowEngine: DictationEngine {
+        var text = "Hallo"
+        func start(recordingTo file: URL) async throws {}
+        func stop() {}
+        func transcribe(_ file: URL) async throws -> String {
+            try await Task.sleep(for: .milliseconds(30))
+            return text
+        }
+    }
+
+    @MainActor
+    func testWatchTextGoesOutAtOnceAndIgnoresTheField() async throws {
+        let transport = FakeTransport { _ in (200, json(#"{"ok":true,"message":"Angekommen"}"#)) }
+        let store = CaptureStore(context: makeContext(transport, directory: try temporaryDirectory()))
+        store.standard = .auto
+        store.place = .moment
+        let created = Date(timeIntervalSince1970: 10)
+        XCTAssertTrue(store.receive("Milch kaufen", id: "u1", created: created))
+        XCTAssertTrue(store.held.isEmpty)
+        transport.hold = true
+        let running = Task { await store.flush() }
+        await waitUntil { transport.heldCount == 1 }
+        XCTAssertTrue(store.receive("Brot auch", id: "u2", created: created))
+        transport.hold = false
+        let late = Task { await store.flushAll() }
+        await Task.yield()
+        transport.release()
+        await running.value
+        await late.value
+        XCTAssertEqual(transport.requests.map { path(of: $0) }, ["/aktion/eingang", "/aktion/eingang"])
+        XCTAssertEqual(transport.requests.map { formFields($0)["cid"] }, ["u1", "u2"])
+        XCTAssertTrue(store.entries.isEmpty)
+        store.stop()
+    }
 }

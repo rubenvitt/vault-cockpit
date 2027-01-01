@@ -3,6 +3,7 @@ import CockpitShared
 import Observation
 import OSLog
 import UIKit
+import WatchLink
 import WebKit
 import WidgetKit
 
@@ -138,6 +139,8 @@ final class AppModel {
     /// Die API hat den Geräte-Token abgelehnt (401): wie eine abgelaufene Sitzung, zurück auf Reiter und Bereich.
     func apiUnauthorized() {
         guard phase == .loggedIn, !isLoggingIn else { return }
+        // Im Hintergrund (Aufnahme der Uhr) geht kein Login-Blatt auf; vorn meldet der nächste Abruf wieder 401.
+        guard UIApplication.shared.applicationState != .background else { return }
         switch tab {
         case .today: sessionExpired(next: "/")
         case .reading: sessionExpired(next: readingSection.path)
@@ -273,6 +276,26 @@ final class AppModel {
         open(.today())
         guard cockpit.dictation.recording == nil else { return }
         await cockpit.dictation.toggle()
+    }
+
+    /// Auf der Uhr Gesprochenes ist da: zu Text machen und senden, auch im Hintergrund. Reicht die
+    /// Zeit dort nicht, liegt die Aufnahme bzw. der Text bereit und geht beim nächsten Öffnen raus.
+    func receive(_ memo: SpokenMemo) async {
+        guard let cockpit else {
+            WatchInbox.shared.send(MemoReceipt(id: memo.id, problem: "Bitte auf dem iPhone in Laterne anmelden. Die Aufnahme wartet dort."))
+            return
+        }
+        let app = UIApplication.shared
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            guard task != .invalid else { return }
+            app.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = app.beginBackgroundTask(withName: "Aufnahme der Uhr") { end() }
+        await cockpit.dictation.resume()
+        await cockpit.week.capture.flushAll()
+        end()
     }
 
     /// Führt eine Entscheidung aus: Reiter, Abschnitt, Blatt oder raus aus der App.
