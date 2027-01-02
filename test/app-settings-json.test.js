@@ -296,7 +296,7 @@ test('Ausschlussliste des Syncs: über die Einstellungs-Route speichern, ohne Fe
 });
 
 test('Einstellungen speichern: einzelne Felder, Geheimnisse bleiben, löschen nur mit Haken, Kalender anlegen und entfernen', async () => {
-  await withSettingsApp(async ({ post, settings }) => {
+  await withSettingsApp(async ({ call, post, settings }) => {
     settings.save(FULL);
     const before = structuredClone(settings.stored());
 
@@ -318,6 +318,18 @@ test('Einstellungen speichern: einzelne Felder, Geheimnisse bleiben, löschen nu
     await post('/api/einstellungen', { 'mail.clear': '1' });
     assert.equal(settings.stored().mail.token, null);
     assert.equal(settings.stored().tts.key, TTS_KEY);
+
+    // Ersatz-Key für Claude: speichern, leer lassen = unverändert, löschen; hinaus geht nur „gesetzt“.
+    assert.equal(settings.get().claude.apiKey, null);
+    await post('/api/einstellungen', { 'claude.apiKey': 'sk-ant-erfunden' });
+    await post('/api/einstellungen', { 'claude.apiKey': '', tz: 'UTC' });
+    assert.equal(settings.get().claude.apiKey, 'sk-ant-erfunden');
+    const json = await (await call('/api/einstellungen')).text();
+    assert.ok(json.includes('"clear":"claude.clear"') && !json.includes('sk-ant-erfunden'));
+    const html = await (await call('/einstellungen', { cookie: true })).text();
+    assert.ok(html.includes('name="claude.apiKey"') && html.includes('name="claude.clear"') && !html.includes('sk-ant-erfunden'));
+    await post('/api/einstellungen', { 'claude.clear': '1' });
+    assert.equal(settings.get().claude.apiKey, null);
 
     // Auswahl zurück auf Standard, Liste leeren.
     await post('/api/einstellungen', { 'bridge.enabled': '', hiddenEvents: '', 'mail.senders': 'neu@example.dev' });

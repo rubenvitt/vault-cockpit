@@ -54,6 +54,7 @@ const EMPTY = {
   traum: { nightly: null, hour: null, model: null, quota: null, maxPages: null, conflicts: null, tasks: null, maxTasks: null },
   sheet: { enabled: null, planHour: null, reviewHour: null, model: null, notesFolder: null, lichtungUrl: null, lichtungToken: null, flameCalendar: null },
   jev: { key: null, model: null },
+  claude: { apiKey: null },
   calendars: [],
   hiddenEvents: null,
   areaOrder: [],
@@ -296,6 +297,7 @@ export function validateSettings(input) {
   const jevModel = text(input.jev?.model, 64, 'Jev-Version', 'jev.model');
   if (jevModel && (!MODEL_ID.test(jevModel) || JEV_ALIASES.includes(jevModel.toLowerCase()))) throw new SettingsError(`Jev-Version: eine feste Version wie ${JEV_DEFAULT_MODEL}, kein Alias wie jev-latest`, 'jev.model');
   const jev = { key: text(input.jev?.key, 300, 'Jev-API-Key', 'jev.key'), model: jevModel };
+  const claude = { apiKey: text(input.claude?.apiKey, 300, 'Claude-API-Key', 'claude.apiKey') };
 
   // `formIndex` (aus `fromForm`): Nummer im Formular, damit ein Fehler das richtige Feld `cal.N.…` nennt.
   const calField = (c, i, k) => `cal.${Number.isInteger(c.formIndex) ? c.formIndex : i}.${k}`;
@@ -332,7 +334,7 @@ export function validateSettings(input) {
     .filter((name) => name && !seenAreas.has(areaKey(name)) && seenAreas.add(areaKey(name)))
     .slice(0, 100);
 
-  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow, exclude: syncExclude, historyDays }, mail, embed, ...(input.tts ? { tts: input.tts } : {}), episodes, ingest, traum, sheet, jev, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
+  return { tz, vaultName: text(input.vaultName, 200, 'Vault-Name', 'vaultName'), inboxFolder, zunder: { url: zunderUrl, token: zunderToken }, bridge, flameNote, readingNotes: { folder: readingFolder, trashDays }, sync: { adapter: syncAdapter, shadow: syncShadow, exclude: syncExclude, historyDays }, mail, embed, ...(input.tts ? { tts: input.tts } : {}), episodes, ingest, traum, sheet, jev, claude, calendars, hiddenEvents, areaOrder, session: validateSession(input.session) };
 }
 
 const days = (v, what, field) => {
@@ -492,6 +494,8 @@ export function createSettingsStore({ file = null, defaults = {}, logger = conso
         },
         // Vorsortieren des Feed-Eingangs (VCP-136): nur mit eigenem Key, keine Umgebungsvariable.
         jev: stored.jev?.key ? { key: stored.jev.key, model: stored.jev.model ?? d.jevModel, source: 'einstellungen' } : null,
+        // Ersatz, wenn das Limit des Claude-Abos erreicht ist: nur aus den Einstellungen, keine Umgebungsvariable.
+        claude: { apiKey: stored.claude?.apiKey ?? null },
         calendars: stored.calendars,
         hiddenEvents: stored.hiddenEvents ?? DEFAULT_HIDDEN_EVENTS,
         areaOrder: stored.areaOrder ?? [],

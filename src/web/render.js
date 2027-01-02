@@ -8,7 +8,7 @@ import { backupSection, backupHint } from './backup-render.js';
 import { sessionSection, revokeForm } from './session-render.js';
 import { when } from './health-render.js';
 import { qrSvg } from './qr.js';
-import { sectionStates, sectionNav, maskUrl, hostOf, KIND_LABELS as KIND_LABEL, SCOPE_LABELS as SCOPE_LABEL, syncOptions, SYNC_INTRO, SHADOW_HINT, EXCLUDE_HINT, HISTORY_HINT, JEV_INTRO, FRAGEN_INTRO } from './settings-json.js';
+import { sectionStates, sectionNav, maskUrl, hostOf, KIND_LABELS as KIND_LABEL, SCOPE_LABELS as SCOPE_LABEL, syncOptions, SYNC_INTRO, SHADOW_HINT, EXCLUDE_HINT, HISTORY_HINT, JEV_INTRO, FRAGEN_INTRO, CLAUDE_INTRO } from './settings-json.js';
 
 export { esc };
 
@@ -904,6 +904,13 @@ ${backupHint(backup)}
     <label>Ordner im Vault<input name="readingNotes.folder" value="${esc(stored.readingNotes?.folder ?? '')}" placeholder="${esc(d.readingNotesFolder ?? 'raw')}"></label>
     <label>Verworfenes löschen nach Tagen<input name="readingNotes.trashDays" inputmode="numeric" value="${esc(stored.readingNotes?.trashDays ?? '')}" placeholder="${esc(d.readingTrashDays ?? 30)}"></label>
   </div>
+  <h3>Claude</h3>
+  <p class="meta">${esc(CLAUDE_INTRO)}</p>
+  <div class="grid">
+    <label><span>Claude-API-Key <span class="hint">sk-ant-…, leer = aus</span></span><input name="claude.apiKey" type="password" autocomplete="new-password"
+      placeholder="${stored.claude?.apiKey ? 'gesetzt (leer lassen = unverändert)' : ''}"></label>
+  </div>
+  ${stored.claude?.apiKey ? '<label class="checkline"><input type="checkbox" name="claude.clear" value="1"> Key löschen, nur das Abo nutzen</label>' : ''}
   <h3>Fragen</h3>
   <p class="meta">${esc(FRAGEN_INTRO)}</p>
   <div class="grid">

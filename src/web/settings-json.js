@@ -45,6 +45,7 @@ const SCOPE_TEXT = {
 const SET = 'gesetzt (leer lassen = unverändert)';
 /** Was unter „Eingang vorsortieren“ steht (VCP-136). */
 export const FRAGEN_INTRO = 'Claude antwortet unter Suche → Fragen über die Claude Code CLI mit deinem Abo; den Token aus claude setup-token bekommt das Deployment als CLAUDE_CODE_OAUTH_TOKEN.';
+export const CLAUDE_INTRO = 'Claude läuft mit deinem Abo. Ist dessen Limit erreicht, wiederholt Laterne den Auftrag mit diesem API-Key aus der Claude Console, abgerechnet pro Token, auch nachts bei Ingest und Traum. Gilt auch für Fragen und die Bögen. Leer = warten, bis das Abo wieder frei ist.';
 export const JEV_INTRO = 'Jev (TypeSafe AI) schlägt für neue Feed-Einträge im Eingang vor: jetzt lesen, Stapel, weg oder unklar, und sortiert danach. Es entscheidet nichts, die Knöpfe bleiben bei dir; was du wählst, misst die Folgequote unter Zustand. Die Vorschläge richten sich nach deinen letzten Entscheidungen. An Jev gehen nur Titel, Quelle und Auszug öffentlicher Feed-Einträge, die Titel zuletzt behaltener Texte und die Titel früher entschiedener Einträge samt Wahl, auch der verworfenen, nie Notizen. Kostet Bruchteile eines Cents je Eintrag.';
 
 /** Adresse ohne Pfad und Abfrage: iCal-Adressen enthalten oft ein Geheimnis. */
@@ -189,6 +190,7 @@ function formSections(stored, d, flameCalendars) {
       fields: [
         field('readingNotes.folder', 'Ordner im Vault', { value: stored.readingNotes?.folder, placeholder: d.readingNotesFolder ?? '30-ressourcen/lesestapel' }),
         field('readingNotes.trashDays', 'Verworfenes löschen nach Tagen', { kind: 'number', hint: '0 = nie, Gelesenes bleibt', value: stored.readingNotes?.trashDays, placeholder: d.readingTrashDays ?? 30 }),
+        { ...field('claude.apiKey', 'Claude-API-Key', { kind: 'secret', hint: 'sk-ant-…, leer = aus', placeholder: stored.claude?.apiKey ? SET : '', set: stored.claude?.apiKey, clear: stored.claude?.apiKey ? 'claude.clear' : null, clearLabel: 'Key löschen, nur das Abo nutzen' }), group: 'Claude' },
         { ...field('episodes.model', 'Claude-Modell', { hint: 'sonnet schont das Abo', value: stored.episodes?.model, placeholder: d.episodeModel ?? 'sonnet' }), group: 'Fragen' },
         ...[
           field('ingest.nightly', 'Nachts entwerfen', { kind: 'select', value: choice(stored.ingest?.nightly ?? null), options: onOff(d.ingestNightly ?? true) }),
@@ -223,6 +225,7 @@ function formSections(stored, d, flameCalendars) {
         ].map((f) => ({ ...f, group: 'Eingang vorsortieren' })),
       ],
       groups: {
+        Claude: CLAUDE_INTRO,
         Fragen: FRAGEN_INTRO,
         'Ingest ins Wiki': 'Claude entwirft für Texte auf dem Stapel einen Ingest ins Mycel-Wiki; ins Wiki kommt erst, was du unter Lesen → Ingest abhakst. Braucht CLAUDE_CODE_OAUTH_TOKEN.',
         Traum: 'Nachts konsolidiert Claude das Journal ins Wiki, sichert jede Änderung und legt einen Bericht unter _System/traeume ab. Braucht CLAUDE_CODE_OAUTH_TOKEN.',
@@ -352,12 +355,13 @@ const FIELDS = new Set([
   'ingest.nightly', 'ingest.hour', 'ingest.model', 'ingest.limit', 'ingest.agent',
   'traum.nightly', 'traum.hour', 'traum.model', 'traum.quota', 'traum.maxPages', 'traum.conflicts', 'traum.tasks', 'traum.maxTasks',
   'sheet.enabled', 'sheet.planHour', 'sheet.reviewHour', 'sheet.model', 'sheet.notesFolder', 'sheet.lichtungUrl', 'sheet.lichtungToken', 'sheet.clear', 'sheet.flameCalendar',
+  'claude.apiKey', 'claude.clear',
   'jev.key', 'jev.clear', 'jev.model',
   'hiddenEvents', 'areaOrder', 'session.idleDays', 'session.maxDays', 'cal.auth',
 ]);
 const CAL_FIELD = /^cal\.(\d{1,2})\.(id|name|kind|url|auth|username|password|filter|remove)$/;
 /** Haken: gesetzt heißt an; leer, `0` oder `false` heißt aus (ein Formular ließe ihn dann weg). */
-const CHECKBOX = /^(?:zunder|mail|sheet|jev)\.clear$|^cal\.\d{1,2}\.(?:auth|remove)$/;
+const CHECKBOX = /^(?:zunder|mail|sheet|jev|claude)\.clear$|^cal\.\d{1,2}\.(?:auth|remove)$/;
 const OFF = new Set(['', '0', 'false', 'aus', 'nein']);
 
 /**
