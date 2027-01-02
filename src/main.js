@@ -470,7 +470,9 @@ const cockpitActions = createCockpitActions({
 // Lesestapel), der Nutzer hakt unter Lesen → Ingest ab, erst dann schreibt das
 // Cockpit über den Editor. Nachts entstehen Entwürfe für den Stapel: alle 10
 // Minuten nachsehen, ob die eingestellte Stunde da ist; der letzte Tag liegt unter /data.
-const ingestClaude = createClaudeWriter({ model: () => cockpitSettings.get().ingest.model });
+// Ersatz-Key, wenn das Abo-Limit erreicht ist; gilt für alles, was Claude hier schreibt.
+const claudeApiKey = () => cockpitSettings.get().claude.apiKey;
+const ingestClaude = createClaudeWriter({ apiKey: claudeApiKey, model: () => cockpitSettings.get().ingest.model });
 const ingest = createIngest({
   store: reading,
   writer: ingestClaude,
@@ -516,7 +518,7 @@ const noteVisible = (path) => {
 const researchVault = createResearchVault({ index, semantic: currentSemantic, layoutHint: POLICY.layoutHint });
 const vaultChat = createVaultChat({
   dir: process.env.FRAGEN_DIR ?? '/data/fragen',
-  writer: createClaudeWriter({ model: () => cockpitSettings.get().episodes.model }),
+  writer: createClaudeWriter({ apiKey: claudeApiKey, model: () => cockpitSettings.get().episodes.model }),
   research: researchVault,
   skills: createSkills({ vaultPath: VAULT_PATH }),
   zunder,
@@ -544,7 +546,7 @@ const DATA_DIR = dirname(COCKPIT_SETTINGS_FILE);
 // Zustand schaltet nur den Traum ab, nicht das Cockpit.
 const TRAUM_DIR = join(DATA_DIR, 'traum');
 // 45 Minuten: ein Traum mit vollem Paket braucht länger als die 15 Minuten der anderen Agenten.
-const traumClaude = createClaudeWriter({ model: () => cockpitSettings.get().traum.model, timeoutMs: 45 * 60_000 });
+const traumClaude = createClaudeWriter({ apiKey: claudeApiKey, model: () => cockpitSettings.get().traum.model, timeoutMs: 45 * 60_000 });
 let traum = null;
 try {
   // Ein Indexfehler darf ein gelungenes Zurücksetzen nicht zum Fehlschlag machen; der nächste Indexlauf holt es nach.
@@ -592,7 +594,7 @@ const sheetStore = createSheetStore({ dir: join(DATA_DIR, 'boegen') });
 const sheets = createSheets({
   store: sheetStore,
   collector: createCollector({ index, settings: cockpitSettings, zunder: () => cockpit.zunder(), calendars }),
-  claude: createClaudeWriter({ model: () => cockpitSettings.get().sheet.model }),
+  claude: createClaudeWriter({ apiKey: claudeApiKey, model: () => cockpitSettings.get().sheet.model }),
   editor,
   settings: cockpitSettings,
   state: captureState,
@@ -605,7 +607,7 @@ const sheets = createSheets({
 sheets.resume();
 const inbox = createInbox({
   state: captureState, sheets, editor, settings: cockpitSettings,
-  claude: createClaudeWriter({ model: () => cockpitSettings.get().sheet.model }),
+  claude: createClaudeWriter({ apiKey: claudeApiKey, model: () => cockpitSettings.get().sheet.model }),
   capture: (input) => cockpitActions.capture(input),
   zunder: () => cockpit.zunder(),
 });

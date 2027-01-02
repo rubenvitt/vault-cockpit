@@ -6,9 +6,10 @@ import { join } from 'node:path';
 /**
  * Claude als Autor im Hintergrund (Ingest, Fragen, Traum, Tagesbogen): ruft die Claude Code CLI headless auf
  * (`claude -p`), mit dem Abo-Token aus `claude setup-token` in
- * `CLAUDE_CODE_OAUTH_TOKEN`. Kein API-Key: Steht `ANTHROPIC_API_KEY` oder
- * `ANTHROPIC_AUTH_TOKEN` in der Umgebung, nähme die CLI den und rechnete pro
- * Token ab; deshalb gehen beide nicht an den Kindprozess.
+ * `CLAUDE_CODE_OAUTH_TOKEN`. Nur wenn das Abo-Limit erreicht ist, läuft derselbe
+ * Auftrag noch einmal mit dem API-Key aus den Einstellungen (falls gesetzt),
+ * abgerechnet pro Token. Die CLI zöge den Key immer vor; deshalb bekommt der Kindprozess je
+ * Versuch nur einen der beiden Zugänge, `ANTHROPIC_AUTH_TOKEN` nie.
  *
  * `write`: reine Textarbeit ohne Werkzeuge: `--tools ""`, `--safe-mode` (kein
  * CLAUDE.md, keine Hooks, Skills, Plugins, MCP), `--permission-mode dontAsk`,
@@ -38,23 +39,24 @@ import { join } from 'node:path';
  */
 
 export class WriterError extends Error {}
+/** Limit des Zugangs erreicht (Sitzung, Woche, Guthaben). */
+class LimitError extends WriterError {}
 
 const LIMIT = 10 * 1024 * 1024;
 // Lange Stapel brauchen Zeit; danach gilt der Lauf als hängen geblieben.
 const TIMEOUT_MS = 15 * 60_000;
 
 /**
- * `token`: Abo-Token, ohne ist der Autor aus. `command` und `spawn` für Tests.
+ * `token`: Abo-Token, ohne ist der Autor aus. `apiKey()`: Ersatz, wenn das Abo-Limit erreicht ist, oder null. `command` und `spawn` für Tests.
  * `model`: Alias wie `sonnet` oder `opus`, `null` = Standard der CLI.
  */
-export function createClaudeWriter({ token = process.env.CLAUDE_CODE_OAUTH_TOKEN || null, command = 'claude', model = () => null, timeoutMs = TIMEOUT_MS, run = spawn, logger = console }) {
+export function createClaudeWriter({ token = process.env.CLAUDE_CODE_OAUTH_TOKEN || null, apiKey = () => null, command = 'claude', model = () => null, timeoutMs = TIMEOUT_MS, run = spawn, logger = console }) {
   const currentModel = typeof model === 'function' ? model : () => model;
 
-  function env(extra = {}) {
-    const out = { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: token, DISABLE_UPDATES: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DO_NOT_TRACK: '1', ...extra };
-    delete out.ANTHROPIC_API_KEY;
-    delete out.ANTHROPIC_AUTH_TOKEN;
-    return out;
+  function env(access, extra = {}) {
+    const out = { ...process.env, DISABLE_UPDATES: '1', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DO_NOT_TRACK: '1', ...extra };
+    for (const name of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']) delete out[name];
+    return { ...out, ...access };
   }
 
   /**
@@ -119,16 +121,30 @@ export function createClaudeWriter({ token = process.env.CLAUDE_CODE_OAUTH_TOKEN
     return ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--json-schema', JSON.stringify(schema), '--system-prompt', system, '--permission-mode', 'dontAsk', '--no-session-persistence', ...(m ? ['--model', m] : [])];
   }
 
-  async function invoke({ input, args: argsFor, env: envFor = () => ({}), limit = timeoutMs, onTool = null }) {
+  async function invoke({ limit = timeoutMs, ...job }) {
     if (!token) throw new WriterError('Kein Claude-Zugang: CLAUDE_CODE_OAUTH_TOKEN fehlt (Token aus `claude setup-token`)');
+    const started = Date.now();
+    try {
+      return await attempt({ ...job, limit, access: { CLAUDE_CODE_OAUTH_TOKEN: token } });
+    } catch (err) {
+      // Beide Versuche teilen sich den Zeitrahmen: Das MCP-Token der Agenten gilt nur eine Stunde.
+      const left = limit - (Date.now() - started);
+      const key = err instanceof LimitError && left > 0 ? apiKey() : null;
+      if (!key) throw err;
+      logger.warn?.(`${err.message} – weiter mit dem API-Key (Abrechnung pro Token)`);
+      return attempt({ ...job, limit: left, access: { ANTHROPIC_API_KEY: key } });
+    }
+  }
+
+  async function attempt({ input, args: argsFor, env: envFor = () => ({}), limit, onTool = null, access }) {
     // Leeres Verzeichnis: kein Projekt, kein CLAUDE.md in der Nähe.
     const cwd = mkdtempSync(join(tmpdir(), 'cockpit-claude-'));
     try {
       const args = argsFor(cwd);
-      const { code, result, stderr } = await new Promise((resolve, reject) => {
+      const { code, result, limited, stderr } = await new Promise((resolve, reject) => {
         let child;
         try {
-          child = run(command, args, { cwd, env: env(envFor(cwd)), stdio: ['pipe', 'pipe', 'pipe'] });
+          child = run(command, args, { cwd, env: env(access, envFor(cwd)), stdio: ['pipe', 'pipe', 'pipe'] });
         } catch (err) {
           reject(err);
           return;
@@ -137,6 +153,7 @@ export function createClaudeWriter({ token = process.env.CLAUDE_CODE_OAUTH_TOKEN
         let line = '';
         let skipping = false;
         let found = null;
+        let hitLimit = false;
         const consume = (raw) => {
           let ev;
           try {
@@ -145,6 +162,7 @@ export function createClaudeWriter({ token = process.env.CLAUDE_CODE_OAUTH_TOKEN
             return;
           }
           if (ev?.type === 'assistant') {
+            hitLimit = ev.error === 'rate_limit' || ev.error === 'billing_error';
             for (const c of ev.message?.content ?? []) {
               if (c?.type !== 'tool_use' || !onTool) continue;
               try {
@@ -184,7 +202,7 @@ export function createClaudeWriter({ token = process.env.CLAUDE_CODE_OAUTH_TOKEN
         child.on('close', (c) => {
           clearTimeout(timer);
           if (!skipping && line.trim()) consume(line);
-          resolve({ code: c, result: found, stderr: Buffer.concat(errs).toString('utf8') });
+          resolve({ code: c, result: found, limited: hitLimit || found?.api_error_status === 429, stderr: Buffer.concat(errs).toString('utf8') });
         });
         child.stdin.on('error', () => {});
         child.stdin.end(input);
@@ -192,7 +210,7 @@ export function createClaudeWriter({ token = process.env.CLAUDE_CODE_OAUTH_TOKEN
       if (!result) throw new WriterError(`Claude antwortet ohne JSON (Exit ${code})${stderr.trim() ? `: ${stderr.trim().slice(0, 300)}` : ''}`);
       if (result.is_error || code !== 0) {
         const why = [result.result, ...(result.errors ?? [])].filter(Boolean).join(' ').slice(0, 300) || result.subtype || `Exit ${code}`;
-        throw new WriterError(`Claude: ${why}`);
+        throw new (limited ? LimitError : WriterError)(`Claude: ${why}`);
       }
       if (!result.structured_output || typeof result.structured_output !== 'object') throw new WriterError('Claude hat kein Ergebnis im verlangten Format geliefert');
       logger.info?.(`Claude: ${result.num_turns ?? '?'} Runden, ${Math.round((result.duration_ms ?? 0) / 1000)} s`);

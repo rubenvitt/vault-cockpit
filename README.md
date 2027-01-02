@@ -79,7 +79,7 @@ Betrieb und Pfade im Container (die Compose-Datei setzt sie, sonst passen die St
 | `SYNC_ADAPTER` | nur noch Standard für **Einstellungen → Sync**: `obsidian-headless` (Standard), `cockpit` ([eigener Sync](#eigener-sync-im-aufbau)) oder `none` (keine Dateibeobachtung, kein Sync-Status) |
 | `SYNC_STATUS_FILE` | Statusdatei des Sync-Sidecars, z. B. `/sync-status/sync.json` |
 | `CAPTURE_STATE_FILE` | Merkzettel gegen doppelte Aufgaben, Standard `/data/capture-state.json` |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Abo-Token aus `claude setup-token` (ein Jahr gültig) für [Fragen](#fragen-an-den-vault), [Ingest](#ingest-ins-wiki), Träume und die Bögen; ohne sind sie aus. `ANTHROPIC_API_KEY` reicht das Cockpit bewusst nicht an die CLI weiter |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Abo-Token aus `claude setup-token` (ein Jahr gültig) für [Fragen](#fragen-an-den-vault), [Ingest](#ingest-ins-wiki), Träume und die Bögen; ohne sind sie aus. Den Ersatz-Key für ein erreichtes Abo-Limit trägt man unter **Einstellungen → Lesestapel → Claude** ein; `ANTHROPIC_API_KEY` aus der Umgebung reicht das Cockpit bewusst nicht an die CLI weiter |
 | `FRAGEN_DIR` | Gespräche unter [Fragen](#fragen-an-den-vault), Standard `/data/fragen` |
 | `WORKTIME_URL`, `WORKTIME_TOKEN` | Adresse von r-worktime und dessen API-Token (dort unter **Einstellungen → Erfassung & API**); mit beiden schickt das Cockpit die [Journal-Tage](#journal) an r-worktime, ohne bleibt es aus |
 
@@ -992,7 +992,11 @@ Einpflanzen und der [Traum](#traum), jeweils als feste Liste
 (`--strict-mcp-config`). Weil `--safe-mode` auch MCP-Server abschaltet, laufen sie
 stattdessen mit einem frischen `CLAUDE_CONFIG_DIR` und `--disable-slash-commands`,
 Fragen außerdem mit `--setting-sources ""` (keine Einstellungsdateien, Hooks oder
-Plugins).
+Plugins). Meldet die CLI ein erreichtes Limit, wiederholt das Cockpit den Auftrag
+einmal mit dem API-Key aus **Einstellungen → Lesestapel → Claude** (falls gesetzt),
+im selben Zeitrahmen und abgerechnet pro Token, auch nachts bei Ingest und Traum. Eine
+Ausgabengrenze setzt man in der Claude Console. Andere Fehler, etwa ein abgelaufenes
+Abo-Token, lösen das nicht aus.
 
 **Ingest-Oberfläche** (`src/lesen/ingest-page.js`, nur mit Ingest-Dienst, siehe
 [Ingest](#ingest)): In der Unternavigation steht **Ingest** unter
